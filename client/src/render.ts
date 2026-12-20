@@ -173,6 +173,12 @@ const BANNER_NAME_BOX_WIDTH_POINTS = 84;
 /** A name's font size, which a long name shrinks from, down to the smallest (the label's minimum size). */
 const BANNER_NAME_FONT_POINTS = 16;
 const BANNER_NAME_MIN_FONT_POINTS = 8;
+/** Each avatar's middle, and its scale: the iPad's, 8 points further out and down than the phone's and half as big again (0x47fd02-0x47fd3f). */
+const BANNER_AVATAR_POINTS = [
+  { x: -131, y: 25 },
+  { x: 132, y: 25 },
+] as const;
+const BANNER_AVATAR_SCALE = 0.375;
 /** Each bar's outer top corner. */
 const BANNER_BAR_POINTS = [
   { x: -107, y: 4 },
@@ -754,7 +760,7 @@ export interface HealthBarImages {
  * bars are drawn in the health-bar art (`healthBarImages`).
  */
 export interface PlayerBannerDraw {
-  /** UI/PlayerBanner.png: a grey ribbon curling down at its right end. The left side draws it mirrored. */
+  /** UI/PlayerBanner-iPad.png: a grey ribbon curling down at its right end. The left side draws it mirrored. */
   banner: HTMLImageElement;
   /** VsBadge.png - null if it failed to load, and then it isn't drawn. */
   vsBadge: HTMLImageElement | null;
@@ -800,6 +806,8 @@ export interface UnitBioDraw {
 export interface PlayerBannerSide {
   /** The banner's `_Color` mask tinted in the player's colour, drawn over the grey ribbon - null with no mask or no colour. */
   tint: HTMLCanvasElement | null;
+  /** The player's avatar, and its `_Color` mask tinted in their colour to lay over it (null with no mask or no colour) - null on a board that shows no avatars. */
+  avatar: { picture: HTMLImageElement; tint: HTMLCanvasElement | null } | null;
   name: string;
   /** The pool's percentage, or how many units the side has left - see player-banner.ts's bannerNumber. */
   number: string;
@@ -2026,6 +2034,22 @@ export class Renderer {
       );
     }
 
+    // The avatars, outside the names: the right one mirrored, so that the
+    // two face each other.
+    banners.sides.forEach((side, i) => {
+      if (!side.avatar) return;
+      const { picture, tint } = side.avatar;
+      const at = BANNER_AVATAR_POINTS[i]!;
+      const w = picture.naturalWidth * BANNER_AVATAR_SCALE;
+      const h = picture.naturalHeight * BANNER_AVATAR_SCALE;
+      ctx.save();
+      ctx.translate(mid + px(at.x), px(at.y));
+      if (i === 1) ctx.scale(-1, 1);
+      ctx.drawImage(picture, -w / 2, -h / 2, w, h);
+      if (tint) ctx.drawImage(tint, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    });
+
     // The names, each in its box from the outer edge, shrinking to fit.
     ctx.save();
     this.#setLabelShadow(BANNER_NAME_SHADOW);
@@ -2383,7 +2407,11 @@ export class Renderer {
     // Its lines together, centred on the plate's centre.
     const top = y + image.naturalHeight / 2 - (lines.length * lineHeight) / 2;
     lines.forEach((line, i) => {
-      ctx.fillText(line, x + image.naturalWidth / 2, top + i * lineHeight + ascent);
+      ctx.fillText(
+        line,
+        x + image.naturalWidth / 2,
+        top + i * lineHeight + ascent,
+      );
     });
     ctx.restore();
   }

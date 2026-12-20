@@ -2483,7 +2483,7 @@ async function board(
   restore.push(
     mockImages((url) => {
       const file = Object.keys(art).find((name) =>
-        url.endsWith(`/${name.replace(/\.png$/, "-hd.png")}`),
+        url.endsWith(`/${name.replace(/\.(png|jpg)$/, "-hd.$1")}`),
       );
       return file === undefined ? undefined : art[file];
     }),
@@ -14117,8 +14117,8 @@ test("a switch's _Color mask shows over its picture, untinted: the board builds 
 
 /** The banners' own art, which does load here. */
 const PLAYER_BANNER_ART = {
-  "UI/PlayerBanner.png": { w: 318, h: 78 },
-  "UI/PlayerBanner_Color.png": { w: 318, h: 78 },
+  "UI/PlayerBanner-iPad.png": { w: 350, h: 78 },
+  "UI/PlayerBanner_Color-iPad.png": { w: 350, h: 78 },
   "VsBadge.png": { w: 101, h: 69 },
 };
 
@@ -14156,7 +14156,7 @@ test("the banners: the human's side is You, the other Opponent, in the strings t
       ["Du", "Gegner"],
     );
     ok(banner.vsBadge, "the badge loaded");
-    equal(banner.banner.naturalWidth, 318);
+    equal(banner.banner.naturalWidth, 350);
   });
 });
 
@@ -14172,6 +14172,58 @@ test("an online game's banners name the two players, each on their own side, hom
   };
   deepEqual(await names(0), ["Ada_99", "Bob-the-Brave"]);
   deepEqual(await names(1), ["Bob-the-Brave", "Ada_99"]);
+});
+
+/** The avatar's art, as the banners load it. */
+const AVATAR = "UI/Avatars/Knight_v0.jpg";
+const AVATAR_COLOR = "UI/Avatars/Knight_v0_Color.png";
+
+/** The banners' avatars on an online game's board - or, with no `submit`, a challenge's - with `art` there to load. */
+async function avatarsWith(art: string[], submit?: "ready" | "waiting") {
+  const loaded = Object.fromEntries(
+    art.map((name) => [name, { w: 256, h: 256 }]),
+  );
+  const { frames } = await board(
+    WITH_CRYSTAL,
+    {},
+    {},
+    [],
+    { ...PLAYER_BANNER_ART, ...loaded },
+    [],
+    { submit },
+  );
+  return sidesOf(frames.at(-1)!).map((s) => s.avatar);
+}
+
+test("an online game's banners show both players' avatars, each tinted in its player's colour, whoever's turn it is", async () => {
+  await withTeamColours(async () => {
+    for (const submit of ["ready", "waiting"] as const) {
+      const [home, away] = await avatarsWith([AVATAR, AVATAR_COLOR], submit);
+      equal(home!.picture.naturalWidth, 256);
+      equal(away!.picture, home!.picture);
+      ok(home!.tint && away!.tint, "both tinted");
+      ok(home!.tint !== away!.tint, "in their own colours");
+    }
+  });
+});
+
+test("a challenge's banners have no avatars, though the art's there", async () => {
+  deepEqual(await avatarsWith([AVATAR, AVATAR_COLOR]), [null, null]);
+});
+
+test("an avatar whose colour mask won't load shows untinted; with no picture there's none, only its warning", async () => {
+  await withTeamColours(async () => {
+    /** The avatar warnings so far. */
+    const warned = () =>
+      warnings.mock.calls
+        .map((call) => String(call.arguments[0]))
+        .filter((message) => message.startsWith("Avatar art"));
+    const [home] = await avatarsWith([AVATAR], "ready");
+    equal(home!.tint, null);
+    deepEqual(warned(), ['Avatar art not found: "color"']);
+    deepEqual(await avatarsWith([AVATAR_COLOR], "ready"), [null, null]);
+    deepEqual(warned().slice(1), ['Avatar art not found: "picture"']);
+  });
 });
 
 test("a puzzle that hides the player banner has none", async () => {
@@ -14194,7 +14246,8 @@ test("a puzzle that hides the player banner has none", async () => {
   equal(frames.at(-1)!.playerBanner, null);
 });
 
-test("each banner is tinted in its player's colour, and follows a new pick", async () => {
+/** Runs `run` with both sides' palettes loaded: Blue (and Cyan) for home, Red for away. */
+async function withTeamColours(run: () => Promise<void>) {
   const colours = async (xml: string) => {
     const ours = globalThis.fetch;
     mockFetch(() => xml);
@@ -14209,6 +14262,14 @@ test("each banner is tinted in its player's colour, and follows a new pick", asy
     <away><color name="Red" red="234" green="50" blue="50"/></away>
   </PlayerColors>`);
   try {
+    await run();
+  } finally {
+    await colours("<PlayerColors><home/><away/></PlayerColors>");
+  }
+}
+
+test("each banner is tinted in its player's colour, and follows a new pick", async () => {
+  await withTeamColours(async () => {
     const { frames, advance } = await bannerBoard();
     const [home, away] = sidesOf(frames.at(-1)!);
     ok(home.tint && away.tint, "both sides tinted");
@@ -14217,9 +14278,7 @@ test("each banner is tinted in its player's colour, and follows a new pick", asy
     setPlayerColorName(0, "Cyan");
     const [cyan] = sidesOf(advance(0));
     ok(cyan.tint && cyan.tint !== home.tint, "a new pick, a new tint");
-  } finally {
-    await colours("<PlayerColors><home/><away/></PlayerColors>");
-  }
+  });
 });
 
 test("a banner with no colour to tint it in is the grey ribbon alone", async () => {

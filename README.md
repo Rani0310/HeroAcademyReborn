@@ -823,7 +823,8 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   losing" below.
 - The player banners across the top: each side's ribbon in its team
   colour, its player's nickname in an online game ("You" and "Opponent"
-  in a challenge), a bar for the side's crystals (their combined health,
+  in a challenge) and their avatar (every player's the knight for now; a
+  challenge has none), a bar for the side's crystals (their combined health,
   moving with each crystal's own bar and pulsing red below a quarter),
   and, while the board is touched, each side's percentage - or, for a
   side with no crystals, how many units it has left. See `re/README.md` "The player banners".

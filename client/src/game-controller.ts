@@ -1736,6 +1736,11 @@ export class GameController {
     color: HTMLImageElement | null;
     vsBadge: HTMLImageElement | null;
   } = { banner: null, color: null, vsBadge: null };
+  /** The avatar on both banners of an online game's board, and its `_Color` mask - see #loadAvatarArt(). With no picture there are no avatars. */
+  #avatarImages: {
+    picture: HTMLImageElement | null;
+    color: HTMLImageElement | null;
+  } = { picture: null, color: null };
   /**
    * Per player: its banner bar's latest move, as fractions of its victory
    * pool - NaN for a side with no pool, which the bar shows full. See
@@ -2303,6 +2308,7 @@ export class GameController {
       this.#loadMoveHighlight(),
       this.#loadHealthBarArt(),
       this.#loadPlayerBannerArt(),
+      this.#loadAvatarArt(),
       this.#loadUnitBioArt(),
       this.#loadAttackTargetRing(),
       this.#loadSmokeArt(),
@@ -2870,16 +2876,38 @@ export class GameController {
     }
   }
 
-  /** Loads the player banners' art - see #playerBannerImages. */
+  /**
+   * Loads the player banners' art - see #playerBannerImages. The ribbon is
+   * the iPad's, wider to make room for the bigger avatars (0x47afa9); it's
+   * drawn at -hd size already, though its name doesn't say so.
+   */
   async #loadPlayerBannerArt(): Promise<void> {
     const [banner, color, vsBadge] = await Promise.all([
-      loadTexture("UI/PlayerBanner.png"),
-      loadTexture("UI/PlayerBanner_Color.png"),
+      loadTexture("UI/PlayerBanner-iPad.png"),
+      loadTexture("UI/PlayerBanner_Color-iPad.png"),
       loadTexture("VsBadge.png"),
     ]);
     this.#playerBannerImages = { banner, color, vsBadge };
     for (const [name, img] of Object.entries(this.#playerBannerImages)) {
       if (!img) console.warn(`Player banner art not found: "${name}"`);
+    }
+  }
+
+  /**
+   * Loads the players' avatar - see #avatarImages - on an online game's
+   * board: a challenge's has none, as in the original (0x4801e2). Until
+   * avatars can be picked, every player's is the Council's knight, as on
+   * the games list.
+   */
+  async #loadAvatarArt(): Promise<void> {
+    if (!this.#submit) return;
+    const [picture, color] = await Promise.all([
+      loadTexture("UI/Avatars/Knight_v0.jpg"),
+      loadTexture("UI/Avatars/Knight_v0_Color.png"),
+    ]);
+    this.#avatarImages = { picture, color };
+    for (const [name, img] of Object.entries(this.#avatarImages)) {
+      if (!img) console.warn(`Avatar art not found: "${name}"`);
     }
   }
 
@@ -4381,12 +4409,16 @@ export class GameController {
   #playerBannerDraw(): PlayerBannerDraw | null {
     const { banner, color, vsBadge } = this.#playerBannerImages;
     if (!banner || this.engine.hiddenUi.has("PlayerBanner")) return null;
+    const { picture, color: avatarColor } = this.#avatarImages;
     const side = (player: number): PlayerBannerSide => {
       const colour = playerColor(player);
+      const tinted = (mask: HTMLImageElement | null) =>
+        mask && colour ? tintedMask(mask, colour) : null;
       const { fill, trail } = this.#poolBarLook(player);
       const lowSince = this.#poolLowWarnings.get(player);
       return {
-        tint: color && colour ? tintedMask(color, colour) : null,
+        tint: tinted(color),
+        avatar: picture ? { picture, tint: tinted(avatarColor) } : null,
         // The players' nicknames, or a challenge's two sides (0x47d324):
         // the human, and whoever they're up against.
         name:

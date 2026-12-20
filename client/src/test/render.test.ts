@@ -3329,6 +3329,7 @@ test("the point a rack slot's item stands on is lifted with its art, and a unit'
 function bannerSide(over: Partial<PlayerBannerSide> = {}): PlayerBannerSide {
   return {
     tint: null,
+    avatar: null,
     name: "You",
     number: "100%",
     fill: 1,
@@ -3338,7 +3339,7 @@ function bannerSide(over: Partial<PlayerBannerSide> = {}): PlayerBannerSide {
   };
 }
 
-const RIBBON = image("ribbon", 318, 78);
+const RIBBON = image("ribbon", 350, 78);
 const VS = image("vs", 101, 69);
 const BAR = {
   background: image("barBackground", 154, 18),
@@ -3456,6 +3457,39 @@ test("player banners: the VS badge is centred 16pt down, over both ribbons", () 
   const calls = drawBanners();
   deepEqual(drawsOf(calls, VS), [[480 - 50.5, 32 - 34.5]]);
   ok(drawIndex(calls, VS) > lastDrawIndex(calls, RIBBON));
+});
+
+test("player banners: each avatar is three eighths of its size, 25pt down outside its name, with its colour laid over it - the right one mirrored to face the left", () => {
+  const picture = image("avatar", 256, 256);
+  const blue = { name: "blueTint" } as unknown as HTMLCanvasElement;
+  const calls = drawBanners({
+    sides: [
+      bannerSide({ avatar: { picture, tint: blue } }),
+      bannerSide({ name: "Opponent", avatar: { picture, tint: null } }),
+    ],
+  });
+  const blocks = calls.flatMap((c, i) => {
+    if (c.method !== "drawImage" || c.args[0] !== picture) return [];
+    let start = i;
+    while (calls[start]!.method !== "save") start--;
+    const end = calls.findIndex((d, j) => j > i && d.method === "restore");
+    return [calls.slice(start + 1, end).map((d) => [d.method, ...d.args])];
+  });
+  deepEqual(blocks, [
+    [
+      ["translate", 480 - 262, 50],
+      ["drawImage", picture, -48, -48, 96, 96],
+      ["drawImage", blue, -48, -48, 96, 96],
+    ],
+    [
+      ["translate", 480 + 264, 50],
+      ["scale", -1, 1],
+      ["drawImage", picture, -48, -48, 96, 96],
+    ],
+  ]);
+  // Over the ribbons, under the bars.
+  ok(drawIndex(calls, picture) > lastDrawIndex(calls, RIBBON));
+  ok(lastDrawIndex(calls, picture) < drawIndex(calls, BAR.background));
 });
 
 test("player banners: no badge art, no badge - the rest still draws", () => {

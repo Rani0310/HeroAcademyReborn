@@ -124,9 +124,10 @@ ALLOWED_STEAM_DATA_FILES = {
     # The "Loading Game..." indicator's box (index.html's #loading-hud).
     "HeroAcademySteam/data/UI/LoadingBarParchment.png",
     # The player banners across the top of the board (render.ts), and the
-    # mask their team colour is laid on with.
-    "HeroAcademySteam/data/UI/PlayerBanner-hd.png",
-    "HeroAcademySteam/data/UI/PlayerBanner_Color-hd.png",
+    # mask their team colour is laid on with: the iPad's, which is -hd size
+    # without saying so.
+    "HeroAcademySteam/data/UI/PlayerBanner-iPad.png",
+    "HeroAcademySteam/data/UI/PlayerBanner_Color-iPad.png",
     # The unit bio card's stat icons (render.ts). The rest of its art is flat
     # under data/, in ALLOWED_SHARED_TEXTURE_PATTERN's reach.
     "HeroAcademySteam/data/UI/TooltipIcon_PhysDmg-hd.png",

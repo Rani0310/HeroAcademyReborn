@@ -2344,8 +2344,11 @@ All positions are cocos points from the screen's centre (`W/2`) and top
 - **Layout mode.** `[0x59e8bc]` is 2 for the large (iPad) layout, picked
   from the window size unless `forceLayoutMedium` is set (`0x4ba4d0`). It
   swaps in `UI/PlayerBanner-iPad.png` (350 wide) and moves the avatars 8
-  points out and down. The remake uses the medium layout's -hd art, like
-  every other screen, so it's `PlayerBanner-hd.png` (318×78).
+  points out and down (`0x47fd02`-`0x47fd3f`), at scale 0.375 rather than
+  0.25; the names, bars, numbers and badge stay put. The remake's banners
+  are the large layout (the user's choice, 2026-12-19). That ribbon has no
+  -hd twin and needs none: at 350×78 it's as tall as `PlayerBanner-hd.png`
+  (318×78), two pixels to the point already.
 - **Sides.** Player 0 is always on the left, player 1 on the right; the
   layout above is per side and never changes. What follows the local
   player (`game+0x28`, `FUN_004810f0`) is which label object says "You":
@@ -2430,8 +2433,12 @@ All positions are cocos points from the screen's centre (`W/2`) and top
   when the player's game entry has an avatar path (`0x4801e2`; the
   fallback at `0x5908a8` is an empty string): an `ArialRoundedMTBold`
   button at (W/2−123, H−17) / (W/2+124, H−17), scale 0.25 (0.375 on iPad),
-  mirrored for the right side. A hidden "x1" `BigNotify.fnt` label sits at
-  (W/2−130, H−29) / (W/2+120, H−29).
+  mirrored for the right side (`0x480433`-`0x480489`: scale X × −1), at
+  z 6, its `_Color` companion tinted in the player's own colour
+  (`0x4295a0`). The picture is 128 points, its black frame its own, so it's
+  32 across, or 48 on iPad, at (W/2−131, H−25) / (W/2+132, H−25). Pressing
+  it shows the player's profile. A hidden "x1" `BigNotify.fnt` label sits
+  at (W/2−130, H−29) / (W/2+120, H−29).
 
 Ported in `client/src/player-banner.ts` (the number's text, the unit count,
 the pool fraction and NaN-as-full, the low threshold and pulse, the names'
@@ -2447,10 +2454,14 @@ rules' `UnitStats` and `GameSettings`.
 Checked in headless Chromium on challenge082 against the user's iPhone
 screenshot: every piece lands where it does there.
 
-Not ported: the avatars and players' names (no online games yet), the
-"x1" label, the large layout, `splitTileChest` (the remake always gives
-each player their own chest, as the shipped setting does), the refresh
-from the script's show/hide, and the submitted-turn check.
+An online game's board shows both players' nicknames and avatars. Until
+avatars can be picked, everyone's is the Council's knight
+(`UI/Avatars/Knight_v0`), as on the games list.
+
+Not ported: the profile an avatar opens, the "x1" label,
+`splitTileChest` (the remake always gives each player their own chest, as
+the shipped setting does), the refresh from the script's show/hide, and
+the submitted-turn check.
 
 ### The touch and the tap hold (confirmed 2026-11-02)
 
