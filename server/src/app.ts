@@ -24,7 +24,7 @@ const INTERACTIONS = "/interaction/";
 export function createApp(
   provider: Provider,
   db: Database,
-  /** The games API (games-api.ts), for /games, /players/ and what's under them. */
+  /** The games API (games-api.ts), for /games, /matchmaking, /players/ and what's under them. */
   games: (request: IncomingMessage, response: ServerResponse) => Promise<void>,
 ): Server {
   const signIn = provider.callback();

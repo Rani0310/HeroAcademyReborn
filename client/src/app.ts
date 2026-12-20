@@ -25,12 +25,14 @@ import {
   FAILED_TO_RETRIEVE,
   matchEnding,
   openRoute,
+  queuedText,
 } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
 import {
   acceptOnlineGame,
   activeGamesWith,
   declineOnlineGame,
+  findRandomOpponent,
   listOnlineGames,
   lookUpPlayer,
   openOnlineGame,
@@ -169,12 +171,44 @@ export function startApp(
       return answer.message;
     });
 
+  /** What the games list is to tell the player once it's back up: they're waiting for an opponent. */
+  let notice: string | undefined;
+  /** The game the games list is to open once it's back up: one they've just been matched in. */
+  let matched: string | null = null;
+
+  /**
+   * Search!: finds a random opponent behind "Searching", for the player's
+   * `team`, then goes back to the games list - which, as the original
+   * does, opens the game if there was one waiting (matchmadeGameCreated),
+   * or says they're now waiting (matchmakeQueued, matchmakeAlreadyQueued:
+   * alerts in the original, over the picker until they're dismissed). Or
+   * answers with what went wrong.
+   */
+  const searchForOpponent = async (
+    team: string,
+  ): Promise<string | undefined> => {
+    const answer = await hud.during(
+      findRandomOpponent(browserSignInDeps(), team),
+      "Searching",
+    );
+    if (!answer.ok) {
+      signOutIf(answer);
+      return answer.message;
+    }
+    const search = answer.value;
+    if (search.status === "matched") matched = search.game.id;
+    else notice = queuedText(search.status === "already-queued");
+    void stack.backTo({ screen: "games" });
+    return undefined;
+  };
+
   /**
    * The team picker against `opponent` (civs.xml's teams, named from the
-   * string table): a new game's, an invitation's or a rematch's.
+   * string table), null for a random one: a new game's, an invitation's or
+   * a rematch's.
    */
   const createPicker = async (
-    opponent: string,
+    opponent: string | null,
     actions: Omit<SelectTeamActions, "back">,
     kind: Pick<SelectTeamOptions, "invitation" | "rematch"> = {},
   ) =>
@@ -188,9 +222,12 @@ export function startApp(
           displayName: lookupString(`Civ_${civ.name}_DisplayName`),
           emblem: PATHS.data(civ.emblem),
         })),
-        currentGames: listOnlineGames(browserSignInDeps()).then((answer) =>
-          answer.ok ? activeGamesWith(answer.value, opponent) : null,
-        ),
+        currentGames:
+          opponent === null
+            ? Promise.resolve(null)
+            : listOnlineGames(browserSignInDeps()).then((answer) =>
+                answer.ok ? activeGamesWith(answer.value, opponent) : null,
+              ),
       },
       { back: () => void stack.back(), ...actions },
       playPressSound,
@@ -339,7 +376,10 @@ export function startApp(
             if (answer.signedOut) return answer.message;
           }
           if (!answer.ok || !civs) return FAILED_TO_RETRIEVE;
+          const said = notice;
+          notice = undefined;
           return {
+            notice: said,
             games: answer.value,
             symbols: new Map(
               [...civs.values()].map((civ) => [
@@ -366,13 +406,22 @@ export function startApp(
       },
       playPressSound,
     );
-    const { onShow, onHide } = screen;
+    const { onShow, onShown, onHide } = screen;
     // A screen always comes off the top (onHide) before it's let go.
     return {
       ...screen,
       onShow: () => {
         gamesListeners.add(screen.showGames);
-        onShow();
+        // On its way to a game, it's fetched on the way back instead.
+        if (matched === null) onShow();
+      },
+      onShown: () => {
+        onShown();
+        if (matched === null) return;
+        const id = matched;
+        matched = null;
+        playPressSound(BEGIN_BATTLE_SOUND);
+        void stack.push({ screen: "game", id });
       },
       onHide: () => {
         gamesListeners.delete(screen.showGames);
@@ -589,6 +638,8 @@ export function startApp(
                     }),
                 pickTeam: (opponent) =>
                   void stack.push({ screen: "new-game", opponent }),
+                findRandom: () =>
+                  void stack.push({ screen: "random-opponent" }),
               },
               playPressSound,
             )
@@ -607,6 +658,12 @@ export function startApp(
                   "Creating",
                 ),
             })
+          : createHome();
+      case "random-opponent":
+        // As for a new game.
+        await menu;
+        return player
+          ? createPicker(null, { create: searchForOpponent })
           : createHome();
       case "challenges":
         return createChallengesScreen(

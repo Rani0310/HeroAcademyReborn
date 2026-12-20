@@ -8,6 +8,7 @@ import {
   dealOpening,
   declineGame,
   findGame,
+  findOpponent,
   listGames,
   openGame,
   startGame,
@@ -53,6 +54,7 @@ describe("games", () => {
   beforeEach(async () => {
     await db.query("DELETE FROM game_players");
     await db.query("DELETE FROM games");
+    await db.query("DELETE FROM matchmaking_queue");
   });
 
   after(async () => {
@@ -394,9 +396,157 @@ describe("games", () => {
         seen[0]!,
         /^SELECT 1 FROM accounts WHERE id IN \(\$1, \$2\) ORDER BY id FOR UPDATE$/,
       );
-      assert.match(seen[1]!, /^SELECT count\(\*\) FROM games/);
-      assert.match(seen[2]!, /^SELECT count\(\*\) FROM games/);
+      assert.match(seen[1]!, /^SELECT count\(\*\)/);
+      assert.match(seen[2]!, /^SELECT count\(\*\)/);
       assert.match(seen[3]!, /^INSERT INTO games/);
+    });
+  });
+
+  describe("findOpponent", () => {
+    const BOBS: Tiles = { rack: ["orc", "axe", null], deck: ["witch"] };
+    const queue = async () =>
+      (await db.query("SELECT account_id, team FROM matchmaking_queue")).rows;
+
+    it("has the first to ask wait, and starts a game between them and the next: the one who waited in seat 0, the other in seat 1 with the first turn, each with the team they picked and the tiles dealt them - and no one waiting any more", async () => {
+      assert.deepEqual(await findOpponent(db, ada.id, "humans", 1, TILES), {
+        ok: true,
+        status: "queued",
+      });
+      assert.deepEqual(await queue(), [{ account_id: ada.id, team: "humans" }]);
+      assert.deepEqual(await listGames(db, ada.id), []);
+
+      const found = await findOpponent(db, bob.id, "orcs", 5, BOBS);
+      assert.ok(found.ok && found.status === "matched");
+      const { id, createdAt, ...game } = found.game;
+      assert.ok(Math.abs(createdAt.getTime() - Date.now()) < 60_000);
+      assert.deepEqual(game, {
+        board: 5,
+        method: "matchmade",
+        turn: 1,
+        turnCount: 0,
+        lastTurnAt: null,
+        complete: false,
+        outcome: null,
+        winner: null,
+        you: 1,
+        players: [
+          { seat: 0, nickname: "Ada_99", team: "humans" },
+          { seat: 1, nickname: "Bob-the-Brave", team: "orcs" },
+        ],
+      });
+      assert.deepEqual((await openGame(db, ada.id, id, KEEPS))!.tiles, TILES);
+      assert.deepEqual((await openGame(db, bob.id, id, KEEPS))!.tiles, BOBS);
+      assert.deepEqual(await queue(), []);
+
+      // The next to ask waits for someone new.
+      assert.deepEqual(await findOpponent(db, cy.id, "orcs", 0, BOBS), {
+        ok: true,
+        status: "queued",
+      });
+    });
+
+    it("starts a game that's played like any other: the player matched takes the first turn, and there's no invitation to answer", async () => {
+      await findOpponent(db, ada.id, "humans", 1, TILES);
+      const found = await findOpponent(db, bob.id, "orcs", 5, BOBS);
+      assert.ok(found.ok && found.status === "matched");
+      const { id } = found.game;
+      assert.deepEqual(await declineGame(db, bob.id, id), {
+        ok: false,
+        problem: "not-invited",
+      });
+      const turn = {
+        rack: BOBS.rack,
+        returned: [],
+        board: {
+          units: [
+            unit(1, 0, "MediumCrystal", 2, 0),
+            unit(2, 1, "MediumCrystal", 6, 0),
+          ],
+        },
+        actions: [],
+      };
+      const early = await takeTurn(db, ada.id, id, turn, DATA, makeRng(1));
+      assert.deepEqual(early, { ok: false, problem: "not-your-turn" });
+      const taken = await takeTurn(db, bob.id, id, turn, DATA, makeRng(1));
+      assert.ok(taken.ok);
+      assert.equal(taken.game.turn, 0);
+      assert.equal(taken.game.complete, false);
+    });
+
+    it("never matches a player with themselves: asking again while waiting, they go on waiting with the team they first picked", async () => {
+      await findOpponent(db, ada.id, "humans", 1, TILES);
+      assert.deepEqual(await findOpponent(db, ada.id, "orcs", 1, BOBS), {
+        ok: true,
+        status: "already-queued",
+      });
+      assert.deepEqual(await queue(), [{ account_id: ada.id, team: "humans" }]);
+      assert.deepEqual(await listGames(db, ada.id), []);
+    });
+
+    it("counts waiting as a game going: a player with 50 can't ask, matched or not; one with 49 can, and then has no room for another, theirs or anyone's, until the match comes", async () => {
+      const tooMany = { ok: false, problem: "too-many-games" };
+      for (let i = 0; i < MAX_ACTIVE_GAMES - 1; i++) {
+        await started(ada, "Bob-the-Brave");
+      }
+      assert.deepEqual(await findOpponent(db, ada.id, "humans", 1, TILES), {
+        ok: true,
+        status: "queued",
+      });
+      assert.deepEqual(
+        await startGame(db, ada.id, "Cyrano", "humans", 0, TILES),
+        tooMany,
+      );
+      assert.deepEqual(
+        await startGame(db, cy.id, "Ada_99", "humans", 0, TILES),
+        { ok: false, problem: "opponent-too-many-games" },
+      );
+      // Cyrano's match is Ada's 50th; with it she can't ask again, and nor
+      // can Bob be matched, once he's 50 too.
+      const found = await findOpponent(db, cy.id, "orcs", 0, BOBS);
+      assert.ok(found.ok && found.status === "matched");
+      assert.equal((await listGames(db, ada.id)).length, MAX_ACTIVE_GAMES);
+      assert.deepEqual(
+        await findOpponent(db, ada.id, "humans", 1, TILES),
+        tooMany,
+      );
+      await started(bob, "Cyrano");
+      await findOpponent(db, cy.id, "orcs", 0, BOBS);
+      assert.deepEqual(
+        await findOpponent(db, bob.id, "humans", 1, TILES),
+        tooMany,
+      );
+      assert.deepEqual(await queue(), [{ account_id: cy.id, team: "orcs" }]);
+    });
+
+    it("finds opponents one at a time: its lock is taken before it looks for who's waiting, then both players' account rows are held, in id order, before the count", async () => {
+      // Two asking at once must not both find no one waiting. PGlite is a
+      // single Postgres session, so it can't show one waiting for the
+      // other; this pins that the locks are taken, and when.
+      await findOpponent(db, ada.id, "humans", 1, TILES);
+      const seen: { text: string; params?: unknown[] }[] = [];
+      const recording: Database = {
+        ...db,
+        transaction: (work) =>
+          db.transaction((tx) =>
+            work({
+              query: (text, params) => {
+                seen.push({ text, params });
+                return tx.query(text, params);
+              },
+            } as Queryable),
+          ),
+      };
+      assert.ok((await findOpponent(recording, bob.id, "orcs", 1, BOBS)).ok);
+      assert.deepEqual(seen[0], {
+        text: "SELECT pg_advisory_xact_lock($1)",
+        params: [8_430_002],
+      });
+      assert.match(seen[1]!.text, /FROM matchmaking_queue$/);
+      assert.deepEqual(seen[2], {
+        text: "SELECT 1 FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE",
+        params: [bob.id, ada.id],
+      });
+      assert.match(seen[3]!.text, /^SELECT count\(\*\)/);
     });
   });
 

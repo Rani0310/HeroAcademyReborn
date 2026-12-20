@@ -4,8 +4,9 @@
 // friends. The layout is index.html's (#create-game-template,
 // .create-game-* styles).
 //
-// By nickname is the one built so far. As in the original, the nickname is
-// sent with the keyboard's Go (textFieldShouldReturn, which does nothing
+// Random Opponent goes straight to the team picker, with nothing asked
+// first (randomButtonPressed, gotoSelectTeam:1). By nickname, the nickname
+// is sent with the keyboard's Go (textFieldShouldReturn, which does nothing
 // with the field empty), and the server is asked whether there's such a
 // player (validateUsernameWorker) before the team picker opens for a game
 // with them, under their own spelling of their nickname.
@@ -21,7 +22,6 @@ const SOUNDS = {
 /** What the buttons with nothing behind them yet say. */
 export const NOT_BUILT = new Map([
   ["news", "News isn't built yet."],
-  ["random", "Random opponents aren't built yet."],
   ["facebook", "Challenging Facebook friends isn't built yet."],
 ]);
 
@@ -36,6 +36,8 @@ export interface CreateGameActions {
   lookUp(nickname: string): Promise<Answer<string>>;
   /** Opens the team picker for a game against `opponent`. */
   pickTeam(opponent: string): void;
+  /** Opens the team picker for a game against a random opponent. */
+  findRandom(): void;
 }
 
 /** Builds Create Game from index.html's #create-game-template. */
@@ -62,13 +64,12 @@ export function createCreateGameScreen(
     toast.show(NOT_BUILT.get("news")!);
   });
   // The original's MediumButtons here are given no sound, so they're silent.
-  for (const button of element.querySelectorAll<HTMLElement>(
-    ".create-game-button",
-  )) {
-    button.addEventListener("click", () => {
-      toast.show(NOT_BUILT.get(button.dataset.action as string)!);
-    });
-  }
+  find('[data-action="random"]').addEventListener("click", () =>
+    actions.findRandom(),
+  );
+  find('[data-action="facebook"]').addEventListener("click", () => {
+    toast.show(NOT_BUILT.get("facebook")!);
+  });
 
   // Go, from the keyboard (a form's submit, so Enter does it too).
   find("form").addEventListener("submit", (event) => {

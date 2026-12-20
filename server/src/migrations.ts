@@ -191,6 +191,16 @@ export const MIGRATIONS: readonly string[] = [
   // renewed from a tied one would be tied too.
   `UPDATE oidc_payloads SET payload = payload - 'expiresWithSession'
      WHERE payload ? 'expiresWithSession';`,
+  // 14: the players waiting for a random opponent (games.ts's
+  // findOpponent): once each, with the team they picked and the tiles
+  // dealt from it, as their seat in the game will have them.
+  `CREATE TABLE matchmaking_queue (
+     account_id text PRIMARY KEY REFERENCES accounts (id),
+     team text NOT NULL,
+     rack jsonb NOT NULL,
+     deck jsonb NOT NULL,
+     queued_at timestamptz NOT NULL DEFAULT now()
+   );`,
 ];
 
 /**

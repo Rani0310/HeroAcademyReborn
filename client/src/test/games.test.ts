@@ -7,11 +7,13 @@ import {
   createGamesScreen,
   FAILED_TO_LOAD_GAME,
   FAILED_TO_RETRIEVE,
+  failedToQueueText,
   lastMoveText,
   listRows,
   matchEnding,
   NOT_BUILT,
   openRoute,
+  queuedText,
   rowArt,
   SECTION_LABELS,
   sectionOf,
@@ -795,6 +797,44 @@ test("createGamesScreen: games that couldn't be fetched say why, and leave the l
   ok(find(".toast").classList.contains("visible"));
   deepEqual(sections(), before);
   screen.dispose!();
+});
+
+test("createGamesScreen: a notice that comes with the games is said once they're up; games with none say nothing", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { screen, fetches, find, findAll } = gamesScreen();
+  screen.onShow();
+  fetches[0]!({ games: [], symbols: SYMBOLS });
+  await Promise.resolve();
+  await Promise.resolve();
+  equal(find(".toast").textContent, "");
+  screen.onShow();
+  fetches[1]!({ games: [game()], symbols: SYMBOLS, notice: "Well met." });
+  await Promise.resolve();
+  await Promise.resolve();
+  equal(find(".toast").textContent, "Well met.");
+  ok(find(".toast").classList.contains("visible"));
+  equal(findAll(".games-game").length, 1);
+  screen.dispose!();
+});
+
+test("queuedText, failedToQueueText: the original's alerts, out of its own string table", async () => {
+  const table = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
+  const restore = mockFetch({
+    [table]: {
+      body: readFileSync(
+        decodeURIComponent(new URL(table, ROOT).pathname),
+        "utf8",
+      ),
+    },
+  });
+  await loadStrings(table);
+  restore();
+  equal(queuedText(false), "You are now waiting for an opponent.");
+  equal(queuedText(true), "You are already waiting for a random opponent.");
+  equal(
+    failedToQueueText(),
+    "Failed to queue you for matchmaking.  Please try again later.",
+  );
 });
 
 test("createGamesScreen: an answer that comes after the screen is gone is let go", async () => {

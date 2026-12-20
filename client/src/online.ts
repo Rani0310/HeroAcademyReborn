@@ -6,7 +6,11 @@
 // refusal's code itself.
 import type { Rack } from "@heroacademy/rules";
 import { accessToken, type SignInDeps } from "./account.js";
-import { opponentTooManyGamesText, tooManyGamesText } from "./games.js";
+import {
+  failedToQueueText,
+  opponentTooManyGamesText,
+  tooManyGamesText,
+} from "./games.js";
 
 /** What talking to the server needs: fetch, its address, and the time (for renewing the token). */
 export type ServerDeps = Pick<SignInDeps, "fetch" | "server" | "now">;
@@ -51,7 +55,8 @@ export interface OnlineGame {
   id: string;
   /** Which of gameboards.xml's boards it's on. */
   board: number;
-  method: "custom";
+  /** "custom" for a game against a named opponent, "matchmade" for a random one. */
+  method: "custom" | "matchmade";
   createdAt: string;
   /** The seat whose turn it is. */
   turn: number;
@@ -242,6 +247,38 @@ export function startOnlineGame(
     (body) => (body as { game: OnlineGame }).game,
     opponent,
   );
+}
+
+/**
+ * How asking for a random opponent went: matched with one, in a game
+ * that's already going; or waiting for one, from now or from before.
+ */
+export type OpponentSearch =
+  | { status: "matched"; game: OnlineGame }
+  | { status: "queued" | "already-queued" };
+
+/**
+ * Asks for a random opponent, the player fielding `team` (a civs.xml
+ * name): the original's Search! (matchmakeWorker). The server being out of
+ * reach, or failing, has its own words here (matchmakeFailed).
+ */
+export async function findRandomOpponent(
+  deps: ServerDeps,
+  team: string,
+): Promise<Answer<OpponentSearch>> {
+  const answer = await call(
+    deps,
+    "/matchmaking",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ team }),
+    },
+    (body) => body as OpponentSearch,
+  );
+  return !answer.ok && answer.message === FAILED_TO_CONNECT
+    ? { ...answer, message: failedToQueueText() }
+    : answer;
 }
 
 /**

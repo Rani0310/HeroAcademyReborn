@@ -27,7 +27,8 @@ const nameOf = (route: Route) =>
     ? "home"
     : route.screen === "games" ||
         route.screen === "settings" ||
-        route.screen === "create-game"
+        route.screen === "create-game" ||
+        route.screen === "random-opponent"
       ? route.screen
       : route.screen === "board"
         ? route.puzzle

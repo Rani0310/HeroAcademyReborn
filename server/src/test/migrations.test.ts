@@ -443,6 +443,35 @@ describe("migrate", () => {
       assert.deepEqual(helpers, []);
     });
 
+    it("build the matchmaking queue (step 14): each player waiting, once, with their team and tiles", async () => {
+      await migrate(db);
+      const { rows: columns } = await db.query(
+        `SELECT column_name, data_type, is_nullable, column_default
+         FROM information_schema.columns
+         WHERE table_name = 'matchmaking_queue' ORDER BY ordinal_position`,
+      );
+      assert.deepEqual(columns.map(Object.values), [
+        ["account_id", "text", "NO", null],
+        ["team", "text", "NO", null],
+        ["rack", "jsonb", "NO", null],
+        ["deck", "jsonb", "NO", null],
+        ["queued_at", "timestamp with time zone", "NO", "now()"],
+      ]);
+      const wait = (account: string) =>
+        db.query(
+          `INSERT INTO matchmaking_queue (account_id, team, rack, deck)
+           VALUES ($1, 'humans', '[]', '[]')`,
+          [account],
+        );
+      await assert.rejects(wait("nobody"), /foreign key/);
+      await db.query(
+        `INSERT INTO accounts (id, email, nickname, password_hash)
+         VALUES ('ada', 'ada@example.com', 'Ada', 'x')`,
+      );
+      await wait("ada");
+      await assert.rejects(wait("ada"), /duplicate key/);
+    });
+
     it("untie the tokens kept from the browser they were signed in with (step 13), whatever their kind, leaving all else as it was", async () => {
       await migrate(db, MIGRATIONS.slice(0, 12));
       const tied = { expiresWithSession: true, sessionUid: "u1", scope: "x" };

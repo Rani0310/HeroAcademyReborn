@@ -100,6 +100,8 @@ const PAGE = `
       <button class="create-game-back"></button>
       <button class="create-game-news"></button>
       <form><input class="create-game-field"></form>
+      <button data-action="random"></button>
+      <button data-action="facebook"></button>
       <div class="toast"></div>
     </div>
   </template>
@@ -869,6 +871,196 @@ test("startApp: Go opens the team picker for the player found, with civs.xml's t
     ["Bob-the-Brave", "Cyrano", "Bob-the-Brave"],
   );
   clearStorage();
+});
+
+const MATCHED_GAME = {
+  ...BOBS_GAME,
+  id: "g-9",
+  method: "matchmade",
+  turn: 1,
+  winner: null,
+  you: 1,
+  players: [
+    { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
+    { seat: 1, nickname: "Ada_99", team: "humans" },
+  ],
+};
+
+/** Signed in on your games, through Create Game and Random Opponent to the team picker; `found` answers Search!, and `one` a fetch of a game. */
+async function openRandomPicker(
+  found: () => Response | Promise<Response>,
+  one: () => Response = () => new Response("", { status: 404 }),
+) {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  const server = fakeGamesServer((_method, url) =>
+    url === "/matchmaking"
+      ? found()
+      : url === "/games"
+        ? Response.json({ games: [BOBS_GAME] })
+        : one(),
+  );
+  (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+  await settle();
+  (top().querySelector("[data-action=random]") as HTMLElement).click();
+  await settle();
+  return server;
+}
+
+const pressSearch = () =>
+  (top().querySelector(".select-team-create") as HTMLElement).click();
+
+test("startApp: Random Opponent opens the team picker for one, asking the server nothing; Search! asks for one behind Searching, and with no one waiting goes back to your games, which say you're waiting - once", async () => {
+  let answer!: (response: Response) => void;
+  const server = await openRandomPicker(
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  try {
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      'create-game "Create a Game" (covered)',
+      'new-game "Find a random opponent"',
+    ]);
+    equal(location.search, "?screen=random-opponent");
+    deepEqual(server.requests, []);
+
+    pressSearch();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Searching]",
+    );
+    equal(server.requests.length, 1);
+    equal(server.requests[0]!.method, "POST");
+    equal(server.requests[0]!.url, "/matchmaking");
+    ok(
+      ["humans", "orcs"].includes(
+        (server.requests[0]!.body as { team: string }).team,
+      ),
+    );
+    answer(Response.json({ status: "queued" }));
+    await settle();
+    await settle();
+    ok(!loadingShown());
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    // This page's string table has no entry for it.
+    const toast = () => top().querySelector(".toast")!;
+    equal(toast().textContent, "[You are now waiting for an opponent.]");
+    equal(top().querySelectorAll(".games-game").length, 1);
+
+    // Off to Create Game and back: it isn't said again.
+    toast().textContent = "";
+    (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+    await settle();
+    (top().querySelector(".create-game-back") as HTMLElement).click();
+    await settle();
+    equal(toast().textContent, "");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Search! while already waiting says so on your games", async () => {
+  const server = await openRandomPicker(() =>
+    Response.json({ status: "already-queued" }),
+  );
+  try {
+    pressSearch();
+    await settle();
+    await settle();
+  } finally {
+    server.restore();
+  }
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "[You are already waiting for a random opponent.]",
+  );
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Search! that finds someone waiting goes back to your games and straight on to the game's board, with the battle cry; its back goes to your games, fetched afresh", async () => {
+  const server = await openRandomPicker(
+    () =>
+      Response.json({ status: "matched", game: MATCHED_GAME }, { status: 201 }),
+    () =>
+      Response.json({
+        game: MATCHED_GAME,
+        tiles: { rack: ["knight"], deck: [] },
+        board: null,
+        opponentHolding: true,
+      }),
+  );
+  try {
+    sounds.length = 0;
+    pressSearch();
+    await settle();
+    await settle();
+    await settle();
+    // The list isn't fetched on the way through.
+    deepEqual(
+      server.requests.map(({ method, url }) => `${method} ${url}`),
+      ["POST /matchmaking", "GET /games/g-9"],
+    );
+    deepEqual(
+      sounds.map((sound) => sound.file),
+      ["HeroAcademySteam/data/sound/UI_Front_End_Begin_Battle.mp3"],
+    );
+    equal(location.search, "?screen=game&id=g-9");
+    const board = games.at(-1)!;
+    equal(board.options.player, 1);
+    equal(board.options.civName, "humans");
+    equal(board.options.opponentCivName, "orcs");
+    equal(board.options.yourTurn, true);
+    board.load();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+
+    window.history.back();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(server.requests.at(-1)!.url, "/games");
+    equal(location.search, "?screen=games");
+    equal(top().querySelector(".toast")!.textContent, "");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Search! that fails says why on the picker, and stays there; told you're signed out, it forgets you", async () => {
+  const cases: [() => Response, string, boolean][] = [
+    [
+      () => new Response("down", { status: 503 }),
+      "[Failed to queue you for matchmaking.  Please try again later.]",
+      true,
+    ],
+    [() => new Response("", { status: 401 }), "Not logged in.", false],
+  ];
+  for (const [response, message, stillSignedIn] of cases) {
+    const server = await openRandomPicker(response);
+    try {
+      pressSearch();
+      await settle();
+    } finally {
+      server.restore();
+    }
+    equal(frame().at(-1), 'new-game "Find a random opponent"');
+    equal(top().querySelector(".toast")!.textContent, message);
+    equal(localStorage.getItem(PLAYER_KEY) !== null, stillSignedIn, message);
+    clearStorage();
+  }
+  setSearch("");
+});
+
+test("startApp: the random opponent picker's address, signed out, is the home screen", async () => {
+  await startSignedIn("?screen=random-opponent", null);
+  deepEqual(frame(), ["home"]);
+  setSearch("");
 });
 
 test("startApp: your games come from the games server behind Retrieving Games, each with its teams' symbols from civs.xml", async () => {

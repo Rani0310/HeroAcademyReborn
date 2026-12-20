@@ -2998,6 +2998,46 @@ plays no more of its celebration's sounds even if it comes back on top
 (`GameController.silenceGameOver`, called from the board screen's
 `onHide`).
 
+### Random opponents (both builds, traced 2026-12-19)
+
+- **Create Game's Random Opponent** (iOS `randomButtonPressed`,
+  `0x2bbb74`) is `gotoSelectTeam:1`, which asks the server nothing: it
+  pushes a SelectTeamViewController with `mType` 1.
+- **The picker, type 1** (`viewDidLoad`, `0x2bf5f2`-`0x2bf84a`): Create!
+  reads "Search!", Cancel stays, the NavBar title is "New Game", and the
+  heading "Find a random opponent". The games line is blank (types 1-3,
+  `0x2c0b38`), and with no avatar name to go by (`0x2c0336`) the
+  opponent's picture is `UnknownAvatar-hd.jpg`, not colourised
+  (`0x2c0590`).
+- **Search!** (`createButtonPressed`, `0x2bceae`) puts up "Searching" and
+  runs `matchmakeWorker` (`0x2be198`). The request (`0x2fb074`,
+  Match/matchmake) sends `device`, `authKey`, `civName` (Random already
+  settled, `getCivSelection:`), `ver`, `t`, `h` and `ap` (the
+  `iTactics_FirstTurnAP` setting). The answer is a `Game` with its `id`,
+  a `Success` of `Queued`, or an `Error` of `NotLoggedIn` or
+  `AlreadyQueued`; anything else is a failure.
+- **What each does:**
+  - A game: `matchmadeGameCreated` (`0x2be088`) goes back to the games
+    list, not animated, then calls "createGameMatchmade" (`0x25ee28`),
+    which opens the game's board (gotoGame, `0x25f2b0`).
+  - Queued, or already queued: an alert titled "Queued" - "You are now
+    waiting for an opponent." (`0x2be3f4`) or "You are already waiting
+    for a random opponent." (`0x2be588`) - with tag 1, so dismissing it
+    goes back to the games list (`alertView:didDismissWithButtonIndex:`,
+    `0x2be114`).
+  - A failure: an "Error" alert, "Failed to queue you for matchmaking.
+    Please try again later." (`0x2be71c`), tag 0: it stays on the picker.
+- **Steam** is the same: `requestGame` calls `cef.uiapp.matchmake(team)`
+  and goes to the games list, with the same three alerts.
+- Nothing in either client shows a wait on the games list, or ends one.
+  `GamesList-SearchBadge-hd.png` ships, but no code names it.
+- How the server matched players, and who went first, went with it.
+
+Ported: create-game.ts, select-team.ts's null `opponent`, app.ts's
+`searchForOpponent` (the alerts are toasts on the games list), and
+`findOpponent` in server/src/games.ts, which matches whoever's waiting
+with the next to ask, who moves first (as an invited player does).
+
 ### Game timeouts and deleting games (iOS build, looked at 2026-11-17)
 
 - **No time limit on the client.** Neither build counts how long a turn

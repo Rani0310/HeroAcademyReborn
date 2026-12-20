@@ -189,11 +189,19 @@ test("the team picker's art, and every team's emblem civs.xml names, are files s
     "HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
     "HeroAcademySteam/data/UI/Button-Cancel-186-hd.png",
     "HeroAcademySteam/data/UI/Button-Cancel-186-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Avatars/UnknownAvatar-hd.jpg",
     "HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg",
     "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
   ]) {
     ok(served(file), `${file} is served`);
   }
+});
+
+test("the team picker shows a random opponent as the original's unknown avatar, as it's drawn: not coloured as a player's is", () => {
+  const css = indexCss();
+  const right = ".select-team-screen.random-opponent .select-team-avatar.right";
+  match(css(right, "background-image"), /Avatars\/UnknownAvatar-hd\.jpg/);
+  equal(css(`${right}::after`, "content"), "none");
 });
 
 test("every games-list row art games.ts can pick has its rule in index.html's styles, and it and the rest of the list's art are files serve.py serves", () => {

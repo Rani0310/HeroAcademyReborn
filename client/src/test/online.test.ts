@@ -8,6 +8,7 @@ import {
   activeGamesWith,
   declineOnlineGame,
   FAILED_TO_CONNECT,
+  findRandomOpponent,
   listOnlineGames,
   lookUpPlayer,
   NOT_LOGGED_IN,
@@ -416,6 +417,59 @@ test("lookUpPlayer, startOnlineGame: an opponent with too many games going is th
     message: "The server's own words.",
     signedOut: false,
   });
+});
+
+test("findRandomOpponent: posts the team as JSON, and answers with the game matched, or that the player's waiting", async () => {
+  const answers = [
+    { status: "matched", game: { id: "g-1" } },
+    { status: "queued" },
+    { status: "already-queued" },
+  ];
+  for (const body of answers) {
+    rememberTokens(TOKENS);
+    const { deps, requests } = server(() => Response.json(body));
+    deepEqual(await findRandomOpponent(deps, "orcs"), {
+      ok: true,
+      value: body,
+    });
+    equal(requests.length, 1);
+    equal(requests[0].url, `${SERVER}/matchmaking`);
+    equal(requests[0].init.method, "POST");
+    deepEqual(requests[0].init.headers, {
+      "content-type": "application/json",
+      authorization: "Bearer at-1",
+    });
+    deepEqual(JSON.parse(String(requests[0].init.body)), { team: "orcs" });
+  }
+});
+
+test("findRandomOpponent: a server out of reach, or failing, has the original's words for it, out of the string table; a refusal keeps its own, and so does not being signed in", async () => {
+  const restore = mockFetch({
+    "loc.strings": {
+      body: `"${TOO_MANY_GAMES_KEY}" = "Only %d games at once!";\n"Failed to queue you for matchmaking.  Please try again later." = "No luck.";\n`,
+    },
+  });
+  await loadStrings("loc.strings");
+  restore();
+  const cases: [() => Response | Promise<Response>, string, boolean][] = [
+    [() => Promise.reject(new TypeError("Failed to fetch")), "No luck.", false],
+    [() => new Response("down", { status: 503 }), "No luck.", false],
+    [
+      () => Response.json({ error: "too-many-games" }, { status: 409 }),
+      "Only 50 games at once!",
+      false,
+    ],
+    [() => new Response("", { status: 401 }), NOT_LOGGED_IN, true],
+  ];
+  for (const [answer, message, signedOut] of cases) {
+    rememberTokens(TOKENS);
+    const { deps } = server(answer);
+    deepEqual(await findRandomOpponent(deps, "orcs"), {
+      ok: false,
+      message,
+      signedOut,
+    });
+  }
 });
 
 test("activeGamesWith: the unfinished games against that opponent, whatever the case of their name", () => {

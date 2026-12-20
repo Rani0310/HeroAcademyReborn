@@ -120,6 +120,27 @@ export function opponentTooManyGamesText(opponent: string): string {
   return lookupString(OPPONENT_TOO_MANY_GAMES_KEY).replace("%@", opponent);
 }
 
+/**
+ * What the player's told when there's no one to match them with yet: the
+ * original's "Queued" alert (matchmakeQueued, iOS 0x2be3f4), or the one
+ * for a player who was waiting already (matchmakeAlreadyQueued,
+ * 0x2be588). Out of the string table, as tooManyGamesText is.
+ */
+export function queuedText(already: boolean): string {
+  return lookupString(
+    already
+      ? "You are already waiting for a random opponent."
+      : "You are now waiting for an opponent.",
+  );
+}
+
+/** The original's matchmakeFailed alert (0x2be71c): the server couldn't be asked for an opponent. */
+export function failedToQueueText(): string {
+  return lookupString(
+    "Failed to queue you for matchmaking.  Please try again later.",
+  );
+}
+
 /** A team symbol for a player with no team yet, or one civs.xml doesn't know. */
 export const UNKNOWN_SYMBOL = "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png";
 
@@ -279,6 +300,8 @@ export interface GamesList {
   games: OnlineGame[];
   /** Each team's symbol (civs.xml's emblemImage, under data/), by its civs.xml name. */
   symbols: ReadonlyMap<string, string>;
+  /** Something to tell the player once the list is up. */
+  notice?: string;
 }
 
 /** What the games screen can ask the app to do. */
@@ -315,6 +338,8 @@ const NAME_FONT = `${NAME_SIZE}px "Blambot Heavy"`;
 export interface GamesScreen extends Screen {
   /** Fetches the games afresh (GamesActions.loadGames) and shows them. */
   onShow(): void;
+  /** Starts looking for games told to it (TOLD_GAMES_TICK_MS). */
+  onShown(): void;
   /** Stops looking for games told to it (TOLD_GAMES_TICK_MS). */
   onHide(): void;
   /**
@@ -427,6 +452,7 @@ export function createGamesScreen(
       // newest, or before it, and are no newer than its.
       render(told ? { ...answer, games: waiting ?? shown.games } : answer);
       waiting = null;
+      if (answer.notice !== undefined) toast.show(answer.notice);
     });
   };
 

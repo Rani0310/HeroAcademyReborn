@@ -1,5 +1,5 @@
-// Games between two players: starting one against a named opponent, and
-// finding a player's games. Which player is asking always comes from their
+// Games between two players: starting one against a named opponent or a
+// random one, and finding a player's games. Which player is asking always comes from their
 // sign-in (games-api.ts), never from anything a request says, so no one
 // can see a game they aren't in.
 import { randomUUID } from "node:crypto";
@@ -15,11 +15,11 @@ import type { Database, Queryable } from "./database.js";
 import type { GameData } from "./game-data.js";
 
 /**
- * How a game came about. The original's records say CUSTOM for a game
- * started by naming the opponent, which is the only way so far; MATCHMADE
- * (a random opponent) comes later.
+ * How a game came about, as the original's records say it: CUSTOM for one
+ * started by naming the opponent (startGame), MATCHMADE for one between
+ * two players each after a random opponent (findOpponent).
  */
-export type CreationMethod = "custom";
+export type CreationMethod = "custom" | "matchmade";
 
 export type GamePlayer = {
   seat: number;
@@ -55,7 +55,10 @@ export interface Game {
   winner: number | null;
   /** The asking player's own seat. */
   you: number;
-  /** Seat 0 started the game; seat 1 was invited, and moves first. */
+  /**
+   * Seat 0 started the game, or was waiting for an opponent; seat 1 was
+   * invited, or was matched with them, and moves first.
+   */
   players: GamePlayer[];
 }
 
@@ -180,16 +183,109 @@ export async function startGame(
 }
 
 /**
+ * An arbitrary number, like migrations.ts's MIGRATION_LOCK: whoever holds
+ * this lock is the only one finding an opponent.
+ */
+const MATCHMAKING_LOCK = 8_430_002;
+
+export type FindResult =
+  | { ok: true; status: "matched"; game: Game }
+  | { ok: true; status: "queued" | "already-queued" }
+  | { ok: false; problem: "too-many-games" };
+
+/**
+ * Finds `accountId` a random opponent, playing `team` with `tiles` dealt
+ * from it: the original's Match/matchmake, with its answers. If another
+ * player is waiting for one, a game between the two starts on `board`;
+ * otherwise this player waits ("queued"), until someone else asks. One
+ * already waiting goes on waiting, with the team they first picked
+ * ("already-queued").
+ *
+ * The player who waited takes seat 0 and the one who found them seat 1,
+ * with the first turn, as an invited player has (startGame): they're the
+ * one here to take it. Both have their teams, so there's no invitation to
+ * accept.
+ *
+ * One player at a time (MATCHMAKING_LOCK), or two asking at once could
+ * each find no one waiting, and both be left waiting. So there's never
+ * more than one: the next to ask is matched with them.
+ *
+ * Waiting counts as a game going (activeGameCount), so a player with
+ * MAX_ACTIVE_GAMES can't ask, and one waiting always has room for the game
+ * when it comes.
+ */
+export async function findOpponent(
+  db: Database,
+  accountId: string,
+  team: string,
+  board: number,
+  tiles: Tiles,
+): Promise<FindResult> {
+  return db.transaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock($1)", [MATCHMAKING_LOCK]);
+    const { rows } = await tx.query<{ account_id: string }>(
+      "SELECT account_id FROM matchmaking_queue",
+    );
+    const waiting = rows[0]?.account_id;
+    if (waiting === accountId) return { ok: true, status: "already-queued" };
+    // Held as startGame holds them, and in its order.
+    await tx.query(
+      "SELECT 1 FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE",
+      [accountId, waiting ?? accountId],
+    );
+    if ((await activeGameCount(tx, accountId)) >= MAX_ACTIVE_GAMES) {
+      return { ok: false, problem: "too-many-games" };
+    }
+    const rack = JSON.stringify(tiles.rack);
+    const deck = JSON.stringify(tiles.deck);
+    if (waiting === undefined) {
+      await tx.query(
+        `INSERT INTO matchmaking_queue (account_id, team, rack, deck)
+         VALUES ($1, $2, $3::jsonb, $4::jsonb)`,
+        [accountId, team, rack, deck],
+      );
+      return { ok: true, status: "queued" };
+    }
+    const id = randomUUID();
+    await tx.query(
+      `INSERT INTO games (id, board, creation_method, current_turn_player)
+       VALUES ($1, $2, 'matchmade', 1)`,
+      [id, board],
+    );
+    await tx.query(
+      `WITH waited AS (
+         DELETE FROM matchmaking_queue WHERE account_id = $2
+         RETURNING account_id, team, rack, deck
+       )
+       INSERT INTO game_players (game_id, seat, account_id, team, rack, deck)
+       SELECT $1, 0, account_id, team, rack, deck FROM waited
+       UNION ALL
+       SELECT $1, 1, $3, $4, $5::jsonb, $6::jsonb`,
+      [id, waiting, accountId, team, rack, deck],
+    );
+    return {
+      ok: true,
+      status: "matched",
+      game: (await findGame(tx, accountId, id))!,
+    };
+  });
+}
+
+/**
  * How many games `accountId` has going: not over yet, in either seat,
  * invitations included - what rules' MAX_ACTIVE_GAMES caps, as the
  * original counted (iOS 0x2f8a04: both turns' lists, finished ones not).
+ * Waiting for a random opponent (findOpponent) counts as one too: the
+ * game it'll become.
  */
 export async function activeGameCount(
   db: Queryable,
   accountId: string,
 ): Promise<number> {
   const { rows } = await db.query<{ count: string }>(
-    `SELECT count(*) FROM games g JOIN game_players p ON p.game_id = g.id
+    `SELECT count(*) + (SELECT count(*) FROM matchmaking_queue
+                        WHERE account_id = $1) AS count
+     FROM games g JOIN game_players p ON p.game_id = g.id
      WHERE p.account_id = $1 AND NOT g.is_complete`,
     [accountId],
   );

@@ -1607,6 +1607,14 @@
       .select-team-screen.invitation .select-team-avatar.right {
         --team-colour: rgb(45, 130, 200);
       }
+      /* Finding a random opponent, who they'll be isn't known: the
+         original's picture for that, in its own colours. */
+      .select-team-screen.random-opponent .select-team-avatar.right {
+        background-image: url("HeroAcademySteam/data/UI/Avatars/UnknownAvatar-hd.jpg");
+      }
+      .select-team-screen.random-opponent .select-team-avatar.right::after {
+        content: none;
+      }
       .select-team-avatar::after {
         content: "";
         position: absolute;
