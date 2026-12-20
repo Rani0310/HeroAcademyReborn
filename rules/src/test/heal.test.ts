@@ -361,6 +361,73 @@ test("resolveHeal: attachOnHeal staples buffs on the target - even at full HP wi
   equal(ally.buffs[0].sourceUnitId, engineer.id);
 });
 
+test("OnePerCaster: the dwarf engineer has one shield out at a time - shielding another ally takes her last one off, and another engineer's stays", () => {
+  const shield = buffSpec({
+    name: "shield",
+    consume: "triggered",
+    effects: [{ kind: "barrier", value: 1 }],
+    onePerCaster: true,
+  });
+  const engineer = createUnit(
+    "engineer",
+    healerStats({ attachOnHeal: [shield] }, { roleBonus: 0 }),
+    0,
+    0,
+    0,
+  );
+  const a = createUnit("a", unitStats(), 0, 1, 0);
+  const b = createUnit("b", unitStats(), 0, 0, 1);
+  const c = createUnit("c", unitStats(), 0, 1, 1);
+  attachBuff(c, shield, 99); // another engineer's
+  const state = gameState([engineer, a, b, c]);
+  const shieldsOn = (u: Unit) =>
+    u.buffs.filter((buff) => buff.spec.name === "shield").length;
+
+  applyHealResult(state, resolveHeal(state, engineer.id, a.id));
+  deepEqual([a, b, c].map(shieldsOn), [1, 0, 1]);
+
+  const result = resolveHeal(state, engineer.id, b.id);
+  deepEqual(
+    result.events.map((e) => [e.type, "unitId" in e ? e.unitId : -1]),
+    [
+      ["buffConsumed", a.id],
+      ["buffAttached", b.id],
+    ],
+  );
+  applyHealResult(state, result);
+  deepEqual([a, b, c].map(shieldsOn), [0, 1, 1]);
+  // Shielded again, a is a target once more; b, wearing hers, isn't.
+  deepEqual(computeHealTargets(state, engineer), [a]);
+});
+
+test("OnePerCaster: a heal that attaches nothing new takes nothing off, and a buff without the flag stacks up across allies", () => {
+  const shield = buffSpec({ name: "shield", onePerCaster: true });
+  const gun = buffSpec({ name: "tf2-gun" });
+  const engineer = createUnit(
+    "engineer",
+    healerStats({ attachOnHeal: [shield, gun] }, { roleBonus: 0 }),
+    0,
+    0,
+    0,
+  );
+  const a = createUnit("a", unitStats(), 0, 1, 0);
+  const b = createUnit("b", unitStats(), 0, 0, 1);
+  attachBuff(a, shield, engineer.id);
+  attachBuff(a, gun, engineer.id);
+  // b already wears someone's shield: it gets the gun only, and a keeps
+  // hers.
+  attachBuff(b, shield, 99);
+  const state = gameState([engineer, a, b]);
+  applyHealResult(state, resolveHeal(state, engineer.id, b.id));
+  deepEqual(
+    [a, b].map((u) => u.buffs.map((buff) => buff.spec.name).sort()),
+    [
+      ["shield", "tf2-gun"],
+      ["shield", "tf2-gun"],
+    ],
+  );
+});
+
 test("computeHealTargets: an ally already carrying what the heal attaches isn't offered, whoever put it there - the TF2 engineer never upgrades a unit twice", () => {
   const gun = buffSpec({ name: "tf2-gun" });
   const engineer = createUnit(

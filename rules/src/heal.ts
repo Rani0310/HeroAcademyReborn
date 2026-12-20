@@ -161,7 +161,7 @@ export interface HealResult {
   healerHpBefore: number;
   healerHpAfter: number;
   attached: BuffAttachment[];
-  /** The healer's buffs the heal spends, and whatever goes with them - see resolveHeal. */
+  /** What the heal takes off: the healer's earlier <OnePerCaster/> ones its new ones replace (the dwarf engineer's last shield), the buffs it spends, and whatever goes with them - see resolveHeal. */
   consumed: BuffRemoval[];
   /** The unit the heal linked the healer to instead of healing it (the TF2 medic's), or null - see resolveLink. */
   link: number | null;
@@ -176,8 +176,9 @@ export interface HealResult {
  * knocked-out one is revived at `reviveFraction` of that, the rest healed
  * by it. Every unit healed gets the `attachOnHeal` buffs it doesn't carry
  * yet (the dwarf engineer's shield, the TF2 engineer's tf2-gun), credited
- * to the healer, and the healer gets its `bindingHeal` cut of what it
- * restored.
+ * to the healer - a <OnePerCaster/> one taking the healer's last one off
+ * whoever wears it, so the dwarf engineer has one shield out at a time -
+ * and the healer gets its `bindingHeal` cut of what it restored.
  * Throws on an unknown id or a healer with no heal - callers pass ids
  * straight from a Move, so that's a bug, not a game condition.
  */
@@ -207,6 +208,8 @@ export function resolveHeal(
 
   const hits: HealHit[] = [];
   const attached: BuffAttachment[] = [];
+  /** The healer's earlier <OnePerCaster/> ones its new ones replace - see below. */
+  const replaced: BuffRemoval[] = [];
   const events: GameEvent[] = [];
 
   // The units the heal reaches, in order: the target, then - for a healer
@@ -298,6 +301,34 @@ export function resolveHeal(
       // second of the same - a hurt ally a heal can still reach, already
       // carrying it, is healed and nothing more.
       if (carries(unit, spec)) continue;
+      // A <OnePerCaster/> one (the dwarf engineer's shield) first takes the
+      // healer's last one off whoever wears it, so she has one out at a
+      // time: the heal makes the same board call (vtable +0xdc, proto,
+      // caster, -1) before it equips (0x448073-0x448094) as an attack's
+      // hit does for the Monk's debuff (0x44cd37). The original makes it
+      // before the slot check above too, but that only differs for a unit
+      // already carrying one, which no target is (see computeHealTargets)
+      // and no shipped healer with a chain reaches.
+      if (spec.onePerCaster) {
+        for (const other of state.units) {
+          if (
+            other.buffs.some(
+              (b) => b.spec.name === spec.name && b.sourceUnitId === healer.id,
+            )
+          ) {
+            replaced.push({
+              unitId: other.id,
+              buffName: spec.name,
+              sourceUnitId: healer.id,
+            });
+            events.push({
+              type: "buffConsumed",
+              unitId: other.id,
+              buffName: spec.name,
+            });
+          }
+        }
+      }
       attached.push({ unitId: unit.id, spec, sourceUnitId: healer.id });
       events.push({
         type: "buffAttached",
@@ -336,11 +367,12 @@ export function resolveHeal(
   // per unit as "this one's heal wasn't 0" (0x4483e4), each overwriting
   // the last - so one that restores nothing (an engineer's shield on a
   // unit at full health) spends nothing.
-  const consumed = lastAmount > 0 ? powerActionBuffs(healer) : [];
-  consumed.push(...consumedAlongside(state, consumed));
-  for (const removal of consumed) {
+  const spent = lastAmount > 0 ? powerActionBuffs(healer) : [];
+  spent.push(...consumedAlongside(state, spent));
+  for (const removal of spent) {
     events.push({ type: "buffConsumed", ...removal });
   }
+  const consumed = [...replaced, ...spent];
 
   return {
     healerId: healer.id,

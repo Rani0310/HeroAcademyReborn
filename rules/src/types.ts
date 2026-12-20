@@ -97,10 +97,11 @@ export interface BuffSpec {
   /**
    * `<OnePerCaster/>` (BuffInfo `+0x20`, parsed at 0x48cd44; monkDebuff,
    * and the shield and spottingBuff items): its caster has one out at a
-   * time. An attack's hit that puts one on takes the caster's last one off
-   * every unit first (FUN_0044cc70 at 0x44cd37). The heal's attach
-   * (0x448073) and the knockout routine (0x44fb19) check it too, but
-   * nothing shipped goes on that way; the dock's equip doesn't.
+   * time. An attack's hit that puts one on (the Monk's debuff) takes the
+   * caster's last one off every unit first (FUN_0044cc70 at 0x44cd37), and
+   * so does the heal's attach (0x448073; the dwarf engineer's shield). The
+   * knockout routine (0x44fb19) checks it too, but nothing shipped goes on
+   * that way; the dock's equip doesn't.
    */
   onePerCaster: boolean;
 }
