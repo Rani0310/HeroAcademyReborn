@@ -151,6 +151,7 @@ const buff = (name: string): BuffSpec => ({
   unequipWithOngoingEnd: false,
   onePerCasterPerUnit: false,
   onePerCaster: false,
+  diesWithCaster: false,
 });
 /** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
 const UBER: BuffSpec = {
@@ -176,6 +177,7 @@ const MONK_DEBUFF: BuffSpec = {
     { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 0.75 },
   ],
   onePerCaster: true,
+  diesWithCaster: false,
 };
 
 /** The Engineer's shield: a barrier, spent on the next hit. */
@@ -2931,6 +2933,7 @@ test("a hit that changes no health shows no health bar", async () => {
       unequipWithOngoingEnd: false,
       onePerCasterPerUnit: false,
       onePerCaster: false,
+      diesWithCaster: false,
     },
     sourceUnitId: orc.id,
   });
@@ -6788,6 +6791,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       unequipWithOngoingEnd: false,
       onePerCasterPerUnit: false,
       onePerCaster: false,
+      diesWithCaster: false,
     },
     sourceUnitId: orc.id,
   });

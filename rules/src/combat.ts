@@ -834,6 +834,8 @@ function resolveHits(
   const events: GameEvent[] = [];
   const attached: BuffAttachment[] = [];
   const consumed: BuffRemoval[] = [];
+  /** The <DiesWithCaster/> buffs whose casters this hit list has knocked out so far - see the knockout below. */
+  const casterDown: BuffRemoval[] = [];
   // Tiles a shove has already sent someone to this blast, so two units
   // don't get stacked onto the same one in a corner case.
   const shoveClaimed = new Set<string>();
@@ -887,13 +889,20 @@ function resolveHits(
     );
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -
-    // no damage, no knockback, no on-hit debuff.
+    // no damage, no knockback, no on-hit debuff. Not one already gone with
+    // its caster, knocked out by a hit before this one.
     let blockedByBarrier = false;
     if (damage > 0 && barrierCharges(unit) > 0) {
       const barrier = unit.buffs.find(
         (b) =>
           b.spec.consume === "triggered" &&
-          b.spec.effects.some((e) => e.kind === "barrier"),
+          b.spec.effects.some((e) => e.kind === "barrier") &&
+          !casterDown.some(
+            (r) =>
+              r.unitId === unit.id &&
+              r.buffName === b.spec.name &&
+              r.sourceUnitId === b.sourceUnitId,
+          ),
       );
       if (barrier) {
         damage = 0;
@@ -1114,6 +1123,34 @@ function resolveHits(
       events.push({ type: "ko", unitId: unit.id });
       if (unit.stats.diesOnKnockOut) {
         events.push({ type: "death", unitId: unit.id });
+      }
+      // What it put out that dies with it (the dwarf engineer's shield)
+      // comes off whoever wears it as it falls: the knockout routine
+      // (FUN_00448ee0 at 0x449067) has the board take the first such one
+      // it put on each unit off (FUN_00478bb0 -> FUN_0044c7b0 at
+      // 0x478c81). One a hit before this has already spent isn't there.
+      for (const other of state.units) {
+        const buff = other.buffs.find(
+          (b) =>
+            b.spec.diesWithCaster &&
+            b.sourceUnitId === unit.id &&
+            !consumed.some(
+              (r) => r.unitId === other.id && r.buffName === b.spec.name,
+            ),
+        );
+        if (!buff) continue;
+        const removal = {
+          unitId: other.id,
+          buffName: buff.spec.name,
+          sourceUnitId: unit.id,
+        };
+        consumed.push(removal);
+        casterDown.push(removal);
+        events.push({
+          type: "buffConsumed",
+          unitId: other.id,
+          buffName: buff.spec.name,
+        });
       }
     }
     hits.push(hit);

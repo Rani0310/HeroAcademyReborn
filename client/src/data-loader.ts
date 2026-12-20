@@ -249,6 +249,7 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
       : false,
     onePerCasterPerUnit: info ? hasChild(info, "OnePerCasterPerUnit") : false,
     onePerCaster: info ? hasChild(info, "OnePerCaster") : false,
+    diesWithCaster: info ? hasChild(info, "DiesWithCaster") : false,
   };
 }
 

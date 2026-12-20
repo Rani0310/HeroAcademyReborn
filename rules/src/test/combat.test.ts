@@ -5130,3 +5130,116 @@ test("applyAreaCastResult: takes the cast's stomps off the board for good, count
     [body.id, doomed.id],
   );
 });
+
+/** database.xml's `shield`: a one-hit barrier, one out per caster, gone with its caster. */
+const engineerShield = buffSpec({
+  name: "shield",
+  aura: "Shields",
+  consume: "triggered",
+  effects: [{ kind: "barrier", value: 1 }],
+  onePerCaster: true,
+  diesWithCaster: true,
+});
+
+test("DiesWithCaster: knocking the engineer out takes her shields off whoever wears them, crystal too, and another engineer's stay", () => {
+  const engineer = createUnit(
+    "engineer",
+    unitStats({ hitpoints: 100 }),
+    1,
+    4,
+    2,
+  );
+  const ally = createUnit("a", unitStats(), 1, 6, 4);
+  const crystal = createUnit(
+    "crystal",
+    unitStats({ victoryUnit: true }),
+    1,
+    8,
+    4,
+  );
+  const other = createUnit("b", unitStats(), 1, 7, 4);
+  ally.buffs.push({ spec: engineerShield, sourceUnitId: engineer.id });
+  crystal.buffs.push({ spec: engineerShield, sourceUnitId: engineer.id });
+  other.buffs.push({ spec: engineerShield, sourceUnitId: 99 });
+  const striker = createUnit("s", unitStats({ power: 50 }), 0, 3, 2);
+  const state = gameState([striker, engineer, ally, crystal, other]);
+  const shielded = () =>
+    [ally, crystal, other].map((u) => u.buffs.map((b) => b.sourceUnitId));
+
+  // A hit she lives through leaves them.
+  applyAttackResult(state, resolveAttack(state, striker.id, engineer.id));
+  deepEqual(shielded(), [[engineer.id], [engineer.id], [99]]);
+
+  const result = resolveAttack(state, striker.id, engineer.id);
+  ok(result.hits[0].knockedOut);
+  deepEqual(
+    result.events
+      .filter((e) => e.type === "ko" || e.type === "buffConsumed")
+      .map((e) => [e.type, e.unitId]),
+    [
+      ["ko", engineer.id],
+      ["buffConsumed", ally.id],
+      ["buffConsumed", crystal.id],
+    ],
+  );
+  applyAttackResult(state, result);
+  deepEqual(shielded(), [[], [], [99]]);
+});
+
+test("DiesWithCaster: in a blast, a shield whose engineer fell to an earlier hit no longer blocks; one that blocked first goes only once", () => {
+  const cast = {
+    casterPlayer: 1,
+    power: 200,
+    damageType: "Magic",
+    aoeRadius: 1,
+    aoeUsesGridDistance: false,
+    aoeFriendlyFire: false,
+    knockback: 0,
+    attachOnHit: [],
+  };
+  const blastWith = (engineerFirst: boolean) => {
+    const engineer = createUnit(
+      "engineer",
+      unitStats({ hitpoints: 100 }),
+      0,
+      4,
+      2,
+    );
+    const ally = createUnit("a", unitStats({ hitpoints: 1000 }), 0, 5, 2);
+    ally.buffs.push({ spec: engineerShield, sourceUnitId: engineer.id });
+    const state = gameState(
+      engineerFirst ? [engineer, ally] : [ally, engineer],
+    );
+    const result = resolveAreaCast(state, { x: 4, y: 2 }, cast);
+    const allyHit = result.hits.find((h) => h.unitId === ally.id)!;
+    return {
+      blocked: allyHit.blockedByBarrier,
+      allyHpAfter: allyHit.hpAfter,
+      shieldRemovals: result.consumed.filter((r) => r.unitId === ally.id)
+        .length,
+      shieldEvents: result.events.filter(
+        (e) => e.type === "buffConsumed" && e.unitId === ally.id,
+      ).length,
+      applied: () => (applyAreaCastResult(state, result), ally.buffs.length),
+    };
+  };
+
+  const gone = blastWith(true);
+  deepEqual(
+    [gone.blocked, gone.allyHpAfter, gone.shieldRemovals, gone.shieldEvents],
+    [false, 800, 1, 1],
+  );
+  equal(gone.applied(), 0);
+
+  const spent = blastWith(false);
+  deepEqual(
+    [
+      spent.blocked,
+      spent.allyHpAfter,
+      spent.shieldRemovals,
+      spent.shieldEvents,
+    ],
+    [true, 1000, 1, 1],
+  );
+  equal(spent.applied(), 0);
+});

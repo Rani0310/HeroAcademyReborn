@@ -104,6 +104,15 @@ export interface BuffSpec {
    * that way; the dock's equip doesn't.
    */
   onePerCaster: boolean;
+  /**
+   * `<DiesWithCaster/>` (BuffInfo `+0x22`, parsed at 0x48cd79; the shield
+   * and spottingBuff items): it comes off whoever wears it when its caster
+   * is knocked out. The knockout routine (FUN_00448ee0 at 0x449067) has the
+   * board (vtable +0xe0, FUN_00478bb0) take one off every unit through
+   * FUN_0044c7b0 with its DiesWithCaster-only flag set (0x478c7b). A unit
+   * stomped or killed off the board without a knockout doesn't take it.
+   */
+  diesWithCaster: boolean;
 }
 
 /**
