@@ -122,8 +122,8 @@ class ServingTest(unittest.TestCase):
             "/index.html?screen=match&board=0&team=humans",
             "/HeroAcademySteam/data/gameboards.xml",
             # The player banners' art and their names' font.
-            "/HeroAcademySteam/data/UI/PlayerBanner-hd.png",
-            "/HeroAcademySteam/data/UI/PlayerBanner_Color-hd.png",
+            "/HeroAcademySteam/data/UI/PlayerBanner-iPad.png",
+            "/HeroAcademySteam/data/UI/PlayerBanner_Color-iPad.png",
             "/HeroAcademySteam/data/VsBadge-hd.png",
             "/Payload/itactics.app/BlambotFXProLightBB.ttf",
             "/api/challenges",
@@ -234,8 +234,8 @@ class ExportTest(unittest.TestCase):
             "HeroAcademySteam/data/Civ/Human/Fighter/Death01.PuppetAnim",
             "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
             "Payload/itactics.app/BlambotFXProLightBB.ttf",
-            "HeroAcademySteam/data/UI/PlayerBanner-hd.png",
-            "HeroAcademySteam/data/UI/PlayerBanner_Color-hd.png",
+            "HeroAcademySteam/data/UI/PlayerBanner-iPad.png",
+            "HeroAcademySteam/data/UI/PlayerBanner_Color-iPad.png",
             # The unit bio card: its background and its stat icons, and the
             # portraits, one of each of its art's three folders.
             "HeroAcademySteam/data/HelpTooltip_BG-hd.png",
@@ -302,6 +302,13 @@ class ExportTest(unittest.TestCase):
             json.loads((self.dest / "api/textures").read_text()),
             serve.texture_manifest(),
         )
+
+    def test_lists_the_banners_ribbon_as_having_no_hd_twin(self):
+        # Already -hd size, without the name: unlisted, the client would ask
+        # for a PlayerBanner-iPad-hd.png that isn't there.
+        sd_only = serve.texture_manifest()["sdOnly"]
+        for name in ["PlayerBanner-iPad.png", "PlayerBanner_Color-iPad.png"]:
+            self.assertIn(f"UI/{name}", sd_only)
 
     def test_server_answers_match_the_exported_files(self):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)

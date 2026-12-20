@@ -416,6 +416,9 @@ export function startApp(
         // games list in its place.
         const game = await gameFor(route);
         if (!game) return createGames(signedIn);
+        const { players, you } = game.game;
+        const me = players.find((p) => p.seat === you)!;
+        const opponent = players.find((p) => p.seat !== you)!;
         // Whether the board knows its game's over: opened finished, or
         // ended by its own Submit - whose answer can come after the watch
         // has heard (the server tells it once the turn's taken), so a turn
@@ -429,12 +432,12 @@ export function startApp(
               matchBoard: game.game.board,
               // Played from the player's own seat (home on the left, away
               // on the right), the last turn played back first.
-              player: game.game.you,
-              civName: game.game.players.find((p) => p.seat === game.game.you)!
-                .team!,
-              opponentCivName:
-                game.game.players.find((p) => p.seat !== game.game.you)!.team ??
-                undefined,
+              player: you,
+              civName: me.team!,
+              opponentCivName: opponent.team ?? undefined,
+              // The banners name the two players.
+              playerName: me.nickname,
+              opponentName: opponent.nickname,
               tiles: game.tiles!,
               lastTurn: game.board as unknown as LastTurn | null,
               // A finished game is nobody's turn (the original's turn
@@ -455,9 +458,7 @@ export function startApp(
                 void stack.push({
                   screen: "rematch",
                   id: route.id,
-                  opponent: game.game.players.find(
-                    (p) => p.seat !== game.game.you,
-                  )!.nickname,
+                  opponent: opponent.nickname,
                 }),
               // Submit, behind "Submitting..." as the original's is: the
               // rack topped back up and, for a turn that ended the game,
