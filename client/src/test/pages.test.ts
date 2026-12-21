@@ -308,11 +308,10 @@ test("Submit's art, its confirmation's fade and buttons, and its sounds are file
 });
 
 /**
- * Where a button's plate is in its art (a repo path): the box round every
- * pixel that's mostly opaque and not its shadow's black, edges inclusive.
- * Reads the PNG itself - 8-bit RGBA, not interlaced, as the button art is.
+ * A button's art (a repo path) as plain RGBA pixels. Reads the PNG itself -
+ * 8-bit RGBA, not interlaced, as the button art is.
  */
-function plate(file: string) {
+function art(file: string) {
   const png = readFileSync(decodeURIComponent(new URL(file, ROOT).pathname));
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   const width = view.getUint32(16);
@@ -348,7 +347,16 @@ function plate(file: string) {
       pixels[y * stride + x] = data[y * (stride + 1) + 1 + x] + predictor;
     }
   }
+  return { width, height, pixels };
+}
 
+/**
+ * Where a button's plate is in its art (a repo path): the box round every
+ * pixel that's mostly opaque and not its shadow's black, edges inclusive.
+ */
+function plate(file: string) {
+  const { width, height, pixels } = art(file);
+  const stride = width * 4;
   const box = { left: width, top: height, right: -1, bottom: -1 };
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -381,7 +389,58 @@ test("plate finds a button's plate in its art, leaving out the shadow round it",
   });
 });
 
-test("the Legal link is a small inactive home menu button beside the gear, as tall and level with it, on art serve.py serves", () => {
+/**
+ * How many of its pixels lower a pressed button's art (a repo path) has its
+ * icon than the unpressed art: the shift that best lines up the edges - the
+ * steps in brightness - down columns across the unpressed art's plate. The
+ * two are told apart by colour (the pressed art is lit), not by where their
+ * edges are, so it's those steps that are compared, each column's scaled
+ * to the same size.
+ */
+function dip(unpressedFile: string, pressedFile: string): number {
+  const unpressed = art(unpressedFile);
+  const pressed = art(pressedFile);
+  const box = plate(unpressedFile);
+  const most = Math.round((box.bottom - box.top + 1) / 10);
+  const rows = box.bottom - box.top + 1 - 2 * most;
+  const columns = [0.2, 0.35, 0.5, 0.65, 0.8].map((at) =>
+    Math.round(box.left + at * (box.right - box.left)),
+  );
+  const edges = (image: ReturnType<typeof art>, x: number, top: number) => {
+    const brightness = (y: number) => {
+      const at = (y * image.width + x) * 4;
+      return image.pixels[at]! + image.pixels[at + 1]! + image.pixels[at + 2]!;
+    };
+    const steps = Array.from({ length: rows }, (_, row) =>
+      Math.abs(brightness(top + row + 1) - brightness(top + row)),
+    );
+    const mean = steps.reduce((sum, step) => sum + step) / rows;
+    const centred = steps.map((step) => step - mean);
+    const size = Math.hypot(...centred);
+    return centred.map((step) => step / size);
+  };
+  let best = { shift: 0, match: -Infinity };
+  for (let shift = -most; shift <= most; shift++) {
+    let match = 0;
+    for (const x of columns) {
+      const ours = edges(unpressed, x, box.top + most);
+      const theirs = edges(pressed, x, box.top + most + shift);
+      match += ours.reduce((sum, step, row) => sum + step * theirs[row]!, 0);
+    }
+    if (match > best.match) best = { shift, match };
+  }
+  return best.shift;
+}
+
+test("dip finds how far a button's icon moves down when it's pressed", () => {
+  // The gear's cog is 2 of its pixels lower in its pressed art, and an art
+  // is where it is.
+  const gear = "HeroAcademySteam/data/UI_SettingsButton-hd.png";
+  equal(dip(gear, "HeroAcademySteam/data/UI_SettingsButton_Pressed-hd.png"), 2);
+  equal(dip(gear, gear), 0);
+});
+
+test("the Legal link is a small inactive home menu button two slots along from the gear, past the Discord button, as tall and level with it, on art serve.py serves", () => {
   const css = indexCss();
   const LEGAL = ".home-screen .legal-link";
   const LEGAL_HOVER = ".home-screen .legal-link:hover::after";
@@ -436,16 +495,17 @@ test("the Legal link is a small inactive home menu button beside the gear, as ta
   // A little room either side of "Legal" - the user's pick from mockups.
   equal(css(LEGAL, "padding"), "0 calc(24 * var(--u))");
 
-  // Its plate level with the gear's, and one slot along the gear's row -
-  // the original's 68x75-point buttons there are 44 points apart (centres
-  // 28, 72 and 116), doubled on the iPad - as far into it as the gear's.
+  // Its plate level with the gear's, and two slots along the gear's row,
+  // past the Discord button - the original's 68x75-point buttons there are
+  // 44 points apart (centres 28, 72 and 116), doubled on the iPad - as far
+  // into it as the gear's.
   const inner = (value: string) =>
     value.match(/^calc\((.+) \* var\(--u\)\)$/)![1]!;
   const gearLeft = inner(theirs(".home-settings", "left"));
   const gearTop = inner(theirs(".home-settings", "top"));
   equal(
     css(LEGAL, "left"),
-    `calc((${gearLeft} + 44 * 2 + ${gear.left} - ${ours.left} * ${scale}) * var(--u))`,
+    `calc((${gearLeft} + 44 * 2 * 2 + ${gear.left} - ${ours.left} * ${scale}) * var(--u))`,
   );
   equal(
     css(LEGAL, "top"),
@@ -456,6 +516,92 @@ test("the Legal link is a small inactive home menu button beside the gear, as ta
   ok(
     Number(css(LEGAL, "z-index")) > Number(theirs(".home-settings", "z-index")),
   );
+});
+
+test("the home screen's Discord button opens legal.html's Discord invite in a tab of its own", () => {
+  const home = parseRoot("index.html").getElementById(
+    "home-template",
+  ) as HTMLTemplateElement;
+  const link = home.content.querySelector(".home-discord") as HTMLAnchorElement;
+  const invites = [...parseRoot("legal.html").querySelectorAll("a")]
+    .map((a) => a.getAttribute("href")!)
+    .filter((href) => href.startsWith("https://discord.gg/"));
+  equal(invites.length, 1);
+  equal(link.getAttribute("href"), invites[0]);
+  equal(link.getAttribute("target"), "_blank");
+  equal(link.getAttribute("rel"), "noopener");
+  equal(link.getAttribute("aria-label"), "Discord");
+  equal(link.textContent, "");
+});
+
+/** A PNG's pixel size, from its header. */
+function artSize(file: string) {
+  const png = readFileSync(decodeURIComponent(new URL(file, ROOT).pathname));
+  const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  return { width: view.getUint32(16), height: view.getUint32(20) };
+}
+
+test("the Discord button is drawn as the gear is, one slot along, on art serve.py serves", () => {
+  const css = indexCss();
+  const DISCORD = ".home-discord";
+  const ART = ".home-discord::before";
+  const PRESSED = ".home-discord:active::before";
+  const file = (rule: string) =>
+    css(rule, "background-image").match(/^url\("(.+)"\)$/)![1]!;
+  const inner = (value: string) =>
+    value.match(/^calc\((.+) \* var\(--u\)\)$/)![1]!;
+
+  // Only the plate takes taps: the element is the gear's plate's box, one
+  // slot (44 points, doubled on the iPad) along the gear's row...
+  const gearArt = file(".home-settings");
+  const gear = plate(gearArt);
+  const gearSize = gear.bottom - gear.top + 1;
+  equal(gear.right - gear.left + 1, gearSize, "the gear's plate is square");
+  equal(
+    css(DISCORD, "left"),
+    `calc((${inner(css(".home-settings", "left"))} + 44 * 2 + ${gear.left}) * var(--u))`,
+  );
+  equal(
+    css(DISCORD, "top"),
+    `calc((${inner(css(".home-settings", "top"))} + ${gear.top}) * var(--u))`,
+  );
+  equal(css(DISCORD, "width"), `calc(${gearSize} * var(--u))`);
+  equal(css(DISCORD, "height"), `calc(${gearSize} * var(--u))`);
+  equal(css(DISCORD, "position"), "absolute");
+  equal(
+    css(DISCORD, "z-index"),
+    css(".home-settings", "z-index"),
+    "level with the gear, under the Legal link",
+  );
+
+  // ...and the art is drawn round it at its own size, as the gear's is: the
+  // gear's size, with its plate just where the gear's is. It lets taps
+  // through to the gear and Legal link beside it.
+  const drawn = file(ART);
+  const { width, height } = artSize(drawn);
+  deepEqual({ width, height }, artSize(gearArt));
+  deepEqual(plate(drawn), gear);
+  equal(css(ART, "content"), '""');
+  equal(css(ART, "position"), "absolute");
+  equal(css(ART, "left"), `calc(-${gear.left} * var(--u))`);
+  equal(css(ART, "top"), `calc(-${gear.top} * var(--u))`);
+  equal(css(ART, "width"), `calc(${width} * var(--u))`);
+  equal(css(ART, "height"), `calc(${height} * var(--u))`);
+  equal(css(ART, "background-size"), "100% 100%");
+  equal(css(ART, "background-repeat"), "no-repeat");
+  equal(css(ART, "pointer-events"), "none");
+
+  // The pressed art swaps in over the same box and dips as the gear's
+  // does, by itself - like every other button's, not moved by CSS.
+  const pressed = file(PRESSED);
+  deepEqual(artSize(pressed), artSize(drawn));
+  const gearDip = dip(gearArt, file(".home-settings:active"));
+  ok(gearDip > 0, "the gear dips when pressed");
+  equal(dip(drawn, pressed), gearDip);
+  for (const property of ["left", "top", "transform"]) {
+    equal(css(PRESSED, property), "", `pressed, it isn't moved: ${property}`);
+  }
+  for (const each of [drawn, pressed]) ok(served(each), `${each} is served`);
 });
 
 test("legal.html links back to the game, above the notice and below it", () => {

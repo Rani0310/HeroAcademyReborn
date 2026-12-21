@@ -136,6 +136,10 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/TooltipIcon_MagicRes-hd.png",
     "HeroAcademySteam/data/UI/TooltipIcon_Range-hd.png",
     "HeroAcademySteam/data/UI/TooltipIcon_Movement-hd.png",
+    # The home screen's Discord button and its pressed art (index.html's
+    # .home-discord) - the remake's own art, not the game's.
+    "HeroAcademySteam/data/UI/UI_Discord-hd.png",
+    "HeroAcademySteam/data/UI/UI_Discord_Pressed-hd.png",
     # The settings screen's buttons, and their pressed glow (index.html's
     # .settings-button).
     "HeroAcademySteam/data/UI/Button-215-hd.png",
