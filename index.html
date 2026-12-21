@@ -230,6 +230,40 @@
         background-image: url("HeroAcademySteam/data/UI_SettingsButton_Pressed-hd.png");
       }
 
+      /* The remake's link to its Discord server - the original has nothing
+         like it. The next button along the gear's row: its plate as big as
+         the gear's (62 of the gear's art, rows/columns 37..98 and 43..104),
+         level with it, one slot along (the original's 44-point step) and as
+         far into the slot. The art is new (1024x1024, not the game's
+         scale), so it's scaled to make its plate - rows 293 to 718 - as tall
+         as the gear's. Only the plate takes taps: the art, which reaches
+         well over its neighbours (the pressed one's glow most of all), is
+         drawn round it by ::before, which doesn't. The pressed art's plate
+         sits where the unpressed one's does, so both use one box. */
+      .home-discord {
+        position: absolute;
+        z-index: 2;
+        left: calc((-6 * 2 + 44 * 2 + 37) * var(--u));
+        top: calc(((261 + 64) * 2 + 43) * var(--u));
+        width: calc(62 * var(--u));
+        height: calc(62 * var(--u));
+      }
+      .home-discord::before {
+        content: "";
+        position: absolute;
+        left: calc(-293 * 62 / 426 * var(--u));
+        top: calc(-293 * 62 / 426 * var(--u));
+        width: calc(1024 * 62 / 426 * var(--u));
+        height: calc(1024 * 62 / 426 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/UI_Discord-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        pointer-events: none;
+      }
+      .home-discord:active::before {
+        background-image: url("HeroAcademySteam/data/UI/UI_Discord_Pressed-hd.png");
+      }
+
       .home-screen .menu {
         position: absolute;
         top: calc(307 * var(--u));
@@ -246,8 +280,9 @@
          next button along the gear's row, matched to the gear: the art's
          plate (its rows 11 to 74 - below that is drop shadow) drawn as tall
          as the gear's (rows 43 to 104 of its art, so 62 / 64), level with
-         it, and one slot along the row (the original's 44-point step) with
-         its plate as far into the slot as the gear's (37 of its art). Above
+         it, and two slots along the row (the original's 44-point step) -
+         past the Discord button - with its plate as far into the slot as
+         the gear's (37 of its art). Above
          the gear, whose art's clear edges reach over it. The art's ends, 20
          of its pixels each side, are drawn whole as the borders; between
          them it's a smooth shading, which is all that's narrowed. The 24 of
@@ -257,7 +292,7 @@
       .home-screen .legal-link {
         position: absolute;
         z-index: 3;
-        left: calc((-6 * 2 + 44 * 2 + 37 - 12 * 62 / 64) * var(--u));
+        left: calc((-6 * 2 + 44 * 2 * 2 + 37 - 12 * 62 / 64) * var(--u));
         top: calc(((261 + 64) * 2 + 43 - 11 * 62 / 64) * var(--u));
         display: flex;
         align-items: center;
@@ -2402,6 +2437,16 @@
           data-action="settings"
           aria-label="Settings"
         ></button>
+
+        <!-- The remake's own addition: a link out to its Discord server
+             (the one legal.html gives), in a tab of its own. -->
+        <a
+          class="home-discord"
+          href="https://discord.gg/QfkNmcNEzr"
+          target="_blank"
+          rel="noopener"
+          aria-label="Discord"
+        ></a>
 
         <!-- The remake's own addition: a link out to its legal notice, a
              page of its own (legal.html), drawn as a menu button. -->

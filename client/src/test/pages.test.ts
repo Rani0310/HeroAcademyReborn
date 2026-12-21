@@ -381,7 +381,7 @@ test("plate finds a button's plate in its art, leaving out the shadow round it",
   });
 });
 
-test("the Legal link is a small inactive home menu button beside the gear, as tall and level with it, on art serve.py serves", () => {
+test("the Legal link is a small inactive home menu button two slots along from the gear, past the Discord button, as tall and level with it, on art serve.py serves", () => {
   const css = indexCss();
   const LEGAL = ".home-screen .legal-link";
   const LEGAL_HOVER = ".home-screen .legal-link:hover::after";
@@ -436,16 +436,17 @@ test("the Legal link is a small inactive home menu button beside the gear, as ta
   // A little room either side of "Legal" - the user's pick from mockups.
   equal(css(LEGAL, "padding"), "0 calc(24 * var(--u))");
 
-  // Its plate level with the gear's, and one slot along the gear's row -
-  // the original's 68x75-point buttons there are 44 points apart (centres
-  // 28, 72 and 116), doubled on the iPad - as far into it as the gear's.
+  // Its plate level with the gear's, and two slots along the gear's row,
+  // past the Discord button - the original's 68x75-point buttons there are
+  // 44 points apart (centres 28, 72 and 116), doubled on the iPad - as far
+  // into it as the gear's.
   const inner = (value: string) =>
     value.match(/^calc\((.+) \* var\(--u\)\)$/)![1]!;
   const gearLeft = inner(theirs(".home-settings", "left"));
   const gearTop = inner(theirs(".home-settings", "top"));
   equal(
     css(LEGAL, "left"),
-    `calc((${gearLeft} + 44 * 2 + ${gear.left} - ${ours.left} * ${scale}) * var(--u))`,
+    `calc((${gearLeft} + 44 * 2 * 2 + ${gear.left} - ${ours.left} * ${scale}) * var(--u))`,
   );
   equal(
     css(LEGAL, "top"),
@@ -456,6 +457,83 @@ test("the Legal link is a small inactive home menu button beside the gear, as ta
   ok(
     Number(css(LEGAL, "z-index")) > Number(theirs(".home-settings", "z-index")),
   );
+});
+
+test("the home screen's Discord button opens legal.html's Discord invite in a tab of its own", () => {
+  const home = parseRoot("index.html").getElementById(
+    "home-template",
+  ) as HTMLTemplateElement;
+  const link = home.content.querySelector(".home-discord") as HTMLAnchorElement;
+  const invites = [...parseRoot("legal.html").querySelectorAll("a")]
+    .map((a) => a.getAttribute("href")!)
+    .filter((href) => href.startsWith("https://discord.gg/"));
+  equal(invites.length, 1);
+  equal(link.getAttribute("href"), invites[0]);
+  equal(link.getAttribute("target"), "_blank");
+  equal(link.getAttribute("rel"), "noopener");
+  equal(link.getAttribute("aria-label"), "Discord");
+  equal(link.textContent, "");
+});
+
+/** A PNG's pixel size, from its header. */
+function artSize(file: string) {
+  const png = readFileSync(decodeURIComponent(new URL(file, ROOT).pathname));
+  const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  return { width: view.getUint32(16), height: view.getUint32(20) };
+}
+
+test("the Discord button's plate is the gear's size, level with it one slot along, on art serve.py serves", () => {
+  const css = indexCss();
+  const DISCORD = ".home-discord";
+  const ART = ".home-discord::before";
+  const PRESSED = ".home-discord:active::before";
+  const file = (rule: string) =>
+    css(rule, "background-image").match(/^url\("(.+)"\)$/)![1]!;
+  const inner = (value: string) =>
+    value.match(/^calc\((.+) \* var\(--u\)\)$/)![1]!;
+
+  // Only the plate takes taps: the element is the gear's plate's box, one
+  // slot (44 points, doubled on the iPad) along the gear's row...
+  const gear = plate(file(".home-settings"));
+  const gearSize = gear.bottom - gear.top + 1;
+  equal(gear.right - gear.left + 1, gearSize, "the gear's plate is square");
+  equal(
+    css(DISCORD, "left"),
+    `calc((${inner(css(".home-settings", "left"))} + 44 * 2 + ${gear.left}) * var(--u))`,
+  );
+  equal(
+    css(DISCORD, "top"),
+    `calc((${inner(css(".home-settings", "top"))} + ${gear.top}) * var(--u))`,
+  );
+  equal(css(DISCORD, "width"), `calc(${gearSize} * var(--u))`);
+  equal(css(DISCORD, "height"), `calc(${gearSize} * var(--u))`);
+  equal(css(DISCORD, "position"), "absolute");
+  equal(
+    css(DISCORD, "z-index"),
+    css(".home-settings", "z-index"),
+    "level with the gear, under the Legal link",
+  );
+
+  // ...and the art is drawn round it, scaled so its plate is as tall as the
+  // gear's, and lets taps through to the gear and Legal link beside it.
+  const art = file(ART);
+  const ours = plate(art);
+  const scale = `${gearSize} / ${ours.bottom - ours.top + 1}`;
+  const { width, height } = artSize(art);
+  equal(css(ART, "content"), '""');
+  equal(css(ART, "position"), "absolute");
+  equal(css(ART, "left"), `calc(-${ours.left} * ${scale} * var(--u))`);
+  equal(css(ART, "top"), `calc(-${ours.top} * ${scale} * var(--u))`);
+  equal(css(ART, "width"), `calc(${width} * ${scale} * var(--u))`);
+  equal(css(ART, "height"), `calc(${height} * ${scale} * var(--u))`);
+  equal(css(ART, "background-size"), "100% 100%");
+  equal(css(ART, "background-repeat"), "no-repeat");
+  equal(css(ART, "pointer-events"), "none");
+
+  // The pressed art swaps in over the same box, so it's the same size.
+  const pressed = file(PRESSED);
+  deepEqual(artSize(pressed), artSize(art));
+  for (const each of [art, pressed]) ok(served(each), `${each} is served`);
 });
 
 test("legal.html links back to the game, above the notice and below it", () => {
