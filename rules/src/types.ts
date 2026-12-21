@@ -97,12 +97,22 @@ export interface BuffSpec {
   /**
    * `<OnePerCaster/>` (BuffInfo `+0x20`, parsed at 0x48cd44; monkDebuff,
    * and the shield and spottingBuff items): its caster has one out at a
-   * time. An attack's hit that puts one on takes the caster's last one off
-   * every unit first (FUN_0044cc70 at 0x44cd37). The heal's attach
-   * (0x448073) and the knockout routine (0x44fb19) check it too, but
-   * nothing shipped goes on that way; the dock's equip doesn't.
+   * time. An attack's hit that puts one on (the Monk's debuff) takes the
+   * caster's last one off every unit first (FUN_0044cc70 at 0x44cd37), and
+   * so does the heal's attach (0x448073; the dwarf engineer's shield). The
+   * knockout routine (0x44fb19) checks it too, but nothing shipped goes on
+   * that way; the dock's equip doesn't.
    */
   onePerCaster: boolean;
+  /**
+   * `<DiesWithCaster/>` (BuffInfo `+0x22`, parsed at 0x48cd79; the shield
+   * and spottingBuff items): it comes off whoever wears it when its caster
+   * is knocked out. The knockout routine (FUN_00448ee0 at 0x449067) has the
+   * board (vtable +0xe0, FUN_00478bb0) take one off every unit through
+   * FUN_0044c7b0 with its DiesWithCaster-only flag set (0x478c7b). A unit
+   * stomped or killed off the board without a knockout doesn't take it.
+   */
+  diesWithCaster: boolean;
 }
 
 /**
