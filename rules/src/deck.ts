@@ -124,13 +124,15 @@ export const OPENING_RACK_SKIPPED = "bamboo";
  *
  * - The first `forcedUnits` draws (settings.xml's
  *   `<initialUnitWeighting>`, 3) only take tiles `isUnit` says are units
- *   (`<Type>unit</Type>`). The rack fills from slot 0 up, so those units
- *   sit in the leftmost slots. A forced draw that finds no unit is just
- *   used up: the slot is filled by the next draw instead.
+ *   (`<Type>unit</Type>`). A forced draw that finds no unit is just used
+ *   up: the slot is filled by the next draw instead.
  * - The rest take any tile.
  * - No draw takes OPENING_RACK_SKIPPED (bamboo), until a free draw finds
  *   nothing else left. Then the original clears its skip list and draws
  *   again, and so does this.
+ * - The rack fills from slot 0 up, so the units are dealt into the
+ *   leftmost slots, and then the whole rack is shuffled (shuffleRack, the
+ *   original's 0x4596a8). So the units end up anywhere on it.
  *
  * The original takes the topmost matching tile of a shuffled deck. Here
  * each draw is one uniform pick among the matching tiles, which comes out
@@ -147,8 +149,7 @@ export function dealOpeningRack(
   rng: Rng,
 ): DeckDraw {
   let remaining = [...deck];
-  const hand: Rack = Array.from({ length: rackSize }, () => null);
-  const drawn: { slot: number; tile: string }[] = [];
+  const dealt: Rack = Array.from({ length: rackSize }, () => null);
   let forced = forcedUnits;
   let skipping = true;
   let slot = 0;
@@ -173,12 +174,32 @@ export function dealOpeningRack(
     );
     // `pick` is inside `matching`, and each entry is an index of a tile
     // still in `remaining` - asserted, as drawTile does.
-    const tile = remaining.splice(matching[pick] as number, 1)[0] as string;
-    hand[slot] = tile;
-    drawn.push({ slot, tile });
+    dealt[slot] = remaining.splice(matching[pick] as number, 1)[0] as string;
     slot++;
   }
+  const hand = shuffleRack(dealt, rng);
+  const drawn = hand.flatMap((tile, at) =>
+    tile === null ? [] : [{ slot: at, tile }],
+  );
   return { deck: remaining, hand, drawn };
+}
+
+/**
+ * Shuffles a rack's slots, empty ones too, the way the original does the
+ * opening rack (FUN_00454910): from the last slot down to the second, each
+ * swaps places with a slot picked uniformly from the first up to itself
+ * (Fisher-Yates). Returns a new rack; `rack` is left as it was.
+ */
+export function shuffleRack(rack: Rack, rng: Rng): Rack {
+  const shuffled = [...rack];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.min(Math.floor(rng() * (i + 1)), i);
+    [shuffled[i], shuffled[j]] = [
+      shuffled[j] as string | null,
+      shuffled[i] as string | null,
+    ];
+  }
+  return shuffled;
 }
 
 /**

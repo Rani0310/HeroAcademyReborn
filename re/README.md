@@ -2878,10 +2878,10 @@ in random slots. Every refill skips the tiles swapped away that turn.
   order, and a uniform pick among the tiles a draw may take matches it.
 - **Remake**: rules' `dealOpeningRack` (deck.ts), used by the client's
   `dealOpeningHand` and the server's `dealOpening`. It makes one uniform
-  pick among the tiles a draw may take. Not yet ported (2026-12-21): the
-  opening rack's shuffle (the remake leaves the units in slots 0-2), and
-  the refill skipping the turn's swapped tiles (rules' `refillHand` can
-  draw them straight back).
+  pick among the tiles a draw may take, then shuffles the rack
+  (`shuffleRack`, the same Fisher-Yates). Not yet ported (2026-12-21): the
+  refill skipping the turn's swapped tiles (rules' `refillHand` can draw
+  them straight back).
 
 ### Winning a match (Steam build, traced 2026-11-17)
 

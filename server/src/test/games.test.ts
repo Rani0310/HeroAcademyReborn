@@ -793,30 +793,33 @@ describe("games", () => {
       assert.notDeepEqual(dealOpening(DECK, OPENING, makeRng(8)).rack, rack);
     });
 
-    it("forces the data's units into the leftmost slots", () => {
+    it("forces the data's units into the rack, then shuffles it", () => {
+      const unitSlots = new Set<number>();
       for (let seed = 0; seed < 20; seed++) {
         const { rack } = dealOpening(DECK, OPENING, makeRng(seed));
-        assert.deepEqual(
-          [...rack.slice(0, 2)].sort(),
-          ["g", "h"],
-          `seed ${seed}`,
-        );
+        assert.ok(rack.includes("g") && rack.includes("h"), `seed ${seed}`);
+        unitSlots.add(rack.indexOf("g")).add(rack.indexOf("h"));
       }
+      // Not just the first two slots: the rack is shuffled once dealt.
+      assert.ok([...unitSlots].some((slot) => slot >= 2));
     });
 
     it("forces only as many units as the data says: none at all is a plain deal", () => {
-      // Each draw takes the first of the tiles it may.
+      // Each draw takes the first of the tiles it may: a to f. Then the
+      // shuffle, which with randomness of 0 moves the first slot's tile to
+      // the end.
       assert.deepEqual(
         dealOpening(DECK, { ...OPENING, initialUnitWeighting: 0 }, () => 0)
           .rack,
-        ["a", "b", "c", "d", "e", "f"],
+        ["b", "c", "d", "e", "f", "a"],
       );
     });
 
     it("deals what there is of a deck smaller than the rack, leaving the other slots empty", () => {
+      // Shuffled with randomness of 0, as above: the empty slots move too.
       assert.deepEqual(
-        dealOpening(["a"], { ...OPENING, rackSize: 3 }, makeRng(1)),
-        { rack: ["a", null, null], deck: [] },
+        dealOpening(["a"], { ...OPENING, rackSize: 3 }, () => 0),
+        { rack: [null, null, "a"], deck: [] },
       );
     });
   });

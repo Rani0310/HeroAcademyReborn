@@ -5090,25 +5090,27 @@ const COUNCIL: CivInfo = {
   deck: ["knight", "archer", "sword", "potion", "inferno", "armor", "orc"],
 };
 
-test("dealing an opening hand fills the rack from the civ's whole deck, units first, and starts a fresh undo history", async () => {
+test("dealing an opening hand fills the rack from the civ's whole deck, units first, shuffles it, and starts a fresh undo history", async () => {
   const { game, log } = await board(STANDARD, {}, {}, [COUNCIL]);
   game.handleTileClick(2, 2);
   game.handleTileClick(1, 1);
   game.dealOpeningHand();
-  // settings' initialUnitWeighting (3) units into the leftmost slots - the
-  // orc ahead of the gear listed before it - then any tile.
+  // settings' initialUnitWeighting (3) units - the orc ahead of the gear
+  // listed before it - then any tile: knight, archer, orc, sword, potion,
+  // inferno. Then the shuffle, which with a random source of 0 moves the
+  // first slot's tile to the end.
   deepEqual(game.rack, [
-    "knight",
     "archer",
     "orc",
     "sword",
     "potion",
     "inferno",
+    "knight",
   ]);
   deepEqual(game.chest, ["armor"]);
   equal(game.canUndo(), false);
   equal(game.selectedUnit, null);
-  ok(log.includes("Dealt 6: knight, archer, orc, sword, potion, inferno"));
+  ok(log.includes("Dealt 6: archer, orc, sword, potion, inferno, knight"));
 });
 
 test("the opening hand forces as many units as settings say, and none that aren't in the database", async () => {
@@ -5123,7 +5125,8 @@ test("the opening hand forces as many units as settings say, and none that aren'
     civName: "humans",
   }));
   game.dealOpeningHand();
-  deepEqual(game.rack, ["sword", "unheardOf", null, null, null, null]);
+  // Dealt sword, unheardOf; shuffled, empty slots too.
+  deepEqual(game.rack, ["unheardOf", null, null, null, null, "sword"]);
 });
 
 test("the away player's own civ is recognised from side 1's units, not the home side's, and deals from its deck", async () => {
@@ -5137,7 +5140,7 @@ test("the away player's own civ is recognised from side 1's units, not the home 
     { player: 1 },
   );
   game.dealOpeningHand();
-  equal(game.rack[0], "warrior");
+  ok(game.rack.includes("warrior"), "the orcs' deck, not the Council's");
 });
 
 test("a board told which civ it's fielding deals from that civ's deck, not the one it would recognise", async () => {
@@ -6062,8 +6065,9 @@ test("a fresh opening hand forgets the units respawned into the old one", async 
   body.maxHp = 1100;
   play(game, 0, 2, 2);
   game.dealOpeningHand();
-  equal(game.rack[0], "knight");
-  play(game, 0, 0, 0);
+  const knight = game.rack.indexOf("knight");
+  ok(knight >= 0);
+  play(game, knight, 0, 0);
   equal(game.game.units.find((u) => u.x === 0 && u.y === 0)!.maxHp, 1000);
 });
 

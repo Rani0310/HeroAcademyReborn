@@ -6437,8 +6437,8 @@ export class GameController {
   /**
    * Deals a fresh opening hand: the civ's whole deck into the chest, then
    * the rack filled from it the way the original opens a match (rules'
-   * dealOpeningRack): settings.xml's `<initialUnitWeighting>` units first,
-   * in the leftmost slots, and no bamboo. What the start of a live game does, and what
+   * dealOpeningRack): at least settings.xml's `<initialUnitWeighting>`
+   * units, no bamboo, and the rack shuffled. What the start of a live game does, and what
    * the deck test rig (deck-sandbox.html) calls to try a deal. A no-op
    * with no civ (nothing to deal from).
    *

@@ -83,8 +83,8 @@ export type OpeningData = Pick<
 /**
  * Deals an opening rack from a team's whole `deck` as the original opens a
  * match (rules' dealOpeningRack, as the board's own deal does): `data`'s
- * initialUnitWeighting units first, in the leftmost slots, then any tile,
- * and no bamboo. The rest is left as the deck.
+ * initialUnitWeighting units, then any tile, no bamboo, and the rack
+ * shuffled. The rest is left as the deck.
  */
 export function dealOpening(
   deck: readonly string[],
