@@ -90,6 +90,22 @@
         cursor: inherit;
       }
 
+      /* Nothing on the page can be highlighted: not by dragging the cursor
+         over it, not by Ctrl+A / Cmd+A, and not by a long press on a phone,
+         which otherwise selects the whole screen. That also keeps the art
+         from being selected and copied. -webkit- is Safari's spelling, and
+         the touch callout is iOS's long-press menu. The text box a player
+         types into is the one exception, so its text can still be edited. */
+      html {
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+      }
+      input {
+        -webkit-user-select: text;
+        user-select: text;
+      }
+
       /* The flat surround behind the screen, wherever the window isn't 4:3. */
       body {
         display: flex;
