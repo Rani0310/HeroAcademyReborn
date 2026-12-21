@@ -1,6 +1,7 @@
 // The home screen, a screen of the app (see app.ts). Only "Challenges" leads
 // anywhere real right now - see README.md for what's actually implemented.
 import type { Screen } from "./screen-stack.js";
+import type { PlaySoundOptions, SoundHandle } from "./sound.js";
 import { toaster } from "./toast.js";
 
 // Home-screen chrome (splash art here, logo/menu buttons/clouds in
@@ -10,6 +11,9 @@ import { toaster } from "./toast.js";
 // Only BlambotFXProHeavyLowerCapsBB.ttf (index.html's menu font) has no
 // Steam copy at all and stays on Payload/itactics.app.
 const ASSET_ROOT = "HeroAcademySteam/data/UI";
+
+/** The title theme (the original's, as the Steam build ships it). */
+const THEME = "sound/Mx_Title_Theme_v4.mp3";
 
 /** The menu's button press (MainMenuButton's, see re/README.md "iOS challenge-list press sounds"). */
 const SELECT_SOUND = "sound/UI_Front_End_Select.mp3";
@@ -116,33 +120,42 @@ export function createHomeScreen(
 }
 
 /**
- * The title theme in `audio`, which plays on the home screen only: `start`
- * plays it from the beginning, the way each visit to the home screen used
- * to when it was a page of its own, and `stop` silences it as the screen
- * is left. Autoplay-with-sound is blocked until a user gesture in most
- * browsers, so a refused start tries again on the first click or keypress
- * - unless the screen has been left by then.
+ * The title theme, which plays on the home screen only: `start` plays it
+ * from the beginning, the way each visit to the home screen used to when
+ * it was a page of its own, and `stop` silences it as the screen is left.
+ * It plays through `play` (app.ts hands in sound.ts's playSound), the Web
+ * Audio every other sound goes through, not an <audio> element: iOS takes
+ * an element's sound for media playback and pauses the phone's own (a
+ * video, say) for it, where Web Audio plays alongside. Nothing plays
+ * before the page has had a press (see sound.ts's listenForPresses), so a
+ * start that comes too soon tries again on each click or keypress until
+ * the theme plays - unless the screen has been left by then.
  */
-export function menuMusic(audio: HTMLAudioElement): MenuMusic {
-  const retry = () => {
-    audio.play().catch(() => {});
-    cancelRetry();
+export function menuMusic(
+  play: (name: string, options: PlaySoundOptions) => SoundHandle | null,
+): MenuMusic {
+  let playing: SoundHandle | null = null;
+  const attempt = () => {
+    playing = play(THEME, { loop: true });
+    if (playing) cancelRetry();
   };
   const cancelRetry = () => {
-    document.removeEventListener("pointerdown", retry);
-    document.removeEventListener("keydown", retry);
+    document.removeEventListener("pointerdown", attempt);
+    document.removeEventListener("keydown", attempt);
   };
   return {
     start() {
-      audio.currentTime = 0;
-      audio.play().catch(() => {
-        document.addEventListener("pointerdown", retry);
-        document.addEventListener("keydown", retry);
-      });
+      playing?.stop();
+      attempt();
+      if (!playing) {
+        document.addEventListener("pointerdown", attempt);
+        document.addEventListener("keydown", attempt);
+      }
     },
     stop() {
       cancelRetry();
-      audio.pause();
+      playing?.stop();
+      playing = null;
     },
   };
 }

@@ -34,6 +34,7 @@ const ROUTES = {
       "UI_Front_End_Back_Option",
       "Generic_Push_Button",
       "UI_Front_End_Begin_Battle",
+      "Mx_Title_Theme_v4", // and the home screen's theme
     ].map((name) => {
       const url = `HeroAcademySteam/data/sound/${name}.mp3`;
       return [url, url];
@@ -41,10 +42,9 @@ const ROUTES = {
   ),
 };
 
-// Shaped like index.html: the frame with the loading indicator in it, the
-// music, and each screen's template.
+// Shaped like index.html: the frame with the loading indicator in it, and
+// each screen's template.
 const PAGE = `
-  <audio id="menu-music"></audio>
   <div id="frame">
     <div id="loading-hud">
       <div class="loading-label"><span class="loading-text"></span></div>
@@ -225,7 +225,7 @@ const sounds: { file: string; stopped: boolean }[] = [];
 
 // jsdom has no Web Audio, and every press on the app reaches sound.ts's
 // listener (see the first test). In place for the whole file: the page's
-// one context, once made, stays made. It "decodes" a file to the text it
+// context, once made inside a press, stays made. It "decodes" a file to the text it
 // was served as, and its sounds play until they're stopped.
 Object.defineProperty(globalThis, "AudioContext", {
   configurable: true,
@@ -238,7 +238,8 @@ Object.defineProperty(globalThis, "AudioContext", {
     }
     resume() {
       audio.resumes++;
-      this.state = "running";
+      // Started only from inside a press, as Safari does.
+      if (window.event) this.state = "running";
       return Promise.resolve();
     }
     async decodeAudioData(bytes: ArrayBuffer) {
@@ -274,7 +275,6 @@ before(() => {
   // on the mocked clock.
   mock.timers.enable({ apis: ["setInterval"] });
   restoreFetch = mockFetch(ROUTES);
-  mock.method(HTMLMediaElement.prototype, "play", () => Promise.resolve());
   // jsdom has no Web Animations: every slide finishes at once.
   Object.defineProperty(HTMLElement.prototype, "animate", {
     configurable: true,
@@ -298,7 +298,7 @@ after(() => {
   setSearch("");
 });
 
-// Runs first: no press before it has made the page's AudioContext.
+// Runs first: no press before it has made the page's AudioContexts.
 test("startApp: the first press on the menus makes and resumes the board's AudioContext, before any board loads - Safari only starts audio inside a press", async () => {
   const { startApp } = await import("../app.js");
   setBody(PAGE);
@@ -306,14 +306,45 @@ test("startApp: the first press on the menus makes and resumes the board's Audio
   window.history.replaceState(null, "", location.href);
   startApp(startBoard, pause);
   await settle();
-  equal(audio.made, 0);
-
-  (top().querySelector("[data-action=challenges]") as HTMLElement).click();
-  // Inside the click itself, not some time after it.
+  // The home screen's theme asked for one - and asked it to resume, which
+  // a real browser refuses without a press.
   equal(audio.made, 1);
   equal(audio.resumes, 1);
+
+  (top().querySelector("[data-action=challenges]") as HTMLElement).click();
+  // A fresh one, inside the click itself, not some time after it.
+  equal(audio.made, 2);
+  equal(audio.resumes, 2);
   equal(games.length, 0);
   await settle();
+});
+
+test("startApp: the home screen's theme plays through Web Audio, as the board's sounds do, from the first press - so iOS doesn't pause the phone's own media for it", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  sounds.length = 0;
+  startApp(startBoard, pause);
+  await settle();
+  // The press above already let audio start: it plays straight away.
+  deepEqual(sounds, [
+    {
+      file: "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3",
+      stopped: false,
+    },
+  ]);
+
+  // Leaving the home screen silences it.
+  (top().querySelector("[data-action=challenges]") as HTMLElement).click();
+  await settle();
+  deepEqual(
+    sounds.map(({ file, stopped }) => `${file} ${stopped}`),
+    [
+      "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3 true",
+      "HeroAcademySteam/data/sound/UI_Front_End_Select.mp3 false",
+    ],
+  );
 });
 
 test("startApp: opens on the home screen, and slides through the menus and back", async () => {
