@@ -64,7 +64,8 @@ function settingsScreen(player: Player | null, signInProblem?: string) {
         state.soundOn = on;
       },
     },
-    (sound) => sounds.push(sound),
+    // As sound.ts's player: nothing is heard while sound is off.
+    (sound) => void (state.soundOn && sounds.push(sound)),
   );
   const find = (selector: string) =>
     screen.element.querySelector<HTMLElement>(selector)!;
@@ -172,17 +173,19 @@ test("createSettingsScreen: the buttons with nothing behind them yet say so, eac
   screen.dispose!();
 });
 
-test("createSettingsScreen: the Sound button turns sound off and back on, with the press sound, and says which it is", () => {
+test("createSettingsScreen: the Sound button turns sound off - silently - and back on - heard - and says which it is", () => {
   const { screen, sounds, asked, find, click } = settingsScreen(null);
   const sound = find('[data-action="sound"]');
   equal(sound.textContent, "Sound: ON");
+  // Its press sound comes after the change: unheard going off, heard on.
   click("sound");
   deepEqual(asked, ["sound off"]);
   equal(sound.textContent, "Sound: OFF");
+  deepEqual(sounds, []);
   click("sound");
   deepEqual(asked, ["sound off", "sound on"]);
   equal(sound.textContent, "Sound: ON");
-  deepEqual(sounds, [PRESS, PRESS]);
+  deepEqual(sounds, [PRESS]);
   equal(find(".toast").classList.contains("visible"), false);
   screen.dispose!();
 });

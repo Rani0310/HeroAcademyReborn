@@ -85,6 +85,17 @@ export function createSettingsScreen(
     // Matched on [data-action], so it's always there.
     const action = button.dataset.action as string;
     button.addEventListener("click", () => {
+      if (action === "sound") {
+        // Turned over before its press sound, as the original's: its
+        // buttons (Button215) play theirs after the nib's action has run
+        // (playPressedSound, added in awakeFromNib, 0x26fb36), through the
+        // player the sound setting gates. So turning sound off is silent,
+        // and turning it on is heard.
+        actions.setSoundOn(!actions.soundOn());
+        showSound();
+        pressSound(SOUNDS.press);
+        return;
+      }
       pressSound(SOUNDS.press);
       if (action === "create-account" || action === "login") {
         const start = action === "create-account" ? "sign-up" : "sign-in";
@@ -95,11 +106,6 @@ export function createSettingsScreen(
       } else if (action === "log-out") {
         actions.logOut();
         showAccount();
-      } else if (action === "sound") {
-        // Off, this cuts its own press sound short, as the original's
-        // silences everything playing (0x19d610).
-        actions.setSoundOn(!actions.soundOn());
-        showSound();
       } else {
         toast.show(NOT_BUILT.get(action)!);
       }

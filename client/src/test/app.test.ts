@@ -564,7 +564,7 @@ test("startApp: a games entry in the history, with nobody remembered, shows the 
   setSearch("");
 });
 
-test("startApp: settings' Sound button turns the app's sound off - the theme stops, presses go quiet - and back on, kept on this browser", async () => {
+test("startApp: settings' Sound button turns the app's sound off - the theme stops, presses go quiet, its own too - and back on, heard, kept on this browser", async () => {
   await startSignedIn("", null);
   sounds.length = 0;
   window.dispatchEvent(new Event("pointerdown")); // audio may start
@@ -574,20 +574,27 @@ test("startApp: settings' Sound button turns the app's sound off - the theme sto
   const sound = top().querySelector("[data-action=sound]") as HTMLElement;
   equal(sound.textContent, "Sound: ON");
 
+  const before = sounds.length;
   sound.click();
   await settle();
   equal(sound.textContent, "Sound: OFF");
   equal(localStorage.getItem("SoundsEnabled"), "false");
-  // Every sound so far stopped - its own press sound among them.
-  ok(sounds.length > 0);
+  // Every sound so far stopped, and its own press sound never played: as
+  // the original's, it comes after sound has gone off.
+  ok(before > 0);
+  equal(sounds.length, before);
   ok(sounds.every((played) => played.stopped));
 
-  const heard = sounds.length;
-  sound.click(); // quiet: sound is still off as it's pressed
+  sound.click(); // heard: sound is back on as its press sound plays
   await settle();
-  equal(sounds.length, heard);
   equal(sound.textContent, "Sound: ON");
   equal(localStorage.getItem("SoundsEnabled"), "true");
+  deepEqual(
+    sounds.slice(before).map(({ file, stopped }) => `${file} ${stopped}`),
+    ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3 false"],
+  );
+
+  const heard = sounds.length;
   // On again: Back's sound is heard, and so is the theme back home. (The
   // earlier tests' apps hear the browser's back too, each starting a theme
   // of its own - so only which sounds play is looked at.)
