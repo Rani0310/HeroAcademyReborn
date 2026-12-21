@@ -11,6 +11,7 @@ import {
   createUnit,
   continueUnitIds,
   refillHand,
+  dealOpeningRack,
   returnTileToChest,
   unitAt,
   inBounds,
@@ -6435,7 +6436,9 @@ export class GameController {
 
   /**
    * Deals a fresh opening hand: the civ's whole deck into the chest, then
-   * the rack filled from it. What the start of a live game does, and what
+   * the rack filled from it the way the original opens a match (rules'
+   * dealOpeningRack): settings.xml's `<initialUnitWeighting>` units first,
+   * in the leftmost slots, and no bamboo. What the start of a live game does, and what
    * the deck test rig (deck-sandbox.html) calls to try a deal. A no-op
    * with no civ (nothing to deal from).
    *
@@ -6444,10 +6447,11 @@ export class GameController {
    */
   dealOpeningHand(): void {
     if (!this.#civ) return;
-    const dealt = refillHand(
+    const dealt = dealOpeningRack(
       this.#civ.deck,
-      [],
       TILE_RACK_SLOT_COUNT,
+      this.game.settings.initialUnitWeighting,
+      (tile) => this.#database.get(tile)?.type === "unit",
       this.#rng,
     );
     this.#takeTiles(dealt.hand, dealt.deck);

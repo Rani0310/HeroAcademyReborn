@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import {
   MAX_ACTIVE_GAMES,
+  dealOpeningRack,
   refillHand,
   winnerOf,
   type Rack,
@@ -73,17 +74,30 @@ export interface Tiles {
   deck: string[];
 }
 
+/** What an opening deal needs of the game data. */
+export type OpeningData = Pick<
+  GameData,
+  "rackSize" | "initialUnitWeighting" | "units"
+>;
+
 /**
- * Deals an opening rack of `rackSize` tiles from a team's whole `deck`, at
- * random (rules' refillHand, as the board's own deal does), leaving the
- * rest as the deck.
+ * Deals an opening rack from a team's whole `deck` as the original opens a
+ * match (rules' dealOpeningRack, as the board's own deal does): `data`'s
+ * initialUnitWeighting units first, in the leftmost slots, then any tile,
+ * and no bamboo. The rest is left as the deck.
  */
 export function dealOpening(
   deck: readonly string[],
-  rackSize: number,
+  data: OpeningData,
   rng: Rng,
 ): Tiles {
-  const dealt = refillHand(deck, [], rackSize, rng);
+  const dealt = dealOpeningRack(
+    deck,
+    data.rackSize,
+    data.initialUnitWeighting,
+    (tile) => data.units.has(tile),
+    rng,
+  );
   return { rack: dealt.hand, deck: dealt.deck };
 }
 

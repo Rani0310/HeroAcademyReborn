@@ -36,6 +36,14 @@ export interface GameData {
    * one, so a side's crystals are its pool.
    */
   victoryUnits: ReadonlySet<string>;
+  /**
+   * settings.xml's `<initialUnitWeighting>`: how many units are forced
+   * into each player's opening rack (rules' dealOpeningRack) - 3 when it
+   * doesn't say, as the original takes it (0x4a87f6).
+   */
+  initialUnitWeighting: number;
+  /** The types that count as units for that: database.xml's `<Type>unit</Type>` entities (or with no `<Type>`, as the client reads it), heroes and bamboo. */
+  units: ReadonlySet<string>;
 }
 
 export const CIVS_FILE = "HeroAcademySteam/data/civs.xml";
@@ -83,11 +91,14 @@ export async function readGameData(root: URL = REPO_ROOT): Promise<GameData> {
   // Each <entity name="...">...</entity>, by the flags in it.
   const keepsPlayerInGame = new Set<string>();
   const victoryUnits = new Set<string>();
+  const units = new Set<string>();
   for (const [, name, body] of database.matchAll(
     /<entity\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/entity>/g,
   )) {
     if (/<KeepsPlayerInGame\s*\/>/.test(body!)) keepsPlayerInGame.add(name!);
     if (/<VictoryUnit\s*\/>/.test(body!)) victoryUnits.add(name!);
+    if ((/<Type>\s*([^<]*?)\s*<\/Type>/.exec(body!)?.[1] ?? "unit") === "unit")
+      units.add(name!);
   }
   return {
     teams: [...decks.keys()],
@@ -100,6 +111,12 @@ export async function readGameData(root: URL = REPO_ROOT): Promise<GameData> {
       )?.[1] !== "false",
     keepsPlayerInGame,
     victoryUnits,
+    initialUnitWeighting: Number(
+      /<initialUnitWeighting>\s*(\d+)\s*<\/initialUnitWeighting>/.exec(
+        settings,
+      )?.[1] ?? 3,
+    ),
+    units,
   };
 }
 

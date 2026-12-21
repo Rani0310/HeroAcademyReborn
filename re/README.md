@@ -2826,6 +2826,36 @@ the opponent's turn asks again whether Next Game has somewhere to go. Not
 ported: the main menu opening the games list by itself when one of them
 changes, pull-to-refresh, and the fetch on coming back to the app.
 
+### The opening rack (Steam build, traced 2026-12-20)
+
+A match's first rack holds at least `<initialUnitWeighting>` units (settings.xml, 3).
+
+- **The setting**: read at `0x4a8e88` into `0x5a098c`, default 3 (`0x4a87f6`).
+- **The fill** (`FUN_004592c0(player, initial, _)`, board in `edx`): the
+  six game-setup calls (`0x4b2633` .. `0x4b601e`) pass `initial` 1, the
+  end-of-turn refill (`0x45a0fb`) 0. With `initial` set and the game not a
+  challenge (`Game+0xa8c < 0`), the forced count starts at `0x5a098c`.
+- **Each draw**, while the rack has an empty slot: the deck's vtable
+  `+0xd4` (`0x4aefe0`, deck vtable `0x5259a4`) with filter 0 while the
+  forced count lasts (decremented every draw), -1 after. It walks the
+  shuffled deck from the top and takes the first tile whose definition's
+  `+0x8` matches the filter (-1 any), skipping ids on a skip list. `+0x8`
+  is `<Type>`: unit 0, gear 1, buff 2, power 3 (parser `0x490b70`).
+- **Where it goes**: the rack's free-slot finder (`0x452a40` ->
+  `0x452aa0`) scans from slot 0, so the forced units are slots 0-2.
+- **A failed draw**: forced, it just uses up that forced draw. Free, the
+  skip list is cleared and the draw tried again, if the list held
+  anything; else the fill stops.
+- **The skip list** (`0x5a1f38`): with `initial` set, every deck tile
+  whose type is the one named "bamboo" (`0x51f76c`), though bamboo is a
+  `<Type>unit</Type>`. So no bamboo in an opening rack unless nothing else
+  is left. Board `+0x50` entries of kind `0xa` also go on it, every fill;
+  not traced.
+- **Remake**: rules' `dealOpeningRack` (deck.ts), used by the client's
+  `dealOpeningHand` and the server's `dealOpening`. It makes one uniform
+  pick among the tiles a draw may take, which matches the top tile of a
+  shuffled deck.
+
 ### Winning a match (Steam build, traced 2026-11-17)
 
 How a two-player game decides who's won, from the Steam exe, with the

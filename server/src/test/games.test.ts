@@ -6,6 +6,7 @@ import { makeRng, MAX_ACTIVE_GAMES } from "@heroacademy/rules";
 import {
   acceptGame,
   dealOpening,
+  type OpeningData,
   declineGame,
   findGame,
   activeGameCount,
@@ -773,24 +774,50 @@ describe("games", () => {
 
   describe("dealOpening", () => {
     const DECK = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    /** Six-tile racks, two units forced in, and the units being g and h. */
+    const OPENING: OpeningData = {
+      rackSize: 6,
+      initialUnitWeighting: 2,
+      units: new Set(["g", "h"]),
+    };
 
     it("deals a rack of the size asked from the deck at random, leaving the rest as the deck", () => {
-      const { rack, deck } = dealOpening(DECK, 6, makeRng(7));
+      const { rack, deck } = dealOpening(DECK, OPENING, makeRng(7));
       assert.equal(rack.length, 6);
       assert.equal(deck.length, 2);
       assert.deepEqual([...rack, ...deck].sort(), DECK);
       // Not just the first six: the draws are at random.
-      assert.notDeepEqual(rack, DECK.slice(0, 6));
+      assert.notDeepEqual(rack.slice(2), DECK.slice(0, 4));
       // The same randomness deals the same rack; other randomness, another.
-      assert.deepEqual(dealOpening(DECK, 6, makeRng(7)).rack, rack);
-      assert.notDeepEqual(dealOpening(DECK, 6, makeRng(8)).rack, rack);
+      assert.deepEqual(dealOpening(DECK, OPENING, makeRng(7)).rack, rack);
+      assert.notDeepEqual(dealOpening(DECK, OPENING, makeRng(8)).rack, rack);
+    });
+
+    it("forces the data's units into the leftmost slots", () => {
+      for (let seed = 0; seed < 20; seed++) {
+        const { rack } = dealOpening(DECK, OPENING, makeRng(seed));
+        assert.deepEqual(
+          [...rack.slice(0, 2)].sort(),
+          ["g", "h"],
+          `seed ${seed}`,
+        );
+      }
+    });
+
+    it("forces only as many units as the data says: none at all is a plain deal", () => {
+      // Each draw takes the first of the tiles it may.
+      assert.deepEqual(
+        dealOpening(DECK, { ...OPENING, initialUnitWeighting: 0 }, () => 0)
+          .rack,
+        ["a", "b", "c", "d", "e", "f"],
+      );
     });
 
     it("deals what there is of a deck smaller than the rack, leaving the other slots empty", () => {
-      assert.deepEqual(dealOpening(["a"], 3, makeRng(1)), {
-        rack: ["a", null, null],
-        deck: [],
-      });
+      assert.deepEqual(
+        dealOpening(["a"], { ...OPENING, rackSize: 3 }, makeRng(1)),
+        { rack: ["a", null, null], deck: [] },
+      );
     });
   });
 

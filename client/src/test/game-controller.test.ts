@@ -1305,6 +1305,7 @@ function settings(over: Partial<GameSettings> = {}): GameSettings {
     knockoutDeathThreshold: 1,
     premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
     useVictoryHealthPool: true,
+    initialUnitWeighting: 3,
     ...over,
   };
 }
@@ -5089,23 +5090,40 @@ const COUNCIL: CivInfo = {
   deck: ["knight", "archer", "sword", "potion", "inferno", "armor", "orc"],
 };
 
-test("dealing an opening hand fills the rack from the civ's whole deck and starts a fresh undo history", async () => {
+test("dealing an opening hand fills the rack from the civ's whole deck, units first, and starts a fresh undo history", async () => {
   const { game, log } = await board(STANDARD, {}, {}, [COUNCIL]);
   game.handleTileClick(2, 2);
   game.handleTileClick(1, 1);
   game.dealOpeningHand();
+  // settings' initialUnitWeighting (3) units into the leftmost slots - the
+  // orc ahead of the gear listed before it - then any tile.
   deepEqual(game.rack, [
     "knight",
     "archer",
+    "orc",
     "sword",
     "potion",
     "inferno",
-    "armor",
   ]);
-  deepEqual(game.chest, ["orc"]);
+  deepEqual(game.chest, ["armor"]);
   equal(game.canUndo(), false);
   equal(game.selectedUnit, null);
-  ok(log.includes("Dealt 6: knight, archer, sword, potion, inferno, armor"));
+  ok(log.includes("Dealt 6: knight, archer, orc, sword, potion, inferno"));
+});
+
+test("the opening hand forces as many units as settings say, and none that aren't in the database", async () => {
+  let { game } = await board(STANDARD, { initialUnitWeighting: 0 }, {}, [
+    COUNCIL,
+  ]);
+  game.dealOpeningHand();
+  deepEqual(game.chest, ["orc"], "no units forced: a plain fill");
+
+  const stranger: CivInfo = { ...COUNCIL, deck: ["sword", "unheardOf"] };
+  ({ game } = await board(STANDARD, {}, {}, [stranger], {}, [], {
+    civName: "humans",
+  }));
+  game.dealOpeningHand();
+  deepEqual(game.rack, ["sword", "unheardOf", null, null, null, null]);
 });
 
 test("the away player's own civ is recognised from side 1's units, not the home side's, and deals from its deck", async () => {
@@ -5158,7 +5176,17 @@ test("with no random source given, the deal is drawn with Math.random", async ()
     rng: undefined,
   });
   game.dealOpeningHand();
-  deepEqual(game.chest, ["knight"], "the last tile left, each time");
+  // The last unit left three times (orc, archer, knight), then the last
+  // tile left (armor, inferno, potion).
+  deepEqual(game.rack, [
+    "orc",
+    "archer",
+    "knight",
+    "armor",
+    "inferno",
+    "potion",
+  ]);
+  deepEqual(game.chest, ["sword"]);
 });
 
 test("tiles dealt somewhere else - an online game's server - go in the dock and the chest as they come, a fresh start with no undo", async () => {

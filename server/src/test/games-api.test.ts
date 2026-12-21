@@ -38,8 +38,9 @@ const GAME_SITE = "http://localhost:8420";
 const DATA = {
   teams: ["humans", "orcs"],
   decks: new Map([
-    ["humans", ["knight", "knight", "archer", "wizard", "cleric"]],
-    ["orcs", ["axe", "axe", "witch", "spear"]],
+    // Mostly gear, so only the opening deal's forcing puts units first.
+    ["humans", ["potion", "knight", "sword", "potion", "archer", "armor"]],
+    ["orcs", ["potion", "potion", "axe", "potion", "witch", "potion"]],
   ]),
   rackSize: 3,
   boards: 7,
@@ -54,6 +55,16 @@ const DATA = {
     "spear",
   ]),
   victoryUnits: new Set(["MediumCrystal"]),
+  initialUnitWeighting: 2,
+  units: new Set([
+    "knight",
+    "archer",
+    "wizard",
+    "cleric",
+    "axe",
+    "witch",
+    "spear",
+  ]),
 };
 
 /** A unit on a turn's board, standing at full health. */
@@ -256,6 +267,8 @@ describe("the games API", () => {
       [...tiles.rack, ...tiles.deck].sort(),
       [...DATA.decks.get("humans")!].sort(),
     );
+    // DATA's initialUnitWeighting units come first, as the original deals.
+    assert.deepEqual(tiles.rack.slice(0, 2).sort(), ["archer", "knight"]);
     const bobsOne = await call(`/games/${game.id}`, bob);
     assert.equal(bobsOne.status, 200);
     // Only whether Ada holds a unit that keeps her in: she does.
@@ -458,6 +471,7 @@ describe("the games API", () => {
         [...tiles.rack, ...tiles.deck].sort(),
         [...DATA.decks.get(team)!].sort(),
       );
+      assert.ok(tiles.rack.slice(0, 2).every((t: string) => DATA.units.has(t)));
     }
   });
 
@@ -702,6 +716,7 @@ describe("the games API", () => {
       [...tiles.rack, ...tiles.deck].sort(),
       [...DATA.decks.get("orcs")!].sort(),
     );
+    assert.deepEqual(tiles.rack.slice(0, 2).sort(), ["axe", "witch"]);
     // Once only.
     const again = await call(`/games/${body.game.id}/accept`, bob, {
       method: "POST",
@@ -1632,28 +1647,45 @@ describe("the games API", () => {
     }
   });
 
-  it("deals a new game's rack with the randomness given, from the creator's team's deck", async () => {
-    // Always the first tile left in the deck.
+  it("deals a new game's rack, and the accepting player's, with the randomness given, from each one's team's deck", async () => {
+    // Each draw takes the first of the tiles it may.
     const firstBase = await serve({ random: () => 0 });
+    let id = "";
     const dealt = async (team: string) => {
       const response = await fetch(`${firstBase}/games`, {
         method: "POST",
         headers: { authorization: `Bearer ${await tokenFor(ada)}` },
         body: JSON.stringify({ opponent: "Bob-the-Brave", team }),
       });
-      const { game } = (await response.json()) as { game: { id: string } };
-      const one = await fetch(`${firstBase}/games/${game.id}`, {
+      ({
+        game: { id },
+      } = (await response.json()) as { game: { id: string } });
+      const one = await fetch(`${firstBase}/games/${id}`, {
         headers: { authorization: `Bearer ${await tokenFor(ada)}` },
       });
       return ((await one.json()) as { tiles: unknown }).tiles;
     };
+    // The first two units, then the first tile of all.
     assert.deepEqual(await dealt("orcs"), {
-      rack: ["axe", "axe", "witch"],
-      deck: ["spear"],
+      rack: ["axe", "witch", "potion"],
+      deck: ["potion", "potion", "potion"],
     });
     assert.deepEqual(await dealt("humans"), {
-      rack: ["knight", "knight", "archer"],
-      deck: ["wizard", "cleric"],
+      rack: ["knight", "archer", "potion"],
+      deck: ["sword", "potion", "armor"],
+    });
+    const accepted = await fetch(`${firstBase}/games/${id}/accept`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await tokenFor(bob)}` },
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    assert.equal(accepted.status, 200);
+    const bobs = await fetch(`${firstBase}/games/${id}`, {
+      headers: { authorization: `Bearer ${await tokenFor(bob)}` },
+    });
+    assert.deepEqual(((await bobs.json()) as { tiles: unknown }).tiles, {
+      rack: ["axe", "witch", "potion"],
+      deck: ["potion", "potion", "potion"],
     });
   });
 

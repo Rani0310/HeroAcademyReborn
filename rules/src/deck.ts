@@ -110,6 +110,78 @@ export function refillHand(
 }
 
 /**
+ * The one tile the original keeps out of an opening rack, by name: the
+ * Shaolin's bamboo blocker. It's a `<Type>unit</Type>` like any hero, but
+ * the opening deal (rack fill 0x4592c0, with its "initial" flag set)
+ * puts every bamboo tile in the deck on a skip list before it draws.
+ */
+export const OPENING_RACK_SKIPPED = "bamboo";
+
+/**
+ * Deals a game's opening rack of `rackSize` tiles from a team's whole
+ * `deck`, the way the original's rack fill (0x4592c0) does it at the start
+ * of a match:
+ *
+ * - The first `forcedUnits` draws (settings.xml's
+ *   `<initialUnitWeighting>`, 3) only take tiles `isUnit` says are units
+ *   (`<Type>unit</Type>`). The rack fills from slot 0 up, so those units
+ *   sit in the leftmost slots. A forced draw that finds no unit is just
+ *   used up: the slot is filled by the next draw instead.
+ * - The rest take any tile.
+ * - No draw takes OPENING_RACK_SKIPPED (bamboo), until a free draw finds
+ *   nothing else left. Then the original clears its skip list and draws
+ *   again, and so does this.
+ *
+ * The original takes the topmost matching tile of a shuffled deck. Here
+ * each draw is one uniform pick among the matching tiles, which comes out
+ * the same.
+ *
+ * Only an opening deal is like this: the end-of-turn fill (refillHand)
+ * draws any tile.
+ */
+export function dealOpeningRack(
+  deck: readonly string[],
+  rackSize: number,
+  forcedUnits: number,
+  isUnit: (tile: string) => boolean,
+  rng: Rng,
+): DeckDraw {
+  let remaining = [...deck];
+  const hand: Rack = Array.from({ length: rackSize }, () => null);
+  const drawn: { slot: number; tile: string }[] = [];
+  let forced = forcedUnits;
+  let skipping = true;
+  let slot = 0;
+  while (slot < rackSize) {
+    const unitsOnly = forced > 0;
+    if (unitsOnly) forced--;
+    const matching = remaining.flatMap((tile, index) =>
+      (skipping && tile === OPENING_RACK_SKIPPED) ||
+      (unitsOnly && !isUnit(tile))
+        ? []
+        : [index],
+    );
+    if (matching.length === 0) {
+      if (unitsOnly) continue;
+      if (!skipping) break;
+      skipping = false;
+      continue;
+    }
+    const pick = Math.min(
+      Math.floor(rng() * matching.length),
+      matching.length - 1,
+    );
+    // `pick` is inside `matching`, and each entry is an index of a tile
+    // still in `remaining` - asserted, as drawTile does.
+    const tile = remaining.splice(matching[pick] as number, 1)[0] as string;
+    hand[slot] = tile;
+    drawn.push({ slot, tile });
+    slot++;
+  }
+  return { deck: remaining, hand, drawn };
+}
+
+/**
  * Puts the hand tile at `handIndex` back into the chest - dropping a dock
  * tile into the door, which costs settings.xml's `<defaultActionCost
  * type='Swap'>` (1 AP; charging it is the caller's job).
