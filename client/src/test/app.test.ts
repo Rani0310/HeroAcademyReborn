@@ -591,7 +591,7 @@ test("startApp: settings' Sound button turns the app's sound off - the theme sto
   equal(localStorage.getItem("SoundsEnabled"), "true");
   deepEqual(
     sounds.slice(before).map(({ file, stopped }) => `${file} ${stopped}`),
-    ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3 false"],
+    ["HeroAcademySteam/data/sound/UI_Front_End_Select.mp3 false"],
   );
 
   const heard = sounds.length;

@@ -8,9 +8,16 @@ import type { Screen } from "./screen-stack.js";
 import { lookupString } from "./strings.js";
 import { toaster } from "./toast.js";
 
+/**
+ * The original's press sounds here. Its own buttons are Button215s, whose
+ * setup keeps the home menu's press as theirs (0x26f77a) - the screen never
+ * gives them another. Back and News are its NavBar's (re/README.md "iOS
+ * challenge-list press sounds"): BackButton2's, and newsButtonPressed's.
+ */
 const SOUNDS = {
   back: "sound/UI_Front_End_Back_Option.mp3",
-  press: "sound/Generic_Push_Button.mp3",
+  news: "sound/Generic_Push_Button.mp3",
+  press: "sound/UI_Front_End_Select.mp3",
 };
 
 /** What the buttons with nothing behind them yet say. */
@@ -96,7 +103,7 @@ export function createSettingsScreen(
         pressSound(SOUNDS.press);
         return;
       }
-      pressSound(SOUNDS.press);
+      pressSound(action === "news" ? SOUNDS.news : SOUNDS.press);
       if (action === "create-account" || action === "login") {
         const start = action === "create-account" ? "sign-up" : "sign-in";
         void actions.signIn(start).then((message) => {

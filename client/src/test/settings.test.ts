@@ -28,7 +28,8 @@ const TEMPLATE = `
   </template>`;
 
 const ADA: Player = { id: "id-1", nickname: "Ada_99" };
-const PRESS = "sound/Generic_Push_Button.mp3";
+const PRESS = "sound/UI_Front_End_Select.mp3";
+const NEWS = "sound/Generic_Push_Button.mp3";
 
 afterEach(() => {
   mock.timers.reset();
@@ -151,7 +152,7 @@ test("createSettingsScreen: Back goes back, with the back sound", () => {
   screen.dispose!();
 });
 
-test("createSettingsScreen: the buttons with nothing behind them yet say so, each with the press sound", () => {
+test("createSettingsScreen: the buttons with nothing behind them yet say so, each with its press sound", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, sounds, asked, find, click } = settingsScreen(ADA);
   const expected = [
@@ -168,7 +169,8 @@ test("createSettingsScreen: the buttons with nothing behind them yet say so, eac
     equal(find(".toast").classList.contains("visible"), true);
   }
   deepEqual([...NOT_BUILT], expected);
-  deepEqual(sounds, Array(expected.length).fill(PRESS));
+  // News is the navbar's, with its own press sound; the rest the screen's.
+  deepEqual(sounds, [NEWS, ...Array(expected.length - 1).fill(PRESS)]);
   deepEqual(asked, []);
   screen.dispose!();
 });
