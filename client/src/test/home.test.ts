@@ -151,13 +151,38 @@ test("createHomeScreen: the buttons with nothing behind them yet say so, and the
   screen.dispose!(); // nothing left pending to fire later
 });
 
-test("createHomeScreen: the title theme plays while it's the screen showing, and only then", () => {
+test("createHomeScreen: the title theme starts as it's shown, and stops as it's left", () => {
   const { screen, music } = home();
   deepEqual(music, []); // not until the stack shows it
   screen.onShow!();
   screen.onHide!();
   screen.onShow!();
   deepEqual(music, ["start", "stop", "start"]);
+});
+
+test("createHomeScreen: left for settings, the theme plays on - as the original's, whose Play and Challenges stop it but not its settings button", () => {
+  const { screen, music, click } = home();
+  screen.onShow!();
+  click("settings");
+  screen.onHide!();
+  deepEqual(music, ["start"]);
+  screen.onShow!(); // back from settings
+  click("challenges");
+  screen.onHide!();
+  screen.onShow!();
+  click("play");
+  screen.onHide!();
+  deepEqual(music, ["start", "start", "stop", "start", "stop"]);
+});
+
+test("createHomeScreen: a press on the way to settings doesn't carry over - left later some other way, the theme stops", () => {
+  const { screen, music, click } = home();
+  screen.onShow!();
+  click("settings");
+  screen.onHide!();
+  screen.onShow!();
+  screen.onHide!(); // the browser's forward, say: no press this time
+  deepEqual(music, ["start", "start", "stop"]);
 });
 
 /**
@@ -194,16 +219,19 @@ test("menuMusic: start loops the theme through the sound player from the beginni
   deepEqual(stops, [1]);
 });
 
-test("menuMusic: started again while it's playing, the theme starts over rather than doubling up", () => {
+test("menuMusic: started again while it's playing, the theme plays on - neither starting over nor doubling up", () => {
   const { play, calls, stops, state } = player();
   state.pressed = true;
   const music = menuMusic(play);
   music.start();
   music.start();
-  deepEqual(calls, [THEME_CALL, THEME_CALL]);
-  deepEqual(stops, [1]);
+  deepEqual(calls, [THEME_CALL]);
+  deepEqual(stops, []);
   music.stop();
-  deepEqual(stops, [1, 2]);
+  deepEqual(stops, [1]);
+  music.start(); // stopped, it starts again from the beginning
+  deepEqual(calls, [THEME_CALL, THEME_CALL]);
+  music.stop();
 });
 
 test("menuMusic: before any press, it tries again on each press or keypress until it plays, then stops trying", () => {

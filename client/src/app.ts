@@ -457,7 +457,14 @@ export function startApp(
               stopWatchingGames();
             },
             soundOn,
-            setSoundOn,
+            // As the original's soundButtonPressed (0x25bd30): off, the
+            // theme counts as stopped, and on, it starts again from the
+            // beginning there and then (updateBackgroundMusic).
+            setSoundOn: (on) => {
+              setSoundOn(on);
+              if (on) music.start();
+              else music.stop();
+            },
           },
           playPressSound,
         );

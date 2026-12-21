@@ -564,13 +564,17 @@ test("startApp: a games entry in the history, with nobody remembered, shows the 
   setSearch("");
 });
 
-test("startApp: settings' Sound button turns the app's sound off - the theme stops, presses go quiet, its own too - and back on, heard, kept on this browser", async () => {
-  await startSignedIn("", null);
+test("startApp: the theme plays on through settings, whose Sound button turns the app's sound off - the theme stops, presses go quiet, its own too - and back on, the theme starting there and then; kept on this browser", async () => {
+  const isTheme = (played: { file: string }) =>
+    played.file === "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3";
   sounds.length = 0;
   window.dispatchEvent(new Event("pointerdown")); // audio may start
+  await startSignedIn("", null);
+  const homeTheme = sounds.filter(isTheme).at(-1)!;
   (top().querySelector("[data-action=settings]") as HTMLElement).click();
   await settle();
   deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
+  equal(homeTheme.stopped, false); // as the original's: it plays on
   const sound = top().querySelector("[data-action=sound]") as HTMLElement;
   equal(sound.textContent, "Sound: ON");
 
@@ -579,38 +583,39 @@ test("startApp: settings' Sound button turns the app's sound off - the theme sto
   await settle();
   equal(sound.textContent, "Sound: OFF");
   equal(localStorage.getItem("SoundsEnabled"), "false");
-  // Every sound so far stopped, and its own press sound never played: as
-  // the original's, it comes after sound has gone off.
-  ok(before > 0);
+  // Every sound so far stopped, the theme too, and its own press sound
+  // never played: as the original's, it comes after sound has gone off.
   equal(sounds.length, before);
   ok(sounds.every((played) => played.stopped));
 
-  sound.click(); // heard: sound is back on as its press sound plays
+  sound.click(); // sound back on: the theme from the beginning, and the press
   await settle();
   equal(sound.textContent, "Sound: ON");
   equal(localStorage.getItem("SoundsEnabled"), "true");
   deepEqual(
     sounds.slice(before).map(({ file, stopped }) => `${file} ${stopped}`),
-    ["HeroAcademySteam/data/sound/UI_Front_End_Select.mp3 false"],
+    [
+      "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3 false",
+      "HeroAcademySteam/data/sound/UI_Front_End_Select.mp3 false",
+    ],
   );
+  const settingsTheme = sounds[before]!;
 
+  // Back home, Back's sound is heard, and the theme plays on rather than
+  // starting over.
   const heard = sounds.length;
-  // On again: Back's sound is heard, and so is the theme back home. (The
-  // earlier tests' apps hear the browser's back too, each starting a theme
-  // of its own - so only which sounds play is looked at.)
   (top().querySelector(".settings-back") as HTMLElement).click();
   await settle();
-  deepEqual(
-    [
-      ...new Set(
-        sounds.slice(heard).map(({ file, stopped }) => `${file} ${stopped}`),
+  ok(
+    sounds
+      .slice(heard)
+      .some(
+        ({ file, stopped }) =>
+          file === "HeroAcademySteam/data/sound/UI_Front_End_Back_Option.mp3" &&
+          !stopped,
       ),
-    ],
-    [
-      "HeroAcademySteam/data/sound/UI_Front_End_Back_Option.mp3 false",
-      "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3 false",
-    ],
   );
+  equal(settingsTheme.stopped, false);
   clearStorage();
   setSearch("");
 });

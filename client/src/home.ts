@@ -49,7 +49,7 @@ export interface HomeActions {
   openSettings(): void;
 }
 
-/** The title theme, started and stopped with the home screen. */
+/** The title theme: started with the home screen, stopped as it's left for anywhere but settings, and by settings' Sound button. */
 export interface MenuMusic {
   start(): void;
   stop(): void;
@@ -62,7 +62,10 @@ export interface MenuMusic {
  * sound.ts's playPressSound); "Play!" leads to the player's games (or to
  * sign-in first), the gear to settings, "Challenges"
  * opens the challenge menu, and the rest say they aren't built yet. The
- * title theme plays while it's the screen showing, and only then.
+ * title theme starts as it's shown, and stops as it's left - except for
+ * settings, which it plays on through, as the original's does: its Play,
+ * Tutorial and Challenges stop the music (0x19d450, at 0x2afe86, 0x2b00d4,
+ * 0x2b0854) where its settings button (accountButtonPressed) doesn't.
  */
 export function createHomeScreen(
   template: HTMLTemplateElement,
@@ -84,12 +87,15 @@ export function createHomeScreen(
     cast.src = `${ASSET_ROOT}/${background}`;
   };
   const toast = toaster(element.querySelector<HTMLElement>(".toast")!);
+  /** The button last pressed, for leaving: off to settings, the theme plays on. */
+  let pressed: string | null = null;
 
   for (const button of element.querySelectorAll<HTMLElement>("[data-action]")) {
     // Matched on [data-action], so it's always there.
     const action = button.dataset.action as string;
     button.addEventListener("click", () => {
       pressSound(SELECT_SOUND);
+      pressed = action;
       if (action === "play") {
         void actions.play().then((message) => {
           if (message !== undefined) toast.show(message);
@@ -114,22 +120,25 @@ export function createHomeScreen(
       pickCast();
       music.start();
     },
-    onHide: () => music.stop(),
+    onHide: () => {
+      if (pressed !== "settings") music.stop();
+      pressed = null;
+    },
     dispose: () => toast.dispose(),
   };
 }
 
 /**
- * The title theme, which plays on the home screen only: `start` plays it
- * from the beginning, the way each visit to the home screen used to when
- * it was a page of its own, and `stop` silences it as the screen is left.
- * It plays through `play` (app.ts hands in sound.ts's playSound), the Web
+ * The title theme, for the home screen and settings: `start` plays it from
+ * the beginning unless it's playing already, as the original's
+ * updateBackgroundMusic (0x2b0e48) plays it only while its "music started"
+ * flag is clear, and `stop` silences it and clears that flag. It plays through `play` (app.ts hands in sound.ts's playSound), the Web
  * Audio every other sound goes through, not an <audio> element: iOS takes
  * an element's sound for media playback and pauses the phone's own (a
  * video, say) for it, where Web Audio plays alongside. Nothing plays
  * before the page has had a press (see sound.ts's listenForPresses), so a
  * start that comes too soon tries again on each click or keypress until
- * the theme plays - unless the screen has been left by then.
+ * the theme plays - unless it has been stopped by then.
  */
 export function menuMusic(
   play: (name: string, options: PlaySoundOptions) => SoundHandle | null,
@@ -145,7 +154,7 @@ export function menuMusic(
   };
   return {
     start() {
-      playing?.stop();
+      if (playing) return;
       attempt();
       if (!playing) {
         document.addEventListener("pointerdown", attempt);
