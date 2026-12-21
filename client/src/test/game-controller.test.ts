@@ -342,6 +342,21 @@ const DATABASE = new Map<string, UnitStats>([
   ["fader", { ...LINKER, name: "fader" }],
   // And again, drawn with FADER_XML less its IdleActive.
   ["idler", { ...LINKER, name: "idler" }],
+  // The linker's art and Ability, but a heal that shields its ally, one
+  // shield out at a time - the dwarf engineer.
+  [
+    "shieldwright",
+    {
+      ...LINKER,
+      name: "shieldwright",
+      heal: {
+        ...LINKER.heal!,
+        attachOnHeal: [{ ...SHIELDS, onePerCaster: true }],
+        linkedFullHealthAttach: null,
+      },
+      ongoing: null,
+    },
+  ],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
   // A TF2 scout: any attack that leaves it standing knocks it back.
@@ -2279,6 +2294,7 @@ beforeEach(() => {
       }
       if (url.endsWith("/test/recruit.Puppet")) return RECRUIT_XML;
       if (url.endsWith("/test/linker.Puppet")) return LINKER_XML;
+      if (url.endsWith("/test/shieldwright.Puppet")) return LINKER_XML;
       if (url.endsWith("/test/fader.Puppet")) return FADER_XML;
       if (url.endsWith("/test/idler.Puppet")) {
         return FADER_XML.replace(/ *<Anim type="IdleActive".*\n/, "");
@@ -8819,6 +8835,43 @@ test("a healer's aura for a buff its heal spends stays until the clip's first At
   deepEqual(layers(advance(1)), [-1], "0.3s: link/Ability's Attack tag");
   deepEqual(layers(advance(499)), [-1], "fading");
   deepEqual(layers(advance(1)), [], "gone 0.5s after it");
+});
+
+test("a shield moved to another ally shatters off the old one the moment the new one comes in, not as the heal lands", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("shieldwright", 2, 2),
+      placed("knight", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("recruit", 2, 1, 0, { healthFraction: 0.5 }),
+      placed("orc", 7, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["shieldwright", "knight", "recruit"],
+  );
+  const shields = (target: Unit, ms: number) =>
+    (advance(ms).auraPoses.get(target.id) ?? [])
+      .filter((a) => a.zOrder === 800)
+      .map((a) => a.pose[0]!.alpha);
+  const knight = unit("knight");
+  const recruit = unit("recruit");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  deepEqual(buffNames(knight), ["shield"]);
+  advance(3000);
+  equal(timesHeard(SHATTER), 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  deepEqual(buffNames(knight), []);
+  deepEqual(buffNames(recruit), ["shield"]);
+  // Both on the first frame: the new one's Play (0.25), the old one's
+  // Death (0.75) with its shatter - not at the healer's 0.3s Attack tag.
+  deepEqual(shields(recruit, 1), [0.25]);
+  deepEqual(shields(knight, 0), [0.75]);
+  equal(timesHeard(SHATTER), 1);
+  deepEqual(shields(knight, 520), []);
 });
 
 test("a move's stomp shows the enraged side's Bloodrage auras once the walk is over", async () => {

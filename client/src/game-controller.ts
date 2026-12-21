@@ -8282,6 +8282,29 @@ export class GameController {
         { spec, sourceUnitId },
       ]);
     }
+    // And the healer's old one of what it equips (OnePerCaster: the dwarf
+    // engineer's shield) goes at once too, shattering as the new one comes
+    // in. A deliberate change from the original, which syncs that unit's
+    // auras as the heal lands, at the first Attack tag (0x42f662): the
+    // user's call, 2026-12-20.
+    const replacing = new Set(
+      result.attached
+        .filter((a) => a.spec.onePerCaster)
+        .map((a) => a.spec.name),
+    );
+    for (const removal of result.consumed) {
+      if (!replacing.has(removal.buffName)) continue;
+      buffsBefore.set(
+        removal.unitId,
+        buffsBefore
+          .get(removal.unitId)!
+          .filter(
+            (b) =>
+              b.spec.name !== removal.buffName ||
+              b.sourceUnitId !== removal.sourceUnitId,
+          ),
+      );
+    }
     applyHealResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Heal ?? 1;
     this.#showLinks(result.events);
