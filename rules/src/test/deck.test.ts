@@ -104,6 +104,41 @@ test("refillHand: a full rack draws nothing", () => {
   deepEqual(result.deck, ["a"]);
 });
 
+test("refillHand: a tile swapped away this turn doesn't come straight back out", () => {
+  // Without the skip, the first tile left would be the sword.
+  const result = refillHand(["sword", "knight"], [null], 1, scripted(0), [
+    "sword",
+  ]);
+  deepEqual(result.hand, ["knight"]);
+  deepEqual(result.deck, ["sword"]);
+});
+
+test("refillHand: only as many copies are skipped as went back", () => {
+  // One knight went back: the other can come out, the swapped one can't.
+  const result = refillHand(
+    ["knight", "knight", "sword"],
+    [null, null],
+    2,
+    scripted(0),
+    ["knight"],
+  );
+  deepEqual(result.hand, ["knight", "sword"]);
+  deepEqual(result.deck, ["knight"]);
+});
+
+test("refillHand: a swapped tile comes back out once nothing else is left", () => {
+  const result = refillHand(["sword", "knight"], [null, null], 2, scripted(0), [
+    "sword",
+  ]);
+  deepEqual(result.hand, ["knight", "sword"]);
+  deepEqual(result.deck, []);
+});
+
+test("refillHand: swapped tiles the deck no longer holds skip nothing", () => {
+  const result = refillHand(["sword"], [null], 1, scripted(0), ["potion"]);
+  deepEqual(result.hand, ["sword"]);
+});
+
 test("returnTileToChest: the slot empties in place and the tile joins the chest", () => {
   const result = returnTileToChest(["a"], ["x", "y", "z"], 1);
   equal(result.returned, "y");
@@ -111,10 +146,12 @@ test("returnTileToChest: the slot empties in place and the tile joins the chest"
   deepEqual(result.deck, ["a", "y"]);
 });
 
-test("returnTileToChest: the tile swapped away comes back into its own slot at turn end", () => {
+test("returnTileToChest: with nothing else in the chest, the tile swapped away comes back into its own slot at turn end", () => {
   const swapped = returnTileToChest([], ["x", "y"], 0);
   deepEqual(swapped.hand, [null, "y"]);
-  const refilled = refillHand(swapped.deck, swapped.hand, 2, scripted(0));
+  const refilled = refillHand(swapped.deck, swapped.hand, 2, scripted(0), [
+    swapped.returned as string,
+  ]);
   deepEqual(refilled.hand, ["x", "y"]);
   deepEqual(refilled.deck, []);
 });

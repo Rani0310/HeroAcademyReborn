@@ -87,26 +87,64 @@ export function drawTile(
  * happens at the end of a turn. Gaps are filled left to right, so a tile
  * played out of the middle is replaced where it stood. Stops early when
  * the deck runs out, leaving the remaining slots empty.
+ *
+ * `swapped` names the tiles put back through the door this turn, each as
+ * often as it went back. The original's fill (0x4592c0) skips them: its
+ * skip list takes the tile of every Swap in the turn's actions (Game+0x50,
+ * 0x4593b8). So a tile swapped away doesn't come straight back out. The
+ * chest only holds names, so one copy of the deck's per swapped tile is
+ * left out of each draw - which copy can't matter. When a draw finds
+ * nothing else left, the original clears its list and draws again, and
+ * so does this, for the rest of the fill.
  */
 export function refillHand(
   deck: readonly string[],
   rack: Rack,
   rackSize: number,
   rng: Rng,
+  swapped: readonly string[] = [],
 ): DeckDraw {
   let remaining = [...deck];
+  let skipping = swapped;
   const filled: Rack = [...rack];
   while (filled.length < rackSize) filled.push(null);
   const drawn: { slot: number; tile: string }[] = [];
   for (let slot = 0; slot < rackSize; slot++) {
     if (filled[slot] != null) continue;
-    const result = drawTile(remaining, rng);
-    if (result.tile === null) break;
-    remaining = result.deck;
-    filled[slot] = result.tile;
-    drawn.push({ slot, tile: result.tile });
+    let drawable = notSkipped(remaining, skipping);
+    if (drawable.length === 0 && skipping.length > 0) {
+      skipping = [];
+      drawable = notSkipped(remaining, skipping);
+    }
+    if (drawable.length === 0) break;
+    const pick = Math.min(
+      Math.floor(rng() * drawable.length),
+      drawable.length - 1,
+    );
+    // `pick` is inside `drawable`, and each entry is an index of a tile
+    // still in `remaining` - asserted, as drawTile does.
+    const tile = remaining.splice(drawable[pick] as number, 1)[0] as string;
+    filled[slot] = tile;
+    drawn.push({ slot, tile });
   }
   return { deck: remaining, hand: filled, drawn };
+}
+
+/**
+ * The indices of `deck`'s tiles a draw may take: all but one copy per
+ * entry in `skipped` (the first copies - they're all alike).
+ */
+function notSkipped(
+  deck: readonly string[],
+  skipped: readonly string[],
+): number[] {
+  const left = [...skipped];
+  return deck.flatMap((tile, index) => {
+    const at = left.indexOf(tile);
+    if (at < 0) return [index];
+    left.splice(at, 1);
+    return [];
+  });
 }
 
 /**
@@ -139,7 +177,7 @@ export const OPENING_RACK_SKIPPED = "bamboo";
  * the same.
  *
  * Only an opening deal is like this: the end-of-turn fill (refillHand)
- * draws any tile.
+ * draws any tile but the ones swapped away that turn.
  */
 export function dealOpeningRack(
   deck: readonly string[],
@@ -210,9 +248,11 @@ export function shuffleRack(rack: Rack, rng: Rng): Rack {
  * No replacement is drawn here. The slot simply sits empty for the rest
  * of the turn: the door holds the tile, and only when the turn ends does
  * the rack refill (refillHand), tiles flying back out of the door into
- * the gaps they left.
- * So a tile swapped away can come back out later, since it goes back into
- * the same pile everything else is drawn from.
+ * the gaps.
+ * That refill doesn't take the tiles swapped away this turn, unless
+ * nothing else is left (refillHand's `swapped`). On a later turn they can
+ * come back out, since they went back into the same pile everything else
+ * is drawn from.
  *
  * A slot that isn't on the rack, or is already empty, changes nothing.
  */

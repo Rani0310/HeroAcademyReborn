@@ -2879,9 +2879,11 @@ in random slots. Every refill skips the tiles swapped away that turn.
 - **Remake**: rules' `dealOpeningRack` (deck.ts), used by the client's
   `dealOpeningHand` and the server's `dealOpening`. It makes one uniform
   pick among the tiles a draw may take, then shuffles the rack
-  (`shuffleRack`, the same Fisher-Yates). Not yet ported (2026-12-21): the
-  refill skipping the turn's swapped tiles (rules' `refillHand` can draw
-  them straight back).
+  (`shuffleRack`, the same Fisher-Yates). Rules' `refillHand` takes the
+  turn's swapped tiles (`swapped`) and leaves one copy of each out of
+  every draw, with the same fallback; the client's `endTurn` works them
+  out from the chest as the turn began (`returnedTiles`), and the server's
+  `takeTurn` passes the turn's `returned`.
 
 ### Winning a match (Steam build, traced 2026-11-17)
 

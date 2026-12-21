@@ -2017,7 +2017,11 @@ export class GameController {
   } = { normal: null, pressed: null, overlay: null };
   /** When Rematch came up, for its glow (rematchGlowAlpha), or null until it has. */
   #rematchShownMs: number | null = null;
-  /** The chest as the server dealt it, so a turn can say which tiles went back in through the door. */
+  /**
+   * The chest as this turn began - online, as the server dealt it - so a
+   * turn can say which tiles went back in through the door (returnedTiles):
+   * what the end of a turn sends, and what its refill skips.
+   */
   #dealtDeck: string[] = [];
   /** The side the person at this board plays (see the constructor's options.player). */
   readonly #me: number;
@@ -2228,6 +2232,7 @@ export class GameController {
       (_, slot) => puzzle.hand[slot] ?? null,
     );
     this.#deck = puzzle.hand.slice(TILE_RACK_SLOT_COUNT);
+    this.#dealtDeck = [...this.#deck];
     this.#database = database;
     this.#powerups = powerups;
     this.#unitSounds = unitSounds;
@@ -6469,7 +6474,6 @@ export class GameController {
    */
   dealTiles(rack: Rack, deck: readonly string[]): void {
     this.#takeTiles([...rack], [...deck]);
-    this.#dealtDeck = [...deck];
     this.ui.log(`Dealt ${rack.filter((tile) => tile !== null).join(", ")}`);
     this.#refresh();
   }
@@ -6477,6 +6481,7 @@ export class GameController {
   /** Puts `hand` in the dock and `deck` in the chest, as a fresh deal. */
   #takeTiles(hand: Rack, deck: string[]): void {
     this.#deck = deck;
+    this.#dealtDeck = [...deck];
     this.#hand = hand;
     this.#dockUnits.clear();
     this.#dockRevivals.clear();
@@ -6486,7 +6491,9 @@ export class GameController {
   }
 
   /**
-   * Ends the turn: tops the rack back up from the chest, refreshes AP,
+   * Ends the turn: tops the rack back up from the chest - not with the
+   * tiles swapped away this turn, unless nothing else is left (rules'
+   * refillHand) - refreshes AP,
    * takes the side's bodies whose time is up off (#expireBodies), tops
    * the side's units back up to full charges (rules' refillCharges - a
    * Barbed Crystal grows its thorns back), takes the turn's Shaolin combo
@@ -6505,8 +6512,10 @@ export class GameController {
       this.#hand,
       TILE_RACK_SLOT_COUNT,
       this.#rng,
+      returnedTiles(this.#dealtDeck, this.#deck),
     );
     this.#deck = filled.deck;
+    this.#dealtDeck = [...filled.deck];
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
     this.#expireBodies();

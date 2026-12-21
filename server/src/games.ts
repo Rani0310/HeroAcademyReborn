@@ -500,7 +500,8 @@ export type TurnData = Pick<
 /**
  * Takes `accountId`'s turn in game `id`: the original's Submit. The tiles
  * they put back go back in their deck, their rack is topped back up from it
- * at random (rules' refillHand, as the end of a turn does), the board is
+ * at random (rules' refillHand, as the end of a turn does) - not with the
+ * tiles they just put back, unless nothing else is left - the board is
  * kept as they left it - with the board it began as (the last turn's) and
  * what they did on it - and it's the other player's turn. Only on their
  * own turn, with a team, in a game still going; and they can only put
@@ -549,6 +550,7 @@ export async function takeTurn(
       turn.rack,
       data.rackSize,
       rng,
+      turn.returned,
     );
     const { rows: theirs } = await tx.query<{
       rack: Rack | null;

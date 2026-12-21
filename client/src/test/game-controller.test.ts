@@ -5040,13 +5040,69 @@ test("a swap costs whatever the settings price it at", async () => {
   equal(game.game.ap, 3);
 });
 
-test("a tile swapped into the door can come back out when the turn ends", async () => {
+test("a tile swapped into the door can come back out when the turn ends, once nothing else is left", async () => {
   const { game } = await board(STANDARD, {}, { hand: SEVEN });
   game.swapHandTile(0);
   game.swapHandTile(1);
-  // The chest now holds armor, then the sword, then the potion.
+  // The chest now holds armor, then the sword, then the potion: the armor
+  // first, as the two swapped tiles are skipped; then nothing else is left.
   deepEqual(game.endTurn(), ["armor", "sword"]);
   deepEqual(game.rack.slice(0, 2), ["armor", "sword"]);
+});
+
+/** A board whose every draw takes the last tile it may. */
+const lastEachTime = { rng: () => 0.99 };
+
+test("the turn's refill skips a tile swapped into the door that turn", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    {},
+    [],
+    lastEachTime,
+  );
+  game.swapHandTile(0);
+  // The chest holds armor, then the sword: the last is the sword, skipped.
+  deepEqual(game.endTurn(), ["armor"]);
+  deepEqual(game.chest, ["sword"]);
+});
+
+test("the skip lasts the one turn: next turn's refill can draw it", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    {},
+    [],
+    lastEachTime,
+  );
+  game.swapHandTile(0);
+  game.endTurn();
+  game.swapHandTile(1);
+  // The chest holds the sword (last turn's swap), then the potion (this
+  // turn's): only the potion is skipped.
+  deepEqual(game.endTurn(), ["sword"]);
+  deepEqual(game.chest, ["potion"]);
+});
+
+test("after an opening hand's deal, the turn's refill skips what was swapped", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    {},
+    [COUNCIL],
+    {},
+    [],
+    lastEachTime,
+  );
+  game.dealOpeningHand();
+  equal(game.chest.length, 1);
+  const [left] = game.chest;
+  game.swapHandTile(0);
+  deepEqual(game.endTurn(), [left]);
 });
 
 test("a swap is refused when the chest is empty: there's nothing to swap with, so nothing is spent", async () => {

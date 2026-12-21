@@ -1065,6 +1065,30 @@ describe("games", () => {
       assert.deepEqual(after.tiles, BOBS);
     });
 
+    it("doesn't top the rack back up with the tiles just put back, unless nothing else is left", async () => {
+      const game = await accepted();
+      // Bob put an orc back. The randomness takes the last tile it may:
+      // the orc, if it weren't skipped.
+      const result = await takeTurn(
+        db,
+        bob.id,
+        game.id,
+        {
+          rack: [null, "axe", "orc"],
+          returned: ["orc"],
+          board: BOARD,
+          actions: ACTIONS,
+        },
+        DATA,
+        () => 0.99,
+      );
+      assert.ok(result.ok);
+      assert.deepEqual(result.tiles, {
+        rack: ["typhoon", "axe", "orc"],
+        deck: ["witch", "spear", "meat", "orc"],
+      });
+    });
+
     it("refuses tiles put back that the rack didn't hold - each no more often than it held it - changing nothing", async () => {
       const game = await accepted();
       for (const returned of [
