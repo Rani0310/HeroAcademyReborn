@@ -214,7 +214,8 @@ screen. The board is a screen of the stack too - see below.
   in between, and opens your games once you've signed in. The gear in the
   bottom-left corner opens settings: Create Account and Login (the
   sign-in server's page, opening on signing up and signing in), or Log
-  Out once signed in. "Customize"/"Training"
+  Out once signed in, and Sound: ON/OFF, which silences everything at
+  once and is kept on the browser. "Customize"/"Training"
   show a "not built yet" toast. Signed out, your games' address opens the
   home screen instead (the sign-in window can only open for a press).
 - The games screen (`games.ts`) - the original's GamesViewController at

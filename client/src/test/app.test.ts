@@ -66,6 +66,7 @@ const PAGE = `
       <button data-action="create-account" data-when="signed-out"></button>
       <button data-action="login" data-when="signed-out"></button>
       <button data-action="log-out" data-when="signed-in"></button>
+      <button data-action="sound"></button>
       <div class="toast"></div>
     </div>
   </template>
@@ -560,6 +561,50 @@ test("startApp: a games entry in the history, with nobody remembered, shows the 
   await stack.popState({ depth: 1, route: { screen: "games" } });
   await settle();
   deepEqual(frame(), ["home (covered)", "home"]);
+  setSearch("");
+});
+
+test("startApp: settings' Sound button turns the app's sound off - the theme stops, presses go quiet - and back on, kept on this browser", async () => {
+  await startSignedIn("", null);
+  sounds.length = 0;
+  window.dispatchEvent(new Event("pointerdown")); // audio may start
+  (top().querySelector("[data-action=settings]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
+  const sound = top().querySelector("[data-action=sound]") as HTMLElement;
+  equal(sound.textContent, "Sound: ON");
+
+  sound.click();
+  await settle();
+  equal(sound.textContent, "Sound: OFF");
+  equal(localStorage.getItem("SoundsEnabled"), "false");
+  // Every sound so far stopped - its own press sound among them.
+  ok(sounds.length > 0);
+  ok(sounds.every((played) => played.stopped));
+
+  const heard = sounds.length;
+  sound.click(); // quiet: sound is still off as it's pressed
+  await settle();
+  equal(sounds.length, heard);
+  equal(sound.textContent, "Sound: ON");
+  equal(localStorage.getItem("SoundsEnabled"), "true");
+  // On again: Back's sound is heard, and so is the theme back home. (The
+  // earlier tests' apps hear the browser's back too, each starting a theme
+  // of its own - so only which sounds play is looked at.)
+  (top().querySelector(".settings-back") as HTMLElement).click();
+  await settle();
+  deepEqual(
+    [
+      ...new Set(
+        sounds.slice(heard).map(({ file, stopped }) => `${file} ${stopped}`),
+      ),
+    ],
+    [
+      "HeroAcademySteam/data/sound/UI_Front_End_Back_Option.mp3 false",
+      "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3 false",
+    ],
+  );
+  clearStorage();
   setSearch("");
 });
 

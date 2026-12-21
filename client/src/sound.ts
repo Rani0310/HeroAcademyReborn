@@ -231,6 +231,51 @@ export interface PlaySoundOptions {
   fadeIn?: number;
 }
 
+/**
+ * Where the Sound button's choice is kept on this browser: under the name
+ * the original keeps it by in its own settings ("SoundsEnabled", read at
+ * 0x19d6b8 and written at 0x19d508), as "false" while sound is off.
+ */
+const SOUND_SETTING_KEY = "SoundsEnabled";
+
+/** Whether sound is on, for a browser that won't keep it: until the page closes. */
+let unstoredSoundOn = true;
+
+/**
+ * Whether sound is on - the Settings screen's Sound button, ON unless it
+ * has been turned off on this browser. Read afresh each time, so turning
+ * it off in another tab counts here too.
+ */
+export function soundOn(): boolean {
+  try {
+    return localStorage.getItem(SOUND_SETTING_KEY) !== "false";
+  } catch {
+    return unstoredSoundOn;
+  }
+}
+
+/** Every sound that has been asked to play and hasn't finished or been stopped. */
+const live = new Set<SoundHandle>();
+
+/**
+ * Turns sound on or off, and keeps the choice on this browser if it can.
+ * Off, as the original's (0x19d610): every sound playing stops - its
+ * music too - and nothing plays until it's back on (playSound). Back on,
+ * nothing that was stopped comes back: the original resumes its
+ * background music (0x19d598), but the remake's only music is the title
+ * theme and the board's loops, which start again as their screens next
+ * ask for them.
+ */
+export function setSoundOn(on: boolean): void {
+  unstoredSoundOn = on;
+  try {
+    localStorage.setItem(SOUND_SETTING_KEY, String(on));
+  } catch {
+    // No storage: the page's own copy will do.
+  }
+  if (!on) for (const handle of [...live]) handle.stop();
+}
+
 /** A sound that has been asked to play, for a loop to be stopped later. */
 export interface SoundHandle {
   stop(): void;
@@ -240,9 +285,9 @@ export interface SoundHandle {
 
 /**
  * Plays `name` - a SoundSets.xml set, else a file - and returns a handle to
- * stop it with, or null when nothing will play: a set asked for again too
- * soon, or no press on the page yet to let audio start (see
- * listenForPresses). A set's variant
+ * stop it with, or null when nothing will play: sound turned off (see
+ * setSoundOn), a set asked for again too soon, or no press on the page yet
+ * to let audio start (see listenForPresses). A set's variant
  * plays at a volume and pitch rolled from its ranges; pitch is playback
  * rate, as it is for the original's OpenAL source, so a higher pitch also
  * plays faster. Volume is held to 1 at most, OpenAL's default ceiling.
@@ -257,6 +302,8 @@ export function playSound(
   name: string,
   options: PlaySoundOptions = {},
 ): SoundHandle | null {
+  // Before anything else, as the original's players check its flag first.
+  if (!soundOn()) return null;
   const set = soundSets.get(name);
   let filename = name;
   let volume = 1;
@@ -279,7 +326,10 @@ export function playSound(
     null;
   let stopped = false;
   const start = (buffer: AudioBuffer | null): void => {
-    if (!buffer || stopped) return;
+    if (!buffer || stopped) {
+      live.delete(handle); // never to start
+      return;
+    }
     const node = ctx.createBufferSource();
     node.buffer = buffer;
     node.playbackRate.value = options.pitch ?? pitch;
@@ -293,21 +343,23 @@ export function playSound(
       gain.gain.value = full;
     }
     node.connect(gain).connect(ctx.destination);
+    node.onended = () => live.delete(handle);
     node.start();
     playing = { source: node, level: gain.gain };
   };
-  const ready = decoded.get(filename);
-  if (ready) start(ready);
-  else void loadBuffer(filename).then(start);
-  return {
+  const handle: SoundHandle = {
     stop() {
       stopped = true;
+      live.delete(handle);
       playing?.source.stop();
       playing = null;
     },
     fadeOut(seconds) {
       stopped = true;
-      if (!playing) return;
+      if (!playing) {
+        live.delete(handle);
+        return;
+      }
       // From wherever it is now - partway through its fade-in, say.
       const { source, level } = playing;
       const now = ctx.currentTime;
@@ -318,6 +370,11 @@ export function playSound(
       source.stop(now + seconds);
     },
   };
+  live.add(handle);
+  const ready = decoded.get(filename);
+  if (ready) start(ready);
+  else void loadBuffer(filename).then(start);
+  return handle;
 }
 
 /** The last menu press's sound, for the next press to cut off. */

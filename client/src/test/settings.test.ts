@@ -3,7 +3,8 @@ import { deepEqual, equal } from "node:assert/strict";
 
 import type { Player } from "../account.js";
 import { createSettingsScreen, NOT_BUILT } from "../settings.js";
-import { setBody } from "./test-utils.js";
+import { loadStrings } from "../strings.js";
+import { mockFetch, setBody } from "./test-utils.js";
 
 const TEMPLATE = `
   <template id="settings-template">
@@ -34,14 +35,14 @@ afterEach(() => {
 });
 
 /**
- * A settings screen, with `player` signed in to begin with. Its sign-in
- * signs Ada_99 in, or with `signInProblem`, says that instead.
+ * A settings screen, with `player` signed in to begin with, and sound on.
+ * Its sign-in signs Ada_99 in, or with `signInProblem`, says that instead.
  */
 function settingsScreen(player: Player | null, signInProblem?: string) {
   setBody(TEMPLATE);
   const sounds: string[] = [];
   const asked: string[] = [];
-  const state = { player };
+  const state = { player, soundOn: true };
   const screen = createSettingsScreen(
     document.getElementById("settings-template") as HTMLTemplateElement,
     {
@@ -56,6 +57,11 @@ function settingsScreen(player: Player | null, signInProblem?: string) {
       logOut: () => {
         asked.push("log out");
         state.player = null;
+      },
+      soundOn: () => state.soundOn,
+      setSoundOn: (on) => {
+        asked.push(`sound ${on ? "on" : "off"}`);
+        state.soundOn = on;
       },
     },
     (sound) => sounds.push(sound),
@@ -150,7 +156,6 @@ test("createSettingsScreen: the buttons with nothing behind them yet say so, eac
   const expected = [
     ["news", "News isn't built yet."],
     ["set-password", "Changing your password isn't built yet."],
-    ["sound", "Turning the sound off isn't built yet."],
     ["partial-undo", "Partial Undo isn't built yet."],
     ["first-turn-ap", "First Turn AP isn't built yet."],
     ["credits", "Credits aren't built yet."],
@@ -165,6 +170,46 @@ test("createSettingsScreen: the buttons with nothing behind them yet say so, eac
   deepEqual(sounds, Array(expected.length).fill(PRESS));
   deepEqual(asked, []);
   screen.dispose!();
+});
+
+test("createSettingsScreen: the Sound button turns sound off and back on, with the press sound, and says which it is", () => {
+  const { screen, sounds, asked, find, click } = settingsScreen(null);
+  const sound = find('[data-action="sound"]');
+  equal(sound.textContent, "Sound: ON");
+  click("sound");
+  deepEqual(asked, ["sound off"]);
+  equal(sound.textContent, "Sound: OFF");
+  click("sound");
+  deepEqual(asked, ["sound off", "sound on"]);
+  equal(sound.textContent, "Sound: ON");
+  deepEqual(sounds, [PRESS, PRESS]);
+  equal(find(".toast").classList.contains("visible"), false);
+  screen.dispose!();
+});
+
+test("createSettingsScreen: built and shown again, the Sound button says whether sound is on now - it may have changed in another tab", () => {
+  const { screen, state, find } = settingsScreen(null);
+  state.soundOn = false;
+  screen.onShow!();
+  equal(find('[data-action="sound"]').textContent, "Sound: OFF");
+  screen.dispose!();
+});
+
+test("createSettingsScreen: the Sound button's words come from the string table", async () => {
+  const restore = mockFetch({
+    "loc.strings": `"Sound: ON" = "Son : ACTIVÉ";\n"Sound: OFF" = "Son : DÉSACTIVÉ";\n`,
+  });
+  try {
+    await loadStrings("loc.strings");
+    const { screen, find, click } = settingsScreen(null);
+    equal(find('[data-action="sound"]').textContent, "Son : ACTIVÉ");
+    click("sound");
+    equal(find('[data-action="sound"]').textContent, "Son : DÉSACTIVÉ");
+    screen.dispose!();
+  } finally {
+    restore();
+    await loadStrings("data:,"); // back to no table
+  }
 });
 
 test("createSettingsScreen: dispose stops a toast's pending fade", () => {

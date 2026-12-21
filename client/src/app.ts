@@ -57,7 +57,13 @@ import { createBoardScreen } from "./board-screen.js";
 import type { LastTurn } from "./game-controller.js";
 import type { StartGame } from "./board-screen.js";
 import { loadingHud } from "./loading-hud.js";
-import { listenForPresses, playPressSound, playSound } from "./sound.js";
+import {
+  listenForPresses,
+  playPressSound,
+  playSound,
+  setSoundOn,
+  soundOn,
+} from "./sound.js";
 
 /** The battle cry a game's board opens with (the original's gotoGame). */
 export const BEGIN_BATTLE_SOUND = "sound/UI_Front_End_Begin_Battle.mp3";
@@ -450,6 +456,8 @@ export function startApp(
               forgetPlayer();
               stopWatchingGames();
             },
+            soundOn,
+            setSoundOn,
           },
           playPressSound,
         );

@@ -5,6 +5,7 @@
 // The layout is index.html's (#settings-template, .settings-* styles).
 import type { Player, SignInStart } from "./account.js";
 import type { Screen } from "./screen-stack.js";
+import { lookupString } from "./strings.js";
 import { toaster } from "./toast.js";
 
 const SOUNDS = {
@@ -16,7 +17,6 @@ const SOUNDS = {
 export const NOT_BUILT = new Map([
   ["news", "News isn't built yet."],
   ["set-password", "Changing your password isn't built yet."],
-  ["sound", "Turning the sound off isn't built yet."],
   ["partial-undo", "Partial Undo isn't built yet."],
   ["first-turn-ap", "First Turn AP isn't built yet."],
   ["credits", "Credits aren't built yet."],
@@ -36,6 +36,10 @@ export interface SettingsActions {
   signIn(start: SignInStart): Promise<string | undefined>;
   /** Log Out: this browser forgets who was signed in. */
   logOut(): void;
+  /** Whether sound is on (asked each time the screen shows). */
+  soundOn(): boolean;
+  /** The Sound button: turns sound on or off. */
+  setSoundOn(on: boolean): void;
 }
 
 /** Builds the settings screen from index.html's #settings-template. */
@@ -64,6 +68,15 @@ export function createSettingsScreen(
   };
   showAccount();
 
+  // As the original's updateSoundButton (0x25be4d): the Sound button says
+  // whether sound is on, in the string table's words.
+  const soundButton = find('[data-action="sound"]');
+  const showSound = () => {
+    const label = actions.soundOn() ? "Sound: ON" : "Sound: OFF";
+    soundButton.textContent = lookupString(label, label);
+  };
+  showSound();
+
   find(".settings-back").addEventListener("click", () => {
     pressSound(SOUNDS.back);
     actions.back();
@@ -82,6 +95,11 @@ export function createSettingsScreen(
       } else if (action === "log-out") {
         actions.logOut();
         showAccount();
+      } else if (action === "sound") {
+        // Off, this cuts its own press sound short, as the original's
+        // silences everything playing (0x19d610).
+        actions.setSoundOn(!actions.soundOn());
+        showSound();
       } else {
         toast.show(NOT_BUILT.get(action)!);
       }
@@ -91,8 +109,11 @@ export function createSettingsScreen(
   return {
     element,
     // A covered settings screen is reused: someone may have signed in or
-    // out on the screens above it.
-    onShow: showAccount,
+    // out on the screens above it, or turned sound off in another tab.
+    onShow: () => {
+      showAccount();
+      showSound();
+    },
     dispose: () => toast.dispose(),
   };
 }
