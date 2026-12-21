@@ -1656,6 +1656,8 @@ export class GameController {
   >();
   /** Each linker's beam as it was last drawn, and when it went up - what's left fading out when its link ends (see #showLinks). */
   #lastLinkBeams = new Map<number, { beam: LinkBeamDraw; startMs: number }>();
+  /** Links a hit ended, by linker id, whose beam (and the linker's glow) stays up, following its ends, until that hit lands at `fadeStartMs` - see #showLinks. */
+  #endingLinks = new Map<number, { targetId: number; fadeStartMs: number }>();
   /** Beams fading out where they were last drawn, from `fadeStartMs`, still scrolling from `startMs`. */
   #fadingLinkBeams: {
     beam: LinkBeamDraw;
@@ -7279,6 +7281,7 @@ export class GameController {
         events: result.events,
       },
       CAST_ACTION_SECONDS,
+      new Map(result.hits.map((hit) => [hit.unitId, delayOf(hit.unitId)])),
     );
   }
 
@@ -8200,12 +8203,18 @@ export class GameController {
         );
       }
     }
-    // Each unit it hit, as its hit lands; the attacker - its spent buffs
-    // - and anyone else at the clip's last Attack tag, the record's time
-    // before a shot's travel (0x42e9ae).
+    // Each unit as the hit lands, and the attacker - its spent buffs - at
+    // the clip's last Attack tag, its record's time before a shot's travel
+    // (0x42e9ae). A unit the attack didn't hit still has a record when the
+    // attack changed what it wears, and it takes the hit's time like any
+    // record but the attacker's (0x42eb26-0x42ecfc): a medic's linked ally
+    // losing its ubercharge as the shot reaches him (FUN_00456de0 makes its
+    // record at 0x45706c), an ally losing a knocked-out engineer's shield.
     const hitIds = new Set(result.hits.map((hit) => hit.unitId));
     this.#holdAuras(buffsBefore, (unitId) =>
-      hitIds.has(unitId) ? scheduleOf(unitId).delay : (tagTimes.at(-1) ?? 0),
+      unitId === attacker.id && !hitIds.has(unitId)
+        ? (tagTimes.at(-1) ?? 0)
+        : scheduleOf(unitId).delay,
     );
     // At the clip's last Attack tag, with no shot's travel (FUN_0042d720
     // at 0x42f2cc; the time it stored at 0x42e6bf).
@@ -8240,6 +8249,7 @@ export class GameController {
         events: [...result.events, ...(result.spiked?.events ?? [])],
       },
       (this.#actionEndsMs - this.#animMs) / 1000,
+      new Map([...hitIds].map((id) => [id, scheduleOf(id).delay])),
     );
 
     this.#deselect();
@@ -8799,10 +8809,10 @@ export class GameController {
    * medic's, taking its ubercharge back - says so, and takes its beam
    * down.
    */
-  #endLinks(check: LinkCheck): void {
+  #endLinks(check: LinkCheck, hitDelays?: ReadonlyMap<number, number>): void {
     const events = endBrokenLinks(this.game, check);
     this.#narrateBuffs(events);
-    this.#showLinks(events);
+    this.#showLinks(events, hitDelays);
   }
 
   /**
@@ -8827,12 +8837,14 @@ export class GameController {
    * the train sets off (0x43043d) and, from its hit, carries it
    * TRAIN_DRAG_POINTS down the screen (#trainDrags). A knockout still slows
    * the game down (0x4307f7). The crystals see the train as they see any
-   * cast (0x4309c0).
+   * cast (0x4309c0). `hitDelays` is when the action's hit lands on each
+   * unit it hits, by id, for a link it ended (see #showLinks).
    */
   #sendTrains(
     before: ReadonlyMap<number, GridPos>,
     check: Omit<LinkCheck, "gone">,
     afterSeconds: number,
+    hitDelays?: ReadonlyMap<number, number>,
   ): void {
     // Each unit's row before any train: a train only pushes sideways.
     const rows = new Map(this.game.units.map((u) => [u.id, u.y]));
@@ -8878,11 +8890,14 @@ export class GameController {
     });
     // Once what the trains took off the board is staged, so a link to one
     // finds it.
-    this.#endLinks({
-      ...check,
-      events: [...check.events, ...sent.events],
-      gone: sent.stomped,
-    });
+    this.#endLinks(
+      {
+        ...check,
+        events: [...check.events, ...sent.events],
+        gone: sent.stomped,
+      },
+      hitDelays,
+    );
     if (sent.trains.length > 0) {
       this.#actionEndsMs =
         this.#animMs +
@@ -8897,10 +8912,37 @@ export class GameController {
    * LINK_BEAM_FADE_SECONDS (FUN_00440220); a link ended has its beam stop
    * where it was last drawn and fade out over the same (FUN_00440630 stops
    * its follow action; its scroll, an update of its own, goes on).
+   *
+   * Except a link a hit ended - the medic hurt, or his ally: its beam, and
+   * the linker's glow with it, stay up until that hit lands on the linker
+   * (or, when it missed him, on the ally), its `hitDelays` seconds from now,
+   * and only then fade (#linkBeamDraws). A deliberate change from the
+   * original, which takes them down as the action starts (all its action
+   * types end at the shared tail 0x42dba2): the user's call, 2026-12-20.
+   * A beam not showing, or one whose linker or ally the hit took off the
+   * board, still goes as the action starts.
    */
-  #showLinks(events: readonly GameEvent[]): void {
+  #showLinks(
+    events: readonly GameEvent[],
+    hitDelays?: ReadonlyMap<number, number>,
+  ): void {
     for (const ev of events) {
       if (ev.type === "unlink") {
+        const delay = hitDelays?.get(ev.unitId) ?? hitDelays?.get(ev.targetId);
+        const onBoard = (id: number) =>
+          this.game.units.some((u) => u.id === id);
+        if (
+          delay !== undefined &&
+          this.#lastLinkBeams.has(ev.unitId) &&
+          onBoard(ev.unitId) &&
+          onBoard(ev.targetId)
+        ) {
+          this.#endingLinks.set(ev.unitId, {
+            targetId: ev.targetId,
+            fadeStartMs: this.#animMs + delay * 1000,
+          });
+          continue;
+        }
         const last = this.#lastLinkBeams.get(ev.unitId);
         if (last) {
           this.#fadingLinkBeams.push({ ...last, fadeStartMs: this.#animMs });
@@ -8921,13 +8963,18 @@ export class GameController {
    * The unit `linker`'s link beam runs to, or null when it shows none: no
    * link, a type with no LinkArt (FUN_00440220 gives up at 0x4402a3), or a
    * linked unit no longer on the board - one killed outright, whose link
-   * the original leaves dangling, its beam frozen where it was.
+   * the original leaves dangling, its beam frozen where it was. A link a
+   * hit ended still has its beam until that hit lands (#endingLinks).
    */
   #beamTarget(linker: Unit): Unit | null {
-    if (linker.linkedTo === null || !linker.stats.ongoing!.linkArt) {
+    const ending = this.#endingLinks.get(linker.id);
+    const targetId =
+      linker.linkedTo ??
+      (ending && this.#animMs < ending.fadeStartMs ? ending.targetId : null);
+    if (targetId === null || !linker.stats.ongoing!.linkArt) {
       return null;
     }
-    return this.game.units.find((u) => u.id === linker.linkedTo) ?? null;
+    return this.game.units.find((u) => u.id === targetId) ?? null;
   }
 
   /**
@@ -8973,6 +9020,23 @@ export class GameController {
     clips: Map<number, { name: AnimName; localT: number }>,
   ): LinkBeamDraw[] {
     const fade = LINK_BEAM_FADE_SECONDS * 1000;
+    // A link a hit ended, once that hit has landed: its beam fades from
+    // there, where it was last drawn - unless an undo has brought the link
+    // back meanwhile.
+    for (const [linkerId, ending] of this.#endingLinks) {
+      if (this.#animMs < ending.fadeStartMs) continue;
+      this.#endingLinks.delete(linkerId);
+      // Both ends were on the board as the link ended, and the beam up
+      // (#showLinks), and stay so until the hit: an undo puts back only
+      // what was there before the action.
+      const linker = this.game.units.find((u) => u.id === linkerId)!;
+      if (linker.linkedTo === null) {
+        this.#fadingLinkBeams.push({
+          ...this.#lastLinkBeams.get(linkerId)!,
+          fadeStartMs: ending.fadeStartMs,
+        });
+      }
+    }
     this.#fadingLinkBeams = this.#fadingLinkBeams.filter(
       (f) => this.#animMs < f.fadeStartMs + fade,
     );

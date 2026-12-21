@@ -7135,6 +7135,109 @@ test("a link ended leaves its beam where it was last drawn, fading out over 0.5s
   equal(advance(260).linkBeams.length, 0);
 });
 
+/** An enemy medic (`linker`) at (2,2) linked to the recruit at (3,2), the beam up, with a slow shooter at (0,2) to hurt one of them. */
+async function shotAtLink(
+  placedUnits = [placed("linker", 2, 2, 1), placed("recruit", 3, 2, 1)],
+) {
+  const ctx = await board(
+    [placed("slowhexer", 0, 2), ...placedUnits],
+    {},
+    {},
+    [],
+    { ...PROJECTILE_ART, ...BEAM_ART },
+    ["linker", "recruit"],
+  );
+  const linker = ctx.unit("linker");
+  const recruit = ctx.unit("recruit");
+  linker.linkedTo = recruit.id;
+  attachBuff(recruit, UBER, linker.id);
+  const before = ctx.advance(10).linkBeams[0]!;
+  return { ...ctx, linker, recruit, before };
+}
+
+test("a link a shot ends on its medic keeps its beam and glow, following, until the shot lands; only then does the beam fade, from where it was", async () => {
+  const { game, advance, linker, before } = await shotAtLink();
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(linker.linkedTo, null);
+  // The shot's half second in the air.
+  let frame = advance(490);
+  equal(frame.linkBeams.length, 1);
+  equal(frame.linkBeams[0]!.opacity, 1);
+  deepEqual(
+    [frame.linkBeams[0]!.from, frame.linkBeams[0]!.to],
+    [before.from, before.to],
+  );
+  near(frame.linkBeams[0]!.layers[0]!.scroll, 0.75 * 0.49);
+  equal(glowing(frame, linker), true);
+  // It lands: the glow goes, and the beam starts its 0.5s fade.
+  frame = advance(10);
+  equal(glowing(frame, linker), false);
+  equal(frame.linkBeams[0]!.opacity, 1);
+  near(advance(250).linkBeams[0]!.opacity, 0.5);
+  equal(advance(260).linkBeams.length, 0);
+});
+
+test("a link a shot ends by knocking out the ally keeps its beam until the shot lands on the ally", async () => {
+  const { game, advance, linker, recruit } = await shotAtLink([
+    placed("recruit", 2, 2, 1, { healthFraction: 0.01 }),
+    placed("linker", 3, 2, 1),
+  ]);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(recruit.knockedOut, true);
+  equal(linker.linkedTo, null);
+  const frame = advance(490);
+  equal(frame.linkBeams[0]!.opacity, 1);
+  equal(glowing(frame, linker), true);
+  // The knockout slows the clock from the hit, so the fade runs slow too.
+  ok(advance(260).linkBeams[0]!.opacity < 1);
+});
+
+test("an undo before the shot that ends a link lands keeps its beam up for good", async () => {
+  const { game, unit, advance, recruit } = await shotAtLink();
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  advance(100);
+  game.undo();
+  // The undo's units are copies of the ones before the shot.
+  const linker = unit("linker");
+  equal(linker.linkedTo, recruit.id);
+  const frame = advance(700);
+  deepEqual(
+    frame.linkBeams.map((beam) => beam.opacity),
+    [1],
+  );
+  equal(glowing(frame, linker), true);
+});
+
+test("a link a spell ends on its medic keeps its beam until the spell's hit lands, 0.7s in", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("linker", 5, 2, 1),
+      placed("recruit", 6, 2, 1),
+    ],
+    {},
+    { hand: ["inferno"] },
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  const linker = unit("linker");
+  linker.linkedTo = unit("recruit").id;
+  attachBuff(unit("recruit"), UBER, linker.id);
+  advance(10);
+  game.handleHandClick(0);
+  game.handleTileClick(5, 2);
+  equal(linker.linkedTo, null);
+  const frame = advance(690);
+  equal(frame.linkBeams[0]!.opacity, 1);
+  equal(glowing(frame, linker), true);
+  advance(10);
+  near(advance(250).linkBeams[0]!.opacity, 0.5);
+});
+
 test("an undo takes away a beam its link made, and brings back one its link ended, both at once", async () => {
   const { game, frames, advance } = await board(
     INFIRMARY,
@@ -7963,6 +8066,49 @@ test("a shot's debuff shows its aura as the shot lands, its record's time - not 
     aurasOn(frame, orc).map(([zOrder]) => zOrder);
   deepEqual(layers(advance(499)), [], "the shot's half second in the air");
   deepEqual(layers(advance(1)), [-1]);
+});
+
+test("a shot that breaks a link takes the ally's ubercharge aura off as it lands on the linker, the ally's record's time - not as it's loosed", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("slowhexer", 0, 2),
+      placed("linker", 2, 2, 1),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    { ...PROJECTILE_ART, ...PUPPET_ART, ...AURA_ART },
+    ["orc"],
+  );
+  const linker = unit("linker");
+  const orc = unit("orc");
+  linker.linkedTo = orc.id;
+  attachBuff(orc, UBER, linker.id);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(linker.linkedTo, null);
+  deepEqual(buffNames(orc), []);
+  // The orc's ubercharge alpha every 50ms: still on through the shot's
+  // half second in the air (the old timing faded it from the click, at the
+  // shooter's own record's time), then fading from the hit, gone 0.5s on.
+  const alphas = Array.from({ length: 20 }, () => {
+    const a = advance(50).auraPoses.get(orc.id);
+    return a ? Math.round(a[0]!.pose[0]!.alpha * 10) / 10 : null;
+  });
+  deepEqual(alphas, [
+    ...Array<number>(10).fill(1),
+    0.9,
+    0.8,
+    0.7,
+    0.6,
+    0.5,
+    0.4,
+    0.3,
+    0.2,
+    0.1,
+    null,
+  ]);
 });
 
 test("a tumbling lob arcs a tile high and spins, landing in the time its arc sets, not its distance", async () => {
