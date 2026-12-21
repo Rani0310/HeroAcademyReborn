@@ -7,6 +7,8 @@ import {
   playPressSound,
   playSound,
   preloadSounds,
+  setSoundOn,
+  soundOn,
   type SoundSet,
 } from "../sound.js";
 import { mockFetch, xmlDoc } from "./test-utils.js";
@@ -32,6 +34,8 @@ interface FakeSource {
   connect(node: FakeSource["gain"]): FakeSource["gain"];
   start(): void;
   stop(at?: number): void;
+  /** What sound.ts set to hear of it finishing. */
+  onended?: () => void;
 }
 
 /** Every source started, in order. */
@@ -458,4 +462,106 @@ test("loadSoundSets: a reload forgets the previous file's sets and when they las
       "HeroAcademySteam/data/Game_Damage_Opponent",
     ],
   );
+});
+
+// --- the Sound button: soundOn / setSoundOn -----------------------------------
+
+test("soundOn: on until it's turned off, and kept on this browser under the original's name for it", () => {
+  localStorage.removeItem("SoundsEnabled");
+  equal(soundOn(), true);
+  setSoundOn(false);
+  equal(localStorage.getItem("SoundsEnabled"), "false");
+  equal(soundOn(), false);
+  setSoundOn(true);
+  equal(localStorage.getItem("SoundsEnabled"), "true");
+  equal(soundOn(), true);
+});
+
+test("soundOn: turned off in another tab, it's off here too", () => {
+  localStorage.setItem("SoundsEnabled", "false");
+  equal(soundOn(), false);
+  localStorage.removeItem("SoundsEnabled");
+  equal(soundOn(), true);
+});
+
+test("soundOn: a browser that won't keep it remembers it until the page closes", () => {
+  const storage = Object.getPrototypeOf(localStorage) as Storage;
+  mock.method(storage, "getItem", () => {
+    throw new Error("SecurityError");
+  });
+  mock.method(storage, "setItem", () => {
+    throw new Error("SecurityError");
+  });
+  equal(soundOn(), true);
+  setSoundOn(false);
+  equal(soundOn(), false);
+  setSoundOn(true);
+  equal(soundOn(), true);
+});
+
+test("setSoundOn: off stops every sound playing - loops too - and one still loading never starts", async () => {
+  await useSets();
+  await preloadSounds(["sound/loop.mp3", "sound/once.mp3"]);
+  playSound("sound/loop.mp3", { loop: true });
+  playSound("sound/once.mp3");
+  playSound("sound/loading.mp3");
+  setSoundOn(false);
+  await settle();
+  deepEqual(
+    started.map((source) => [source.buffer?.decodedFrom, source.stopped]),
+    [
+      ["HeroAcademySteam/data/sound/loop.mp3", true],
+      ["HeroAcademySteam/data/sound/once.mp3", true],
+    ],
+  );
+  setSoundOn(true);
+});
+
+test("setSoundOn: while off nothing plays, and back on, sounds play again", async () => {
+  await useSets(DAMAGE_SETS);
+  await preloadSounds(["sound/again.mp3", "Game_Damage_Opponent"]);
+  setSoundOn(false);
+  equal(playSound("sound/again.mp3"), null);
+  playPressSound("sound/again.mp3");
+  atMs(5000);
+  equal(playSound("Game_Damage_Opponent"), null);
+  equal(started.length, 0);
+  setSoundOn(true);
+  ok(playSound("sound/again.mp3"));
+  // A set asked for while off didn't count as played: no gap to wait out.
+  ok(playSound("Game_Damage_Opponent"));
+  equal(started.length, 2);
+});
+
+test("setSoundOn: a sound that has finished, been stopped or faded out, or never loaded, isn't stopped again", async () => {
+  await useSets();
+  await preloadSounds([
+    "sound/done.mp3",
+    "sound/stopped.mp3",
+    "sound/faded.mp3",
+  ]);
+  mock.method(console, "warn", () => {}); // missing.mp3 can't be had
+  playSound("sound/done.mp3");
+  playSound("sound/stopped.mp3")!.stop();
+  playSound("sound/faded.mp3")!.fadeOut(1);
+  playSound("sound/missing.mp3");
+  playSound("sound/faded-while-loading.mp3")!.fadeOut(1);
+  await settle();
+  const [done, stopped, faded] = started;
+  done!.onended!();
+  // Cleared, to see what turning sound off does to each.
+  stopped!.stopped = false;
+  faded!.stopped = false;
+  faded!.stopAt = undefined;
+  setSoundOn(false);
+  // Only the fade is still sounding, and turning sound off cuts it short.
+  deepEqual(
+    started.map((source) => [source.stopped, source.stopAt]),
+    [
+      [false, undefined],
+      [false, undefined],
+      [true, undefined],
+    ],
+  );
+  setSoundOn(true);
 });

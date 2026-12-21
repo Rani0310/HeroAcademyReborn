@@ -1,6 +1,7 @@
 // The home screen, a screen of the app (see app.ts). Only "Challenges" leads
 // anywhere real right now - see README.md for what's actually implemented.
 import type { Screen } from "./screen-stack.js";
+import type { PlaySoundOptions, SoundHandle } from "./sound.js";
 import { toaster } from "./toast.js";
 
 // Home-screen chrome (splash art here, logo/menu buttons/clouds in
@@ -10,6 +11,9 @@ import { toaster } from "./toast.js";
 // Only BlambotFXProHeavyLowerCapsBB.ttf (index.html's menu font) has no
 // Steam copy at all and stays on Payload/itactics.app.
 const ASSET_ROOT = "HeroAcademySteam/data/UI";
+
+/** The title theme (the original's, as the Steam build ships it). */
+const THEME = "sound/Mx_Title_Theme_v4.mp3";
 
 /** The menu's button press (MainMenuButton's, see re/README.md "iOS challenge-list press sounds"). */
 const SELECT_SOUND = "sound/UI_Front_End_Select.mp3";
@@ -45,7 +49,7 @@ export interface HomeActions {
   openSettings(): void;
 }
 
-/** The title theme, started and stopped with the home screen. */
+/** The title theme: started with the home screen, stopped as it's left for anywhere but settings, and by settings' Sound button. */
 export interface MenuMusic {
   start(): void;
   stop(): void;
@@ -58,7 +62,10 @@ export interface MenuMusic {
  * sound.ts's playPressSound); "Play!" leads to the player's games (or to
  * sign-in first), the gear to settings, "Challenges"
  * opens the challenge menu, and the rest say they aren't built yet. The
- * title theme plays while it's the screen showing, and only then.
+ * title theme starts as it's shown, and stops as it's left - except for
+ * settings, which it plays on through, as the original's does: its Play,
+ * Tutorial and Challenges stop the music (0x19d450, at 0x2afe86, 0x2b00d4,
+ * 0x2b0854) where its settings button (accountButtonPressed) doesn't.
  */
 export function createHomeScreen(
   template: HTMLTemplateElement,
@@ -80,12 +87,15 @@ export function createHomeScreen(
     cast.src = `${ASSET_ROOT}/${background}`;
   };
   const toast = toaster(element.querySelector<HTMLElement>(".toast")!);
+  /** The button last pressed, for leaving: off to settings, the theme plays on. */
+  let pressed: string | null = null;
 
   for (const button of element.querySelectorAll<HTMLElement>("[data-action]")) {
     // Matched on [data-action], so it's always there.
     const action = button.dataset.action as string;
     button.addEventListener("click", () => {
       pressSound(SELECT_SOUND);
+      pressed = action;
       if (action === "play") {
         void actions.play().then((message) => {
           if (message !== undefined) toast.show(message);
@@ -110,39 +120,51 @@ export function createHomeScreen(
       pickCast();
       music.start();
     },
-    onHide: () => music.stop(),
+    onHide: () => {
+      if (pressed !== "settings") music.stop();
+      pressed = null;
+    },
     dispose: () => toast.dispose(),
   };
 }
 
 /**
- * The title theme in `audio`, which plays on the home screen only: `start`
- * plays it from the beginning, the way each visit to the home screen used
- * to when it was a page of its own, and `stop` silences it as the screen
- * is left. Autoplay-with-sound is blocked until a user gesture in most
- * browsers, so a refused start tries again on the first click or keypress
- * - unless the screen has been left by then.
+ * The title theme, for the home screen and settings: `start` plays it from
+ * the beginning unless it's playing already, as the original's
+ * updateBackgroundMusic (0x2b0e48) plays it only while its "music started"
+ * flag is clear, and `stop` silences it and clears that flag. It plays through `play` (app.ts hands in sound.ts's playSound), the Web
+ * Audio every other sound goes through, not an <audio> element: iOS takes
+ * an element's sound for media playback and pauses the phone's own (a
+ * video, say) for it, where Web Audio plays alongside. Nothing plays
+ * before the page has had a press (see sound.ts's listenForPresses), so a
+ * start that comes too soon tries again on each click or keypress until
+ * the theme plays - unless it has been stopped by then.
  */
-export function menuMusic(audio: HTMLAudioElement): MenuMusic {
-  const retry = () => {
-    audio.play().catch(() => {});
-    cancelRetry();
+export function menuMusic(
+  play: (name: string, options: PlaySoundOptions) => SoundHandle | null,
+): MenuMusic {
+  let playing: SoundHandle | null = null;
+  const attempt = () => {
+    playing = play(THEME, { loop: true });
+    if (playing) cancelRetry();
   };
   const cancelRetry = () => {
-    document.removeEventListener("pointerdown", retry);
-    document.removeEventListener("keydown", retry);
+    document.removeEventListener("pointerdown", attempt);
+    document.removeEventListener("keydown", attempt);
   };
   return {
     start() {
-      audio.currentTime = 0;
-      audio.play().catch(() => {
-        document.addEventListener("pointerdown", retry);
-        document.addEventListener("keydown", retry);
-      });
+      if (playing) return;
+      attempt();
+      if (!playing) {
+        document.addEventListener("pointerdown", attempt);
+        document.addEventListener("keydown", attempt);
+      }
     },
     stop() {
       cancelRetry();
-      audio.pause();
+      playing?.stop();
+      playing = null;
     },
   };
 }

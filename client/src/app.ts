@@ -57,7 +57,13 @@ import { createBoardScreen } from "./board-screen.js";
 import type { LastTurn } from "./game-controller.js";
 import type { StartGame } from "./board-screen.js";
 import { loadingHud } from "./loading-hud.js";
-import { listenForPresses, playPressSound } from "./sound.js";
+import {
+  listenForPresses,
+  playPressSound,
+  playSound,
+  setSoundOn,
+  soundOn,
+} from "./sound.js";
 
 /** The battle cry a game's board opens with (the original's gotoGame). */
 export const BEGIN_BATTLE_SOUND = "sound/UI_Front_End_Begin_Battle.mp3";
@@ -84,7 +90,7 @@ export function startApp(
   // Loaded once, as the page opens, for every challenge-menu screen to
   // share - by the time Challenges is pressed it's usually in.
   const menu = loadChallengesMenu().catch((error: Error) => error);
-  const music = menuMusic(mustGetElement("menu-music") as HTMLAudioElement);
+  const music = menuMusic(playSound);
   // Safari only lets the board's sounds start inside a press, and the
   // presses that open a board come long before its sounds have loaded.
   listenForPresses();
@@ -449,6 +455,15 @@ export function startApp(
               player = null;
               forgetPlayer();
               stopWatchingGames();
+            },
+            soundOn,
+            // As the original's soundButtonPressed (0x25bd30): off, the
+            // theme counts as stopped, and on, it starts again from the
+            // beginning there and then (updateBackgroundMusic).
+            setSoundOn: (on) => {
+              setSoundOn(on);
+              if (on) music.start();
+              else music.stop();
             },
           },
           playPressSound,
