@@ -231,15 +231,14 @@
       }
 
       /* The remake's link to its Discord server - the original has nothing
-         like it. The next button along the gear's row: its plate as big as
-         the gear's (62 of the gear's art, rows/columns 37..98 and 43..104),
-         level with it, one slot along (the original's 44-point step) and as
-         far into the slot. The art is new (1024x1024, not the game's
-         scale), so it's scaled to make its plate - rows 293 to 718 - as tall
-         as the gear's. Only the plate takes taps: the art, which reaches
-         well over its neighbours (the pressed one's glow most of all), is
-         drawn round it by ::before, which doesn't. The pressed art's plate
-         sits where the unpressed one's does, so both use one box. */
+         like it. The next button along the gear's row, one slot along (the
+         original's 44-point step). Its art is made to match the gear's:
+         136x150, drawn at its own size, with its plate where the gear's is
+         (columns 37 to 98, rows 43 to 104), and the pressed art's 2 pixels
+         lower, as the gear's pressed cog is. Only the plate takes taps: the
+         art, whose clear edges (and the pressed one's glow) reach over the
+         gear and the Legal link, is drawn round it by ::before, which
+         doesn't. */
       .home-discord {
         position: absolute;
         z-index: 2;
@@ -251,10 +250,10 @@
       .home-discord::before {
         content: "";
         position: absolute;
-        left: calc(-293 * 62 / 426 * var(--u));
-        top: calc(-293 * 62 / 426 * var(--u));
-        width: calc(1024 * 62 / 426 * var(--u));
-        height: calc(1024 * 62 / 426 * var(--u));
+        left: calc(-37 * var(--u));
+        top: calc(-43 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/UI_Discord-hd.png");
         background-size: 100% 100%;
         background-repeat: no-repeat;
