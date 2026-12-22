@@ -150,8 +150,10 @@ function bendsAtMost45(from: GridPos, via: GridPos, to: GridPos): boolean {
  * can shoot past its own side. It walks the box a row at a time, top to
  * bottom and each row left to right, moving on to the next row at a row's
  * first blocker, and hands back the last one it found (0x44f5cb). Not
- * ported: a blocker wearing an `untargettable` buff doesn't block, but the
- * buff loader drops that effect (TF2 spy only).
+ * ported: a blocker wearing a buff with `untargettable` (effect type 8,
+ * FUN_0044bb70 at 0x44f51c) doesn't block. Only `tf2a-spyBuff` has it, and
+ * nothing hands that buff out. The spy's own cloak,
+ * `untargettableAtRangeIfAlive`, doesn't stop him blocking (see cloakedFrom).
  */
 export function blockerOf(
   state: GameState,
