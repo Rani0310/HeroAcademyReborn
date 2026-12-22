@@ -124,6 +124,8 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     deploysOntoBodies: false,
     deploysOnBoard: false,
     canBeDeployedTo: false,
+    untargettableAtRangeIfAlive: false,
+    canTargetStealthedUnits: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,

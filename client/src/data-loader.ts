@@ -103,6 +103,11 @@ export async function loadDatabase(
         childText(entityEl, "DeployToEntityState") === "KnockedOut",
       deploysOnBoard: childText(entityEl, "DeployInfo") === "GameBoard",
       canBeDeployedTo: hasChild(entityEl, "CanBeDeployedTo"),
+      untargettableAtRangeIfAlive:
+        entityEl.querySelector(
+          ':scope > BuffInfo > Effect[type="untargettableAtRangeIfAlive"]',
+        ) !== null,
+      canTargetStealthedUnits: hasChild(entityEl, "CanTargetStealthedUnits"),
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),

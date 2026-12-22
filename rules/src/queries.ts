@@ -205,6 +205,32 @@ function raiseBarred(state: GameState, unit: Unit, body: Unit): boolean {
 }
 
 /**
+ * Whether `target`'s cloak hides it from `unit`'s attack: it is
+ * `untargettableAtRangeIfAlive` (the TF2 spy), still standing, and more
+ * than one square away (Manhattan) - and `unit` isn't one that
+ * `canTargetStealthedUnits` (the pyro). The original's targeting check
+ * FUN_00444aa0 skips it all for such an attacker (0x444cac), then turns
+ * the target away when its type's `<BuffInfo>` has the effect, FUN_0044e6e0
+ * puts it more than 1 away, and FUN_0044e5f0 finds it not knocked out
+ * (0x444d93-0x444db9). That comes before its reach and lunge tests, so a
+ * chieftain can't lunge at a cloaked spy either. Only attacks go through
+ * it: a heal has its own check (FUN_004450d0), and dock items and spells
+ * never ask, nor does a blast that catches him around another target.
+ * Not ported: the same test over the buffs the target wears (0x444cb9 -
+ * no shipped buff has the effect), and `untargettable` (effect type 8),
+ * which turns a target away at any distance - only on `tf2a-spyBuff`,
+ * which nothing hands out.
+ */
+function cloakedFrom(unit: Unit, target: Unit): boolean {
+  return (
+    target.stats.untargettableAtRangeIfAlive &&
+    !target.knockedOut &&
+    !unit.stats.canTargetStealthedUnits &&
+    manhattanDistance(unit, target) > 1
+  );
+}
+
+/**
  * Every unit `unit` could attack right now: within its reach (see
  * inAttackReach) and not blocked by another enemy (see hasLineOfSight). That's every standing enemy, plus, for a
  * `<SoulLeech/>` wraith, a `<RaiseDead>` necromancer or a corpse-exploding
@@ -247,6 +273,7 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
             inOtherSidesZone(state, unit, u.x, u.y),
         );
   return [...enemyUnitsOf(state, unit.player), ...bodies].filter((target) => {
+    if (cloakedFrom(unit, target)) return false;
     // Beyond his reach, a chieftain can still lunge at it (0x444e94).
     if (!inAttackReach(unit, target) && !lungeLanding(state, unit, target)) {
       return false;
