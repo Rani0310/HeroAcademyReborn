@@ -7195,6 +7195,7 @@ export class GameController {
         aoeDamageConservation: info.attack.aoeDamageConservation,
         transferToAllies: info.transferToAllies ?? undefined,
         bonusRange: info.bonusRange,
+        vaporize: info.vaporize,
         // The token's own slot is free by now, as the original takes the
         // power out of the dock before it casts (0x42c18b).
         respawn: info.respawn
@@ -7208,6 +7209,10 @@ export class GameController {
     const docked = result.respawned
       .filter((r) => r.toDock)
       .map((r) => this.#unitById(r.unitId)!);
+    // Bodies the blast stomps (a Vaporize power's), looked up before the
+    // stomps take them off the board.
+    const vaporized = result.stomped.map((id) => this.#unitById(id)!);
+    const raging = this.#ragingIds();
     const died = applyAreaCastResult(this.game, result);
     for (const unit of docked) this.#dockRespawned(unit);
     // The Pulverizer's other half: a direct hit on a unit destroys the gear
@@ -7257,6 +7262,26 @@ export class GameController {
       healFlyoutDelayOf: (unitId) => delayOf(unitId) + HEAL_NUMBER_LAG_SECONDS,
     });
     this.#holdAuras(buffsBefore, delayOf);
+    // Each body the blast stomped goes as the hit lands on its square: the
+    // cast visuals give a record ending in state 10 its Death clip, then
+    // the stomp burst, at the record's delay (FUN_0042d720: anim 0x15 at
+    // 0x4304ab, FUN_00434d60 at 0x4304d6), as a stomp by a unit does.
+    for (const body of vaporized) {
+      this.#stomp(
+        [body],
+        body.x,
+        body.y,
+        castHitDelay(typeName, x, body.x),
+        null,
+        0,
+      );
+    }
+    // A Tribe body stomped enrages its side as it goes.
+    this.#showBloodrage(
+      raging,
+      castHitDelay(typeName, x, x),
+      CAST_ACTION_SECONDS,
+    );
     for (const unitId of healed) {
       this.#spawnHealCrosses(
         this.#unitById(unitId)!,
@@ -7692,14 +7717,15 @@ export class GameController {
    * out (DEATH_FADE_SECONDS). A stomp that earned an action point gets
    * TF2's burst and the gem on the wheel (see AP_STOMP_EFFECT,
    * #showApRegen). `actionPrice` is what the action cost, already taken
-   * off the AP.
+   * off the AP. `stomper` is null for a cast's stomps (the inferno's
+   * Vaporize), whose stomper is the power itself, which earns no point.
    */
   #stomp(
     bodies: Unit[],
     x: number,
     y: number,
     delaySeconds: number,
-    stomper: Unit,
+    stomper: Unit | null,
     actionPrice: number,
   ): void {
     if (bodies.length === 0) return;
@@ -7709,7 +7735,7 @@ export class GameController {
       this.#playAnim(unit, "Death", undefined, delaySeconds);
       this.ui.log(`${unit.typeName} is stomped!`);
     }
-    const earnsAp = apForStomp([bodies[0]!], stomper) > 0;
+    const earnsAp = !!stomper && apForStomp([bodies[0]!], stomper) > 0;
     const owner = bodies[0]!.player === this.#me ? this.#civ : this.#enemyCiv;
     void this.#loadAndPushCastEffect(
       earnsAp

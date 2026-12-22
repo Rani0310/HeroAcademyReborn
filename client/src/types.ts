@@ -95,6 +95,8 @@ export interface PowerupInfo {
   deployCost: number;
   /** `<CanRevive RespawnRevive="">`: a power that sends the caster's units in its blast back to the dock (rules' AreaCastSpec.respawn) - the TF2 respawn token. */
   respawn: boolean;
+  /** `<Vaporize/>`: a power whose blast stomps every body lying in it (rules' AreaCastSpec.vaporize) - the Council's inferno, "destroys knocked-out units". */
+  vaporize: boolean;
   /** The `<BuffInfo>` to equip onto the target unit - gear/buff only, null for a "power". */
   buff: BuffSpec | null;
   power: number;

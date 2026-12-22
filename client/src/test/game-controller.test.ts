@@ -864,6 +864,7 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     transferToAllies: null,
     deployCost: 1,
     respawn: false,
+    vaporize: false,
     buff: null,
     power: 0,
     aoeRadius: 0,
@@ -1042,6 +1043,7 @@ const POWERUPS = new Map<string, PowerupInfo>([
       respawn: true,
     }),
   ],
+  // Like database.xml's, its blast stomps the bodies in it (<Vaporize/>).
   [
     "inferno",
     item({
@@ -1052,6 +1054,7 @@ const POWERUPS = new Map<string, PowerupInfo>([
       aoeRadius: 1,
       damageType: "magic",
       deploySound: "sound/Inferno.mp3",
+      vaporize: true,
     }),
   ],
   // database.xml's dragon: 600 at the square aimed at and the three before
@@ -4429,6 +4432,79 @@ test("the dragon breathes down a line: the square it's dropped on and the three 
     [745, 665, 550, 400, 1000],
   );
   equal(hpAt(4, 3), 1000, "nothing off its line");
+});
+
+test("the inferno stomps every enemy body in its blast as its hit lands, not the caster's own, and earns no action point back", async () => {
+  const { game, log, frames, advance } = await board(
+    [
+      placed("knight", 0, 0),
+      placed("orc", 3, 2, 1, { knockedOut: true }),
+      placed("orc", 5, 3, 1, { knockedOut: true }),
+      placed("knight", 4, 3, 0, { knockedOut: true }),
+      placed("orc", 6, 2, 1, { knockedOut: true }),
+    ],
+    {},
+    { hand: ["inferno"] },
+  );
+  const [, enemyBody, cornerBody, ownBody, outside] = game.game.units as Unit[];
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  equal(game.game.units.includes(enemyBody!), false, "the enemy's body");
+  equal(game.game.units.includes(cornerBody!), false, "one on a corner");
+  // The cast skips the caster's own side before it looks for a body
+  // (FUN_0042bb40 at 0x42c409-0x42c433, then 0x42c450).
+  ok(game.game.units.includes(ownBody!), "not the caster's own");
+  ok(game.game.units.includes(outside!), "not one outside the blast");
+  equal(game.game.stompCount, 2);
+  equal(game.game.ap, 4, "the cast's 1 off, nothing back");
+  advance(690);
+  equal(heard("sound/KO_Player_Stomp.mp3"), false, "not before the hit");
+  ok(frames.at(-1)!.units.includes(enemyBody!), "still lying there");
+  advance(20); // 0.71s
+  ok(heard("sound/KO_Player_Stomp.mp3"), "the stomp's thud at the hit");
+  equal(log.filter((line) => line.endsWith(" is stomped!")).length, 2);
+  ok(frames.at(-1)!.units.includes(cornerBody!), "fading out");
+});
+
+test("a spell without <Vaporize/> leaves the bodies in its blast lying there", async () => {
+  const { game } = await board(
+    [placed("knight", 0, 0), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["dragon"] },
+  );
+  const body = game.game.units[1]!;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  ok(game.game.units.includes(body));
+  equal(game.game.stompCount, 0);
+});
+
+test("the inferno stomping a fallen Tribe unit sets its teammates raging at the hit, and they play GainBloodRage through", async () => {
+  const { game, frames, advance, clip } = await board(
+    [
+      placed("knight", 0, 0),
+      placed("warrior", 3, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    { hand: ["inferno"] },
+    [],
+    RAGE_ART,
+    ["knight", "warrior"],
+  );
+  const [, body, teammate] = game.game.units as Unit[];
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  deepEqual(ragesOf(teammate!), [body!.id]);
+  advance(690);
+  ok(clip(teammate!) !== "GainBloodRage", "not before the hit");
+  advance(20); // 0.71s
+  equal(clip(teammate!), "GainBloodRage");
+  equal(rageLook(frames.at(-1)!, teammate!), "calm");
+  advance(1230); // 1.94s
+  equal(rageLook(frames.at(-1)!, teammate!), "calm", "through its 1.25s clip");
+  advance(20); // 1.96s
+  equal(rageLook(frames.at(-1)!, teammate!), "angry");
 });
 
 test("a spell's hit lands 0.7s after it's cast, and only then does the bar drop", async () => {
