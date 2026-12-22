@@ -191,7 +191,7 @@ import type {
   ClipCache,
   PuppetPose,
 } from "./puppet-loader.js";
-import { playSound, preloadSounds } from "./sound.js";
+import { playSound, preloadSounds, soundOn } from "./sound.js";
 import type { SoundHandle } from "./sound.js";
 import { flashOpacity, gemLook, initialGems, syncGems } from "./ap-wheel.js";
 import type { GemAnim } from "./ap-wheel.js";
@@ -5162,8 +5162,17 @@ export class GameController {
    *
    * One asked for before the page has had a press (see sound.ts's
    * listenForPresses) doesn't play, and is asked for again the next frame.
+   * Sound turned off (the in-game menu's Sound) stops both (sound.ts's
+   * setSoundOn); they're let go here, so that once it's back on they play
+   * again, as the original's sound coming back on resumes its music
+   * (0x19d598).
    */
   #syncBoardMusic(): void {
+    if (!soundOn()) {
+      this.#fieldLoop = null;
+      this.#ponderLoop = null;
+      return;
+    }
     const inPlay = this.#gameOverStartMs === null;
     if (inPlay && !this.#fieldLoop) {
       this.#fieldLoop = playSound(FIELD_LOOP_SOUND, { loop: true });

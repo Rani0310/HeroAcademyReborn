@@ -5,6 +5,9 @@ import {
   DomUI,
   backHref,
   mustGetElement,
+  GAME_MENU_FADE_MS,
+  GAME_MENU_LABEL_MIN_SIZE,
+  GAME_MENU_LABEL_SIZE,
   SUBMIT_MESSAGE_MIN_SIZE,
   SUBMIT_MESSAGE_SIZE,
 } from "../dom-ui.js";
@@ -303,6 +306,149 @@ test("showSubmitConfirm: a message too long for its box shrinks to fit once the 
     equal(SUBMIT_MESSAGE_SIZE, 72);
     equal(SUBMIT_MESSAGE_MIN_SIZE, 32);
   } finally {
+    fonts.restore();
+  }
+});
+
+// --- The Settings button's menu ----------------------------------------------
+
+/** The board screen's menu, as index.html has it. */
+const MENU = `
+  <div id="game-menu">
+    <div class="game-menu-fade"></div>
+    <div class="game-menu-buttons"></div>
+  </div>
+  <template id="game-menu-button-template">
+    <button><span class="game-menu-label"><span class="game-menu-text"></span></span></button>
+  </template>
+`;
+
+test("showGameMenu: a page with no menu (a dev rig's) shows nothing and says so", () => {
+  equal(new DomUI().showGameMenu([{ label: "Close", press: () => {} }]), false);
+});
+
+test("showGameMenu: a button per entry, in order, each press running its own and able to relabel it; shown again, only the new ones", async () => {
+  setBody(LAYOUT + MENU);
+  const fonts = withFonts();
+  try {
+    const ui = new DomUI();
+    const menu = mustGetElement("game-menu");
+    const buttons = () => [...menu.querySelectorAll("button")];
+    const labels = () => buttons().map((button) => button.textContent!.trim());
+    const pressed: string[] = [];
+    ok(!menu.classList.contains("visible"));
+    equal(
+      ui.showGameMenu([
+        { label: "Sound: ON", press: (relabel) => relabel("Sound: OFF") },
+        { label: "Close", press: () => pressed.push("close") },
+      ]),
+      true,
+    );
+    ok(menu.classList.contains("visible"));
+    deepEqual(labels(), ["Sound: ON", "Close"]);
+    buttons()[0]!.click();
+    buttons()[1]!.click();
+    deepEqual(labels(), ["Sound: OFF", "Close"]);
+    deepEqual(pressed, ["close"]);
+
+    ui.showGameMenu([
+      { label: "Training", press: () => pressed.push("training") },
+    ]);
+    deepEqual(labels(), ["Training"]);
+    buttons()[0]!.click();
+    deepEqual(pressed, ["close", "training"]);
+    await flush();
+    deepEqual(
+      fonts.loads,
+      Array(4).fill(`${GAME_MENU_LABEL_SIZE}px "Blambot Heavy"`),
+      "each label fitted, and the relabelled one again",
+    );
+  } finally {
+    fonts.restore();
+  }
+});
+
+test("showGameMenu: a label too long for its box shrinks to fit once the font is in, down to 10 points; relabelled short, it's full size again", async () => {
+  setBody(LAYOUT + MENU);
+  const fonts = withFonts();
+  // The box is 508 wide; the text, 20 a letter at full size.
+  mock.method(
+    HTMLElement.prototype,
+    "getBoundingClientRect",
+    function (this: HTMLElement) {
+      return {
+        width: this.classList.contains("game-menu-label")
+          ? 508
+          : (this.textContent?.length ?? 0) * 20,
+      } as DOMRect;
+    },
+  );
+  try {
+    const ui = new DomUI();
+    let relabel = (_: string) => {};
+    const size = async (label: string) => {
+      relabel(label);
+      await flush();
+      return mustGetElement("game-menu")
+        .querySelector<HTMLElement>(".game-menu-text")!
+        .style.getPropertyValue("--label-size");
+    };
+    ui.showGameMenu([{ label: "x", press: (change) => (relabel = change) }]);
+    mustGetElement("game-menu").querySelector("button")!.click();
+    equal(
+      await size("x".repeat(30)),
+      String(GAME_MENU_LABEL_SIZE * (508 / 600)),
+    );
+    equal(await size("x".repeat(200)), String(GAME_MENU_LABEL_MIN_SIZE));
+    equal(
+      await size("x".repeat(25)),
+      "",
+      "nearly filling it is full size still",
+    );
+    equal(GAME_MENU_LABEL_SIZE, 52);
+    equal(GAME_MENU_LABEL_MIN_SIZE, 20);
+  } finally {
+    fonts.restore();
+  }
+});
+
+test("closeGameMenu: at once, or faded out over 0.15s; shown again mid-fade, it stays", async () => {
+  setBody(LAYOUT + MENU);
+  const fonts = withFonts();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const ui = new DomUI();
+    const menu = mustGetElement("game-menu");
+    const state = () =>
+      ["visible", "closing"].filter((name) => menu.classList.contains(name));
+    ui.showGameMenu([]);
+    ui.closeGameMenu(false);
+    deepEqual(state(), []);
+
+    ui.showGameMenu([]);
+    ui.closeGameMenu(true);
+    deepEqual(state(), ["visible", "closing"]);
+    mock.timers.tick(GAME_MENU_FADE_MS - 1);
+    deepEqual(state(), ["visible", "closing"]);
+    mock.timers.tick(1);
+    deepEqual(state(), []);
+
+    ui.showGameMenu([]);
+    ui.closeGameMenu(true);
+    ui.showGameMenu([]);
+    deepEqual(state(), ["visible"]);
+    mock.timers.tick(GAME_MENU_FADE_MS);
+    deepEqual(state(), ["visible"]);
+
+    // Closed at once mid-fade: that fade's over too.
+    ui.closeGameMenu(true);
+    ui.closeGameMenu(false);
+    ui.showGameMenu([]);
+    mock.timers.tick(GAME_MENU_FADE_MS);
+    deepEqual(state(), ["visible"]);
+    equal(GAME_MENU_FADE_MS, 150);
+  } finally {
+    mock.timers.reset();
     fonts.restore();
   }
 });

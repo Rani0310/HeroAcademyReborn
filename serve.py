@@ -183,8 +183,13 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
     # Submit's confirmation on an online game's board (index.html's
     # #submit-confirm): the fade behind it. Its buttons' art is the end
-    # card's, above.
+    # card's, above. The board's Settings menu (#game-menu) has the same
+    # fade behind it.
     "HeroAcademySteam/data/UI/FullScreenFade-hd.png",
+    # The board's Settings menu's buttons (index.html's #game-menu), and
+    # pressed.
+    "HeroAcademySteam/data/UI/Button-280-hd.png",
+    "HeroAcademySteam/data/UI/Button-280-Glow-hd.png",
     # Next Game, in Submit's place on an online game's board (render.ts),
     # and held.
     "HeroAcademySteam/data/UI/NextGameButton-hd.png",

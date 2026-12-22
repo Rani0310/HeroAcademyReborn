@@ -50,6 +50,7 @@ import type {
 } from "../types.js";
 import { clearStorage, mockFetch, mockImages } from "./test-utils.js";
 import { loadStrings } from "../strings.js";
+import { setSoundOn } from "../sound.js";
 import { loadPlayerColors, setPlayerColorName } from "../player-colors.js";
 import type { UnitBioContent } from "../unit-bio.js";
 import { lowWarningOpacity } from "../player-banner.js";
@@ -6589,6 +6590,27 @@ test("leaving the board stops both loops at once, the ponder loop without its fa
   ok(stopped.some(isFile(FIELD)));
   ok(stopped.some(isFile(PONDER)));
   deepEqual(fadesOf(PONDER), [[1, 1]]);
+});
+
+test("sound turned off mid-board stops both loops, and turned back on starts them again, once", async () => {
+  const { game, advance } = await board();
+  game.handleTileClick(2, 2); // the knight: the ponder loop too
+  try {
+    setSoundOn(false);
+    ok(stopped.some(isFile(FIELD)));
+    ok(stopped.some(isFile(PONDER)));
+    advance(16);
+    equal(timesHeard(FIELD), 1, "nothing while it's off");
+    setSoundOn(true);
+    advance(16);
+    equal(timesHeard(FIELD), 2);
+    equal(timesHeard(PONDER), 2, "its unit still picked");
+    advance(16);
+    equal(timesHeard(FIELD), 2);
+    equal(timesHeard(PONDER), 2);
+  } finally {
+    setSoundOn(true);
+  }
 });
 
 // --- floating damage and heal numbers ---------------------------------------

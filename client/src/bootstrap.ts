@@ -32,9 +32,16 @@ import type {
   LastTurn,
 } from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
+import type { GameMenuButton } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
-import { loadSoundSets, playSound, preloadSounds } from "./sound.js";
+import {
+  loadSoundSets,
+  playSound,
+  preloadSounds,
+  setSoundOn,
+  soundOn,
+} from "./sound.js";
 import { resolveEnding } from "./ending.js";
 import type { EndingChoice } from "./ending.js";
 import { lookupString } from "./strings.js";
@@ -86,10 +93,20 @@ export const SUBMIT_SOUNDS = {
  */
 export const PUSH_BUTTON_SOUND = "sound/Generic_Push_Button.mp3";
 /** What the buttons along the top with nothing behind them yet say. */
-export const HUD_NOT_BUILT: Record<Exclude<HudButton, "back">, string> = {
-  settings: "In-game settings aren't built yet.",
+export const HUD_NOT_BUILT: Record<
+  Exclude<HudButton, "back" | "settings">,
+  string
+> = {
   help: "Help isn't built yet.",
   chat: "Chat isn't built yet.",
+};
+/** What the in-game menu's buttons with nothing behind them yet say - see startGame's openGameMenu. */
+export const GAME_MENU_NOT_BUILT = {
+  replay: "Replay isn't built yet.",
+  resign: "Resigning isn't built yet.",
+  delete: "Deleting a game isn't built yet.",
+  training: "Training isn't built yet.",
+  partialUndo: "Partial Undo isn't built yet.",
 };
 /** A PointerEvent's `buttons` bit for the right mouse button. */
 const RIGHT_BUTTON = 2;
@@ -492,6 +509,78 @@ export async function startGame(
     });
   };
   const submit = options.submit;
+  // Whether an online game is over: opened finished, or ended by a turn
+  // sent from this board.
+  let matchOver = options.ending !== undefined;
+
+  /**
+   * The Settings button's menu, the original's SettingsLayer (iOS
+   * 0x1947cc, re/README.md "The in-game menu"), made afresh each time it
+   * opens. An online game's starts with Replay - "Replay (Resets
+   * Actions)" once the turn has something to undo - then Resign while the
+   * game's going, or Delete and Rematch once it's over; every board's
+   * then has Training, Sound, Partial Undo and Close. A challenge has no
+   * Replay, Resign, Delete or Rematch, the user's choice (2026-12-22):
+   * the original's own test, wanting an online game, would give it
+   * Delete and Rematch. Each press sounds Generic_Push_Button. Sound,
+   * Rematch and Close work; the rest say they aren't built yet, and
+   * leave the menu up.
+   */
+  const openGameMenu = () => {
+    const entry = (
+      label: string,
+      press: GameMenuButton["press"],
+    ): GameMenuButton => ({ label: lookupString(label, label), press });
+    // Only the app's board screen has the menu, and it has a place for
+    // messages too.
+    const notBuilt = (label: string, message: string) =>
+      entry(label, () => {
+        playSound(PUSH_BUTTON_SOUND);
+        toast!.show(message);
+      });
+    const soundLabel = () => (soundOn() ? "Sound: ON" : "Sound: OFF");
+    const online: GameMenuButton[] = !submit
+      ? []
+      : [
+          notBuilt(
+            game.canUndo() ? "Replay (Resets Actions)" : "Replay",
+            GAME_MENU_NOT_BUILT.replay,
+          ),
+          ...(matchOver
+            ? [
+                notBuilt("Delete", GAME_MENU_NOT_BUILT.delete),
+                // As the original's (0x195661): the menu goes at once,
+                // then the team picker comes up as the board's own
+                // Rematch brings it.
+                entry("Rematch", () => {
+                  playSound(PUSH_BUTTON_SOUND);
+                  ui.closeGameMenu(false);
+                  options.rematch?.();
+                }),
+              ]
+            : [notBuilt("Resign", GAME_MENU_NOT_BUILT.resign)]),
+        ];
+    ui.showGameMenu([
+      ...online,
+      notBuilt("Training", GAME_MENU_NOT_BUILT.training),
+      // The home screen's Settings' Sound, the same setting (sound.ts):
+      // turned over before its press sound (0x1956b4), so turning sound
+      // off is silent and turning it on is heard, then relabelled.
+      entry(soundLabel(), (relabel) => {
+        setSoundOn(!soundOn());
+        playSound(PUSH_BUTTON_SOUND);
+        const label = soundLabel();
+        relabel(lookupString(label, label));
+      }),
+      // The original's is iTactics_PartialUndo, off unless set
+      // (0x1957f4); nothing here sets it yet, as on the home screen's.
+      notBuilt("Partial Undo: OFF", GAME_MENU_NOT_BUILT.partialUndo),
+      entry("Close", () => {
+        playSound(PUSH_BUTTON_SOUND);
+        ui.closeGameMenu(true);
+      }),
+    ]);
+  };
 
   /**
    * Submit's confirmation (the original's submit popup on its base popup,
@@ -523,7 +612,10 @@ export async function startGame(
             else {
               game.turnSent(sent.tiles);
               // A turn that won (or lost) the game: its ending, at once.
-              if (sent.ending) game.endMatch(sent.ending);
+              if (sent.ending) {
+                game.endMatch(sent.ending);
+                matchOver = true;
+              }
               askForNextGame();
             }
           });
@@ -697,7 +789,8 @@ export async function startGame(
         return;
       }
       playSound(PUSH_BUTTON_SOUND);
-      toast?.show(HUD_NOT_BUILT[button]);
+      if (button === "settings") openGameMenu();
+      else toast?.show(HUD_NOT_BUILT[button]);
       return;
     }
     if (submitPress) {
