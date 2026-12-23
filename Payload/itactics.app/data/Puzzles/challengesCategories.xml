@@ -89,4 +89,13 @@
       <puzzle filename="challenge513"/>
       <puzzle filename="challenge527"/>                          
    </category>   
+   <category name="Strange Alliances" icon="Textures/teamPuzzleIcon.png">
+      <puzzle filename="reborn001"/>
+      <puzzle filename="reborn002"/>
+      <puzzle filename="reborn003"/>
+      <puzzle filename="reborn004"/>
+      <puzzle filename="reborn005"/>
+      <puzzle filename="reborn006"/>
+      <puzzle filename="reborn007"/>
+   </category>
 </category>

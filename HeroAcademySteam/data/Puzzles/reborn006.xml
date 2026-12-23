@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Turncoat: the Shadow raises the enemy scout, whose stomps cost nothing; the archer opens the last body -->
+<puzzle>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="1.0">GameBoard_Shaolin.pvr</Art>
+      <deployZone>
+      </deployZone>
+      <premiumTiles>
+      </premiumTiles>
+      <preplace name="sh-shadow" x="2" y="2" player="0"/>
+      <preplace name="archer" x="3" y="4" player="0"/>
+      <preplace name="tf2a-scout" x="3" y="2" player="1" healthFraction="0"/>
+      <preplace name="knight" x="5" y="4" player="1" healthFraction="0"/>
+      <preplace name="sh-sword" x="6" y="0" player="1" healthFraction="0"/>
+      <preplace name="gunner" x="8" y="1" player="1" healthFraction="0"/>
+      <preplace name="paladin" x="8" y="3" player="1" healthFraction="0.3"/>
+   </board>
+   <tileAllocation randomize="false">
+   </tileAllocation>
+   <script>
+      <onStart>
+         <hideUI name="SubmitButton"/>
+         <hideUI name="SettingsButton"/>
+         <showDialog name="welcome" tapToClose="true" closeTag="OK1" showTapIcon="true">Challenge_Goal_StompAll</showDialog>
+      </onStart>
+      <onNamedTag tagName="OK1">
+         <hideAllDialogs/>
+         <setSection name="GoWin"/>
+      </onNamedTag>
+      <section name="GoWin">
+         <onStomp count="5">
+            <sendTag tagName="Winning"/>
+            <victory/>
+         </onStomp>
+         <untilTag tagName="Winning">
+            <onAPRemaining count="0">
+               <hideAllDialogs/>
+               <showDialog name="fail" vAlign="Top" background="TutorialBubble02.png">Challenge_Defeat_NoAP</showDialog>
+               <showArrow uiElement="ResetButton" orientation="Down"/>
+            </onAPRemaining>
+            <onUndo>
+               <hideAllDialogs/>
+               <hideArrow/>
+            </onUndo>
+         </untilTag>
+      </section>
+   </script>
+</puzzle>

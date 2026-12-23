@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Siege Breakers: the ninja ferries a gunner onto the bonus square, the dwarves' shatter does the rest -->
+<puzzle>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">DwarfGameBoard.pvr</Art>
+      <deployZone>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="VictoryDamageAdd" x="5" y="0"/>
+         <premiumTile type="VictoryDamageAdd" x="5" y="4"/>
+      </premiumTiles>
+      <preplace name="ninja" x="3" y="4" player="0"/>
+      <preplace name="tf2a-demoman" x="2" y="2" player="0"/>
+      <preplace name="sh-poisoner" x="1" y="3" player="0"/>
+      <preplace name="SmallCrystal" x="7" y="1" player="1" healthFraction="0.28" victoryHealthPool="true"/>
+      <preplace name="SmallCrystal" x="7" y="3" player="1" healthFraction="0.28" victoryHealthPool="true"/>
+      <preplace name="paladin" x="6" y="2" player="1"/>
+   </board>
+   <tileAllocation randomize="false">
+      <tile name="shatter">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart>
+         <hideUI name="SubmitButton"/>
+         <hideUI name="SettingsButton"/>
+         <showDialog name="welcome" tapToClose="true" closeTag="OK1" showTapIcon="true">Challenge_Goal_CrystalKill_Multi</showDialog>
+      </onStart>
+      <onNamedTag tagName="OK1">
+         <hideAllDialogs/>
+         <setSection name="GoWin"/>
+      </onNamedTag>
+      <section name="GoWin">
+         <onKO protoName="SmallCrystal" count="2">
+            <sendTag tagName="Winning"/>
+            <victory/>
+         </onKO>
+         <untilTag tagName="Winning">
+            <onAPRemaining count="0">
+               <hideAllDialogs/>
+               <showDialog name="fail" vAlign="Top" background="TutorialBubble02.png">Challenge_Defeat_NoAP</showDialog>
+               <showArrow uiElement="ResetButton" orientation="Down"/>
+            </onAPRemaining>
+            <onUndo>
+               <hideAllDialogs/>
+               <hideArrow/>
+            </onUndo>
+         </untilTag>
+      </section>
+   </script>
+</puzzle>

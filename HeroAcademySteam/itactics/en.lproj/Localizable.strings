@@ -1627,3 +1627,11 @@ With a wide variety of heroes and flexible advanced weaponry, they have an answe
 "Keep Waiting" = "Keep Waiting";
 "Canceling" = "Canceling";
 "Too late to cancel: an opponent has already joined!" = "Too late to cancel: an opponent has already joined!";
+/* The remake's own challenges (Strange Alliances). */
+"Puzzle_reborn001_DisplayName" = "Swap and Stab";
+"Puzzle_reborn002_DisplayName" = "Thunder and Axe";
+"Puzzle_reborn003_DisplayName" = "Express Delivery";
+"Puzzle_reborn004_DisplayName" = "Siege Breakers";
+"Puzzle_reborn005_DisplayName" = "Spellbook";
+"Puzzle_reborn006_DisplayName" = "Turncoat";
+"Puzzle_reborn007_DisplayName" = "Triage";

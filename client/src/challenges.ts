@@ -57,6 +57,9 @@ const BUILT_PACKS = new Set([
   "meet-team-fortress",
   "meet-the-shaolin",
   "super-challenge-pack",
+  // The remake's own challenges (reborn001...), at the end of
+  // challengesCategories.xml.
+  "strange-alliances",
 ]);
 
 /**

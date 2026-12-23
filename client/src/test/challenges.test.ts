@@ -31,6 +31,10 @@ const CATEGORIES = `<category name="Challenges">
   <category name="Super Challenge Pack" SKU="HA_CHALLENGEPACK_1">
     <puzzle filename="challenge500"/>
   </category>
+  <category name="Strange Alliances">
+    <puzzle filename="reborn001"/>
+    <puzzle filename="reborn002"/>
+  </category>
 </category>`;
 
 const TUTORIALS = `<category name="Tutorials">
@@ -43,6 +47,8 @@ const STRINGS = `"Super Challenges" = "Challenges";
 "Puzzle_challenge100_DisplayName" = "Sentry Down";
 "Puzzle_challenge108_DisplayName" = "Ubercharge";
 "Puzzle_puzzle001_DisplayName" = "Deploying";
+"Puzzle_reborn001_DisplayName" = "Swap and Stab";
+"Puzzle_reborn002_DisplayName" = "Thunder and Axe";
 `;
 
 const ROUTES = {
@@ -125,6 +131,7 @@ test("loadChallengesMenu: the divisions and their challenges, named from the str
       "meet-team-fortress",
       "meet-the-council",
       "super-challenge-pack",
+      "strange-alliances",
     ],
   );
 });
@@ -165,6 +172,13 @@ test("the divisions: one row per division, each opening its own screen", async (
       "0/1",
       UNCHECKED,
     ],
+    // the remake's own pack, at the end of the same file
+    [
+      "index.html?screen=challenges&pack=strange-alliances",
+      "Strange Alliances",
+      "0/2",
+      UNCHECKED,
+    ],
   ]);
 });
 
@@ -174,7 +188,7 @@ test("the divisions: only the storefront pack gets the paid-bar art", async () =
     [...screen.element.querySelectorAll(".list .row")].map((row) =>
       row.classList.contains("bonus"),
     ),
-    [false, false, false, true],
+    [false, false, false, true, false],
   );
 });
 
@@ -191,6 +205,7 @@ test("the divisions: the tally counts beaten challenges, checking off a finished
       ["Meet Team Fortress 2", "2/2", CHECKED],
       ["Meet the Council", "1/1", CHECKED],
       ["Challenge Collection", "0/1", UNCHECKED],
+      ["Strange Alliances", "0/2", UNCHECKED],
     ],
   );
 });
@@ -239,7 +254,7 @@ test("the divisions: a plain click opens the division's screen, with the press s
   deepEqual(played, [PRESS_SOUND]); // and only the plain click sounds
 });
 
-test("the divisions: only the Council, Dark Elves, Dwarves, Tribe, Team Fortress, Shaolin and Super Challenge Pack open; any other has a padlock, and a plain click on it says it isn't built yet", async () => {
+test("the divisions: only the Council, Dark Elves, Dwarves, Tribe, Team Fortress, Shaolin, Super Challenge Pack and the remake's own Strange Alliances open; any other has a padlock, and a plain click on it says it isn't built yet", async () => {
   // Every division the shipped files list, by its real name.
   restoreFetch = mockFetch({
     ...ROUTES,
@@ -251,6 +266,7 @@ test("the divisions: only the Council, Dark Elves, Dwarves, Tribe, Team Fortress
       <category name="Meet Team Fortress"><puzzle filename="challenge100"/></category>
       <category name="Meet the Shaolin"><puzzle filename="challenge120"/></category>
       <category name="Super Challenge Pack" SKU="HA_CHALLENGEPACK_1"><puzzle filename="challenge500"/></category>
+      <category name="Strange Alliances"><puzzle filename="reborn001"/></category>
     </category>`,
   });
   const { screen, opened, find, rows, played } = screenFor(
@@ -261,6 +277,7 @@ test("the divisions: only the Council, Dark Elves, Dwarves, Tribe, Team Fortress
     rows().map(([, , , marker]) => marker),
     [
       LOCKED,
+      UNCHECKED,
       UNCHECKED,
       UNCHECKED,
       UNCHECKED,
@@ -290,10 +307,11 @@ test("the divisions: only the Council, Dark Elves, Dwarves, Tribe, Team Fortress
     { screen: "challenges", pack: "meet-team-fortress" },
     { screen: "challenges", pack: "meet-the-shaolin" },
     { screen: "challenges", pack: "super-challenge-pack" },
+    { screen: "challenges", pack: "strange-alliances" },
   ]);
   ok(toast.classList.contains("visible"));
   // Every row sounds the same, built or not.
-  deepEqual(played, Array(8).fill(PRESS_SOUND));
+  deepEqual(played, Array(9).fill(PRESS_SOUND));
   screen.dispose!();
 });
 
@@ -356,7 +374,26 @@ test("a division: the storefront pack's own page is an ordinary list of challeng
 
 test("an unknown pack falls back to the list of divisions", async () => {
   const { rows } = screenFor("meet-the-goblins", await loaded());
-  equal(rows().length, 4);
+  equal(rows().length, 5);
+});
+
+test("the remake's own division: its challenges in the file's order, named from the string table, each linking to its board", async () => {
+  const { find, rows } = screenFor("strange-alliances", await loaded());
+  equal(find(".topbar-title").textContent, "Strange Alliances");
+  deepEqual(rows(), [
+    [
+      "index.html?screen=board&pack=strange-alliances&id=reborn001",
+      "Swap and Stab",
+      "",
+      UNCHECKED,
+    ],
+    [
+      "index.html?screen=board&pack=strange-alliances&id=reborn002",
+      "Thunder and Axe",
+      "",
+      UNCHECKED,
+    ],
+  ]);
 });
 
 test("back asks to go back, with its own sound; help explains each level's rows, with the press sound, and fades", async () => {

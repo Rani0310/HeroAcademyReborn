@@ -399,6 +399,12 @@ screen. The board is a screen of the stack too - see below.
   game groups its challenge menu with - so neither the grouping nor the
   ordering is hardcoded here.
 
+  The last division, Strange Alliances, is the remake's own: challenges
+  written for it (`reborn001`, `reborn002`, ...), in the game's puzzle
+  format, beside the shipped ones in `Puzzles/` and listed at the end of
+  `challengesCategories.xml`. Every one needs units from different teams
+  working together.
+
   The grouping needs no massaging: the iOS build's copy of that file already
   lists the seven packs separately. It is the Steam copy that runs them
   together - Steam has no storefront, so it folds the paid pack into "Meet

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Express Delivery: the scout stops the typhoon's push short so all three stand on the line, then the train -->
+<puzzle>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="1.0">GameBoard_TF2.pvr</Art>
+      <deployZone>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="SendTrain" x="1" y="0" linkTarget="5"/>
+         <premiumTile type="SendTrain" x="1" y="4" linkTarget="3"/>
+      </premiumTiles>
+      <preplace name="tf2a-scout" x="0" y="4" player="0"/>
+      <preplace name="tf2a-soldier" x="0" y="0" player="0"/>
+      <preplace name="archer" x="7" y="0" player="1" healthFraction="0.5"/>
+      <preplace name="knight" x="7" y="2" player="1" healthFraction="0.3"/>
+      <preplace name="wizard" x="6" y="4" player="1" healthFraction="0.75"/>
+   </board>
+   <tileAllocation randomize="false">
+      <tile name="typhoon">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart>
+         <hideUI name="SubmitButton"/>
+         <hideUI name="SettingsButton"/>
+         <showDialog name="welcome" tapToClose="true" closeTag="OK1" showTapIcon="true">Challenge_Goal_TeamKill</showDialog>
+      </onStart>
+      <onNamedTag tagName="OK1">
+         <hideAllDialogs/>
+         <setSection name="GoWin"/>
+      </onNamedTag>
+      <section name="GoWin">
+         <onKO count="3">
+            <sendTag tagName="Winning"/>
+            <victory/>
+         </onKO>
+         <untilTag tagName="Winning">
+            <onAPRemaining count="0">
+               <hideAllDialogs/>
+               <showDialog name="fail" vAlign="Top" background="TutorialBubble02.png">Challenge_Defeat_NoAP</showDialog>
+               <showArrow uiElement="ResetButton" orientation="Down"/>
+            </onAPRemaining>
+            <onUndo>
+               <hideAllDialogs/>
+               <hideArrow/>
+            </onUndo>
+         </untilTag>
+      </section>
+   </script>
+</puzzle>

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Thunder and Axe: the wizard's chain wounds, the warrior executes -->
+<puzzle>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">OrcGameBoard.pvr</Art>
+      <deployZone>
+      </deployZone>
+      <premiumTiles>
+      </premiumTiles>
+      <preplace name="wizard" x="4" y="2" player="0"/>
+      <preplace name="warrior" x="3" y="2" player="0"/>
+      <preplace name="knight" x="5" y="1" player="1" healthFraction="0.64">
+         <equip>resistHelm</equip>
+      </preplace>
+      <preplace name="knight" x="6" y="2" player="1" healthFraction="0.6">
+         <equip>resistHelm</equip>
+      </preplace>
+      <preplace name="knight" x="5" y="3" player="1" healthFraction="0.57">
+         <equip>resistHelm</equip>
+      </preplace>
+   </board>
+   <tileAllocation randomize="false">
+   </tileAllocation>
+   <script>
+      <onStart>
+         <hideUI name="SubmitButton"/>
+         <hideUI name="SettingsButton"/>
+         <showDialog name="welcome" tapToClose="true" closeTag="OK1" showTapIcon="true">Challenge_Goal_TeamKill</showDialog>
+      </onStart>
+      <onNamedTag tagName="OK1">
+         <hideAllDialogs/>
+         <setSection name="GoWin"/>
+      </onNamedTag>
+      <section name="GoWin">
+         <onKO count="3">
+            <sendTag tagName="Winning"/>
+            <victory/>
+         </onKO>
+         <untilTag tagName="Winning">
+            <onAPRemaining count="0">
+               <hideAllDialogs/>
+               <showDialog name="fail" vAlign="Top" background="TutorialBubble02.png">Challenge_Defeat_NoAP</showDialog>
+               <showArrow uiElement="ResetButton" orientation="Down"/>
+            </onAPRemaining>
+            <onUndo>
+               <hideAllDialogs/>
+               <hideArrow/>
+            </onUndo>
+         </untilTag>
+      </section>
+   </script>
+</puzzle>
