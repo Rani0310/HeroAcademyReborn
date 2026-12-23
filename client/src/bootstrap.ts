@@ -1,8 +1,14 @@
-// Shared page start-up: loads every data file the game needs, builds the
-// GameController, and wires the canvas's pointer input to it. Used by
-// main.ts (challenge/sandbox pages) and by the deck test rig, which needs
-// the same game with a chosen civ and a seeded deck.
+// Shared board start-up: loads every data file the game needs, builds the
+// GameController, and wires the canvas's pointer input to it. Used by the
+// app's board screen (board-screen.ts, started from app-main.ts), by main.ts
+// (the sandbox pages) and by the deck test rig, which needs the same game
+// with a chosen civ and a seeded deck.
+//
+// The controller class is handed in by whoever starts the game rather than
+// imported here, so this can be tested against a stand-in for it without
+// loading the real one.
 import {
+  loadAnchorPoints,
   loadAuras,
   loadBuffs,
   loadCivs,
@@ -11,20 +17,34 @@ import {
   loadPremiumTileInfo,
   loadProjectiles,
   loadPuppetPaths,
+  loadPuppetUpgrades,
   loadSettings,
   loadPuzzle,
+  loadGameBoards,
   loadUnitSounds,
 } from "./data-loader.js";
 import { loadStrings } from "./strings.js";
 import { loadPlayerColors } from "./player-colors.js";
-import { GameController } from "./game-controller.js";
+import { loadTexture, loadTextureManifest } from "./puppet-loader.js";
+import type {
+  BoardObserver,
+  GameController,
+  LastTurn,
+} from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
-import { playSound } from "./sound.js";
+import { loadSoundSets, playSound, preloadSounds } from "./sound.js";
 import { resolveEnding } from "./ending.js";
+import type { EndingChoice } from "./ending.js";
 import { lookupString } from "./strings.js";
+import { routeUrl } from "./routes.js";
+import type { Route } from "./routes.js";
 import type { Rng } from "@heroacademy/rules";
+import type { GameBoard, PuzzleData } from "./types.js";
+import type { Tiles, Turn } from "./online.js";
+import type { HudButton } from "./render.js";
+import { toaster } from "./toast.js";
 
 /**
  * How long after a win the end-of-challenge buttons appear. The
@@ -36,79 +56,315 @@ import type { Rng } from "@heroacademy/rules";
 const ENDING_CHOICES_DELAY_MS = 2500;
 
 /**
- * Wires the end-of-challenge card to the controller: on a win, "Next
- * Challenge" (when the division has one left) and "Back" to the list it
- * came from - both labelled with the game's own strings. An undo takes the
- * card away again with the rest of the celebration.
+ * The end card's presses, by button, preloaded with the board - see
+ * startGame. The large one's is what the original's card hands its popup
+ * for its main button (see re/README.md "iOS end-of-challenge card"). The
+ * original gives the small one no sound at all; it keeps the home menu's
+ * press here for now.
+ */
+const ENDING_CHOICE_SOUNDS: Record<EndingChoice["size"], string> = {
+  large: "sound/Game_Submit_Round.mp3",
+  small: "sound/UI_Front_End_Select.mp3",
+};
+
+/** The board's back button's press, preloaded the same way - see startGame. */
+const BACK_BUTTON_SOUND = "sound/UI_Front_End_Back_Option.mp3";
+/**
+ * Submit's own press sound, played as it's let go (the button class plays
+ * its sound on release): UI_Front_End_Begin_Battle (0xfac08 at 0xd06c2).
+ */
+export const SUBMIT_PRESS_SOUND = "sound/UI_Front_End_Begin_Battle.mp3";
+/** The confirmation's sounds: its Submit Turn, and its Cancel (0xd464c-0xd467e). */
+export const SUBMIT_SOUNDS = {
+  submit: "sound/Game_Submit_Round.mp3",
+  cancel: "sound/Game_Cancel_Submission.mp3",
+};
+/**
+ * Fast-forward's press, Next Game's and the top buttons' but Back's, each
+ * played as it's let go like Submit's: their buttons'
+ * Generic_Push_Button.mp3 (0x47bc7f, 0x47aa47).
+ */
+export const PUSH_BUTTON_SOUND = "sound/Generic_Push_Button.mp3";
+/** What the buttons along the top with nothing behind them yet say. */
+export const HUD_NOT_BUILT: Record<Exclude<HudButton, "back">, string> = {
+  settings: "In-game settings aren't built yet.",
+  help: "Help isn't built yet.",
+  chat: "Chat isn't built yet.",
+};
+/** A PointerEvent's `buttons` bit for the right mouse button. */
+const RIGHT_BUTTON = 2;
+
+/**
+ * The end card's two buttons and their pressed glows - index.html's
+ * #ending-choices backgrounds, at the -hd paths loadTexture asks for.
+ * Loaded and decoded with the board, so the card comes up drawn rather
+ * than fetching its art as it appears.
+ */
+const ENDING_CARD_ART = [
+  "UI/Button-290.png",
+  "UI/Button-290-Glow.png",
+  "UI/Button-186.png",
+  "UI/Button-186-Glow.png",
+];
+
+/**
+ * Wires the end-of-challenge card to the controller. On a win it offers
+ * what the iPad app's does (see re/README.md "iOS end-of-challenge card"):
+ * with a challenge left in the division, a large "Next Challenge" ("Next
+ * Tutorial" in the tutorials) over a small "Back" to the list it came from;
+ * after the division's last, just the small button, saying "Continue" and
+ * still going back to the list. All labelled with the game's own strings,
+ * each sounding as its size says (ENDING_CHOICE_SOUNDS). An undo takes the card away again
+ * with the rest of the celebration. On the app's board (startGame's
+ * `screen`), the next challenge swaps its board in for this one and the
+ * small button leaves; on a dev rig's page, each loads its screen's
+ * address.
  *
  * Only a win gets this. A loss in the shipped puzzles is a scripted
  * concede rather than a dead end, and the board's own back button is
  * always there.
+ *
+ * Returns a function that cancels a card still waiting to appear.
  */
-function wireEndingChoices(game: GameController, ui: DomUI): void {
+function wireEndingChoices(
+  game: GameController,
+  ui: DomUI,
+  screen: BoardScreen | undefined,
+  { next, back, tutorial }: Awaited<ReturnType<typeof resolveEnding>>,
+): () => void {
+  const choice = (
+    label: string,
+    size: EndingChoice["size"],
+    route: Route,
+    inApp: (screen: BoardScreen) => void,
+  ): EndingChoice => ({
+    label: lookupString(label),
+    size,
+    choose: () => {
+      playSound(ENDING_CHOICE_SOUNDS[size]);
+      if (screen) inApp(screen);
+      else location.href = routeUrl(route);
+    },
+  });
   let pending: ReturnType<typeof setTimeout> | undefined;
   game.onGameOver = (outcome) => {
     clearTimeout(pending);
     ui.hideEndingChoices();
     if (outcome !== "victory") return;
     pending = setTimeout(() => {
-      void resolveEnding(game.challengeId).then(({ next, back }) => {
-        ui.showEndingChoices(
-          [
-            ...(next
-              ? [{ label: lookupString("Next Challenge"), href: next }]
-              : []),
-            { label: lookupString("Back"), href: back },
-          ],
-          (href) => {
-            playSound("sound/UI_Front_End_Select.mp3");
-            window.location.href = href;
-          },
-        );
-      });
+      const leave = (board: BoardScreen) => board.leave();
+      ui.showEndingChoices(
+        next
+          ? [
+              choice(
+                tutorial ? "Next Tutorial" : "Next Challenge",
+                "large",
+                next,
+                (board) => board.replaceWith(next),
+              ),
+              choice("Back", "small", back, leave),
+            ]
+          : [choice("Continue", "small", back, leave)],
+      );
     }, ENDING_CHOICES_DELAY_MS);
   };
+  return () => clearTimeout(pending);
 }
 
+/** A game that's up and running on its board. */
+export interface RunningGame {
+  game: GameController;
+  ui: DomUI;
+  /** Stops it for good - its frame loop, anything still scheduled, and its looping victory theme - for a board leaving the page. */
+  stop(): void;
+  /** The board's on screen, slid all the way in: an online game's last turn starts playing back (GameController.startReplay). */
+  shown(): void;
+  /** The board's being left for another screen, covered or going: its win/lose theme stops for good (GameController.silenceGameOver). */
+  hidden(): void;
+  /**
+   * The player's games have changed (one came onto their turn, say): a
+   * board on the opponent's turn with no Next Game up asks again whether
+   * there's one to go to (GameOptions.nextGame).
+   */
+  gamesChanged(): void;
+}
+
+/**
+ * The app's board screen a game plays in (see board-screen.ts): its canvas
+ * and dialog box are the ones inside `element`. Its back button and the
+ * end-of-challenge "Back" `leave`; "Next Challenge" has the app
+ * `replaceWith` the next board, no slide, the way the iPad app swaps
+ * boards (see re/README.md "iOS board loading").
+ */
+export interface BoardScreen {
+  element: HTMLElement;
+  leave(): void;
+  replaceWith(route: Route): void;
+}
+
+/** What startGame starts. */
+export interface GameOptions {
+  /** Which puzzle file to load; defaults to the page's own ?id= (see config.ts). */
+  puzzleId?: string;
+  /**
+   * Play a two-player match on gameboards.xml's board at this index
+   * (0-based, in the file's order) instead of a puzzle - see
+   * loadGameBoards. The player fields `civName`'s team, dealt an opening
+   * rack from its deck, and there's no end-of-challenge card.
+   */
+  matchBoard?: number;
+  /** Field this civ rather than recognising one from the board - see GameController. */
+  civName?: string;
+  /**
+   * A match's tiles, dealt by an online game's server rather than here
+   * (which keeps them from the opponent): the rack and the deck left.
+   */
+  tiles?: Tiles;
+  /** Seeded randomness for deck deals, so a rig can replay one. */
+  rng?: Rng;
+  /**
+   * An online game's Submit: sends a turn the player has confirmed (behind
+   * the app's "Submitting..."), answering with their rack topped back up
+   * and, if the turn ended the game, how it went for them - or what to
+   * tell them if it couldn't be sent. Without it, the board has no Submit.
+   */
+  submit?: (turn: Turn) => Promise<TurnSent | string>;
+  /**
+   * An online game's: whether it's the player's turn (the default). On the
+   * opponent's, the board only looks, its Submit greyed.
+   */
+  yourTurn?: boolean;
+  /** The side the player plays - see GameController's options.player. */
+  player?: number;
+  /** The other side's civ, for an online game (see GameController). */
+  opponentCivName?: string;
+  /** The two players' nicknames, for an online game's banners (see GameController). */
+  playerName?: string;
+  opponentName?: string;
+  /**
+   * An online game's: which of its turns this is, from 1 (the first by
+   * default), and whether the opponent still holds a unit that keeps them
+   * in, in their rack or chest - the server's word, yes by default. Submit
+   * asks the board whether the turn wins (GameController.wins), to confirm
+   * it with "Submit Victory!".
+   */
+  turnNumber?: number;
+  opponentHolding?: boolean;
+  /**
+   * An online game's Next Game: asked, whenever the board goes to the
+   * opponent's turn (opened on it, or once a turn's sent), whether there's
+   * a game of the player's on their own turn to go to - answering with
+   * what goes to it, or null for none. With one, Next Game stands in
+   * Submit's place (GameController.setNextGame), and pressed, goes there.
+   */
+  nextGame?: () => Promise<(() => void) | null>;
+  /**
+   * An online game's last turn - none before the first: once the board's
+   * set up, it goes back to how the turn began, to play back when it's on
+   * screen (GameController.prepareReplay), then as the turn left it.
+   */
+  lastTurn?: LastTurn | null;
+  /**
+   * An online game that's over: how it went for the player, which its
+   * board shows (GameController.endMatch) once its last turn has played
+   * back. Its board opens on nobody's turn: `yourTurn` false.
+   */
+  ending?: MatchEnding;
+  /**
+   * An online game's Rematch: once the game's over (GameController.
+   * rematchShown), pressing it asks for a new game with the same opponent
+   * - the original's gotoRematchScreen, which pushes the team picker over
+   * the board.
+   */
+  rematch?: () => void;
+  /** The challenge tests' window on the board - see GameController's BoardObserver. */
+  observer?: BoardObserver;
+  /**
+   * The app's board screen to play in, whose load the app covers with its
+   * own indicator. Without one, the game takes over the page's own #board
+   * - a dev rig's - shown behind the Steam build's loading screen while it
+   * loads, and its back button loads the page's data-back.
+   */
+  screen?: BoardScreen;
+}
+
+/** How an online match ended for the player at the board. */
+export type MatchEnding = "victory" | "defeat";
+
+/** What an online game's Submit answers with once its turn's been taken - see GameOptions.submit. */
+export interface TurnSent {
+  /** The player's rack, topped back up, and what's left of their deck. */
+  tiles: Tiles;
+  /** How the game went for the player if the turn ended it; null if it goes on. */
+  ending: MatchEnding | null;
+}
+
+/**
+ * Loads a game and starts it on its board, with `Controller` running it -
+ * GameController, which the caller imports (see this file's header).
+ */
 export async function startGame(
-  options: {
-    /** Which puzzle file to load; defaults to the page's own ?id= (see config.ts). */
-    puzzleId?: string;
-    /** Field this civ rather than recognising one from the board - see GameController. */
-    civName?: string;
-    /** Seeded randomness for deck deals, so a rig can replay one. */
-    rng?: Rng;
-  } = {},
-): Promise<{ game: GameController; ui: DomUI }> {
-  const ui = new DomUI();
-  const canvas = mustGetElement("board") as HTMLCanvasElement;
-  const challengeId = options.puzzleId ?? activePuzzleId();
+  Controller: typeof GameController,
+  options: GameOptions = {},
+): Promise<RunningGame> {
+  const { screen, matchBoard } = options;
+  const root = screen?.element ?? document;
+  const ui = new DomUI(root);
+  const canvas = mustGetElement("board", root) as HTMLCanvasElement;
+  // A match isn't a challenge: this only names its board in the log. Its
+  // board has no script, so nothing in it can win and save it as one.
+  const challengeId =
+    matchBoard === undefined
+      ? (options.puzzleId ?? activePuzzleId())
+      : `gameboards.xml board ${matchBoard}`;
+  const loading = screen ? null : showLoadingScreen(canvas);
+  const leave = screen
+    ? () => screen.leave()
+    : () => {
+        location.href = backHref();
+      };
 
   // database.xml carries both the unit stats and the buff definitions the
-  // stats' <AttachProto> references point at, so buffs load first.
-  const buffs = await loadBuffs(PATHS.database);
+  // stats' <AttachProto> references point at, so buffs load first. The
+  // texture manifest goes alongside: it has to be in before any art loads.
+  const [buffs] = await Promise.all([
+    loadBuffs(PATHS.database),
+    loadTextureManifest(),
+  ]);
   const [
     database,
     powerups,
     unitSounds,
     projectiles,
     puppetPaths,
+    puppetUpgrades,
+    anchorPoints,
     settings,
     auras,
     premiumTileInfo,
     puzzle,
     civs,
+    ending,
   ] = await Promise.all([
     loadDatabase(PATHS.database, buffs),
     loadPowerups(PATHS.database, buffs),
     loadUnitSounds(PATHS.database),
     loadProjectiles(PATHS.database),
     loadPuppetPaths(PATHS.database),
+    loadPuppetUpgrades(PATHS.database),
+    loadAnchorPoints(PATHS.database),
     loadSettings(PATHS.settings),
     loadAuras(PATHS.settings),
     loadPremiumTileInfo(PATHS.settings),
-    loadPuzzle(PATHS.puzzle(challengeId)),
+    matchBoard === undefined
+      ? loadPuzzle(PATHS.puzzle(challengeId))
+      : loadGameBoards(PATHS.gameboards).then((boards) =>
+          matchPuzzle(boards, matchBoard),
+        ),
     loadCivs(PATHS.civs),
+    // Where the end card leads, read now so the card needs nothing fetched
+    // when it comes up. A match has no card.
+    matchBoard === undefined ? resolveEnding(challengeId) : null,
     // Populates the palettes player-colors.ts's playerColor() reads each
     // side's uniform colour from; nothing samples a pose before
     // game.start() below.
@@ -117,13 +373,32 @@ export async function startGame(
     // challenge goal/defeat dialog text out of; nothing asks for a string
     // before game.start() below.
     loadStrings(PATHS.strings),
+    // Populates the sets sound.ts's playSound() looks a cue name up in
+    // ("Game_Damage_Opponent", "Damage_Crystal", ...); nothing plays before
+    // game.start() below.
+    loadSoundSets(PATHS.soundSets),
+    // Decoded with the board so the top buttons' and the end card's
+    // presses are heard the moment they're pressed, rather than once they
+    // have loaded. GameController.start() preloads the board's own sounds;
+    // these are the buttons this file wires up.
+    preloadSounds([
+      BACK_BUTTON_SOUND,
+      PUSH_BUTTON_SOUND,
+      ...Object.values(ENDING_CHOICE_SOUNDS),
+      ...(options.submit
+        ? [SUBMIT_PRESS_SOUND, ...Object.values(SUBMIT_SOUNDS)]
+        : []),
+    ]),
+    Promise.all(ENDING_CARD_ART.map(loadTexture)),
   ]);
 
-  const game = new GameController(
+  const game = new Controller(
     canvas,
     settings,
     database,
     puppetPaths,
+    puppetUpgrades,
+    anchorPoints,
     puzzle,
     ui,
     challengeId,
@@ -133,11 +408,26 @@ export async function startGame(
     unitSounds,
     projectiles,
     civs,
-    { civName: options.civName, rng: options.rng },
+    {
+      civName: options.civName,
+      rng: options.rng,
+      observer: options.observer,
+      submit:
+        options.submit === undefined
+          ? undefined
+          : options.yourTurn === false
+            ? "waiting"
+            : "ready",
+      player: options.player,
+      opponentCivName: options.opponentCivName,
+      playerName: options.playerName,
+      opponentName: options.opponentName,
+      challenge: matchBoard === undefined,
+    },
   );
 
-  // The canvas is CSS-scaled to fit the window (see challenge.html's
-  // #board-wrap) while its drawing-buffer resolution stays fixed at its
+  // The canvas is CSS-scaled to fit the window (see index.html's
+  // .board-screen) while its drawing-buffer resolution stays fixed at its
   // width/height attributes - a pointer's CSS pixel position has to be
   // rescaled into that fixed buffer space, not used as-is, whenever the
   // two differ (i.e. whenever the canvas isn't shown at its native size).
@@ -172,23 +462,156 @@ export async function startGame(
     done: boolean;
   } | null = null;
 
-  // Whether the press in progress began on the field's back button. Like
-  // any button, it only fires if the pointer is still on it at release,
-  // and sliding off cancels it (and un-presses the art).
-  let backPress = false;
+  // Which of the buttons along the top the press in progress began on, if
+  // any. Like any button, it only fires if the pointer is still on it at
+  // release, and sliding off cancels it (and un-presses the art).
+  let hudPress: HudButton | null = null;
+  // A dev rig's page has no message to show.
+  const toastElement = root.querySelector<HTMLElement>(".toast");
+  const toast = toastElement && toaster(toastElement);
+  let submitPress = false;
+  // The same for fast-forward, during a replay.
+  let fastForwardPress = false;
+  // And for Next Game, with what it goes to once there's one to go to.
+  let nextGamePress = false;
+  // And Rematch, once the game's over.
+  let rematchPress = false;
+  let openNextGame: (() => void) | null = null;
+  // Once the board's stopped, a late answer about the next game does nothing.
+  let stopped = false;
+  /**
+   * Asks the app whether there's a game of the player's on their own turn
+   * to go to (options.nextGame), and puts Next Game up in Submit's place
+   * if there is.
+   */
+  const askForNextGame = () => {
+    void options.nextGame?.().then((open) => {
+      if (stopped || !open) return;
+      openNextGame = open;
+      game.setNextGame(true);
+    });
+  };
+  const submit = options.submit;
+
+  /**
+   * Submit's confirmation (the original's submit popup on its base popup,
+   * 0x1aa4e8): "Submit Turn" and Cancel, warning when there's AP left -
+   * or saying why the last try didn't go. A turn that wins the game has
+   * the bare base popup instead (0x172de0, 0xd452c): "Submit Victory!" and
+   * Cancel, with no warning. Submit ends the turn and sends it; Cancel
+   * just closes it.
+   */
+  const confirmSubmit = (send: (turn: Turn) => Promise<TurnSent | string>) => {
+    const victory = game.wins(
+      options.opponentHolding ?? true,
+      options.turnNumber ?? 1,
+    );
+    const left =
+      !victory && game.game.ap > 0
+        ? lookupString("You have unspent action points!")
+        : "";
+    const ask = (message: string) =>
+      ui.showSubmitConfirm({
+        message,
+        submitLabel: lookupString(victory ? "Submit Victory!" : "Submit Turn"),
+        cancelLabel: lookupString("Cancel"),
+        submit: () => {
+          playSound(SUBMIT_SOUNDS.submit);
+          ui.hideSubmitConfirm();
+          void send(game.endTurnToSend()).then((sent) => {
+            if (typeof sent === "string") ask(sent);
+            else {
+              game.turnSent(sent.tiles);
+              // A turn that won (or lost) the game: its ending, at once.
+              if (sent.ending) game.endMatch(sent.ending);
+              askForNextGame();
+            }
+          });
+        },
+        cancel: () => {
+          playSound(SUBMIT_SOUNDS.cancel);
+          ui.hideSubmitConfirm();
+        },
+      });
+    ask(left);
+  };
+
+  // The desktop's unit bio follows the right mouse button: every move and
+  // change of it reports where the mouse is and whether that's down, so a
+  // browser's own menu has to stay out of the way.
+  const isMouse = (event: PointerEvent) => event.pointerType === "mouse";
+  const reportMouse = (event: PointerEvent) => {
+    if (!isMouse(event)) return;
+    const { x, y } = toCanvasPixels(event);
+    game.mouseOverUnitBio(x, y, (event.buttons & RIGHT_BUTTON) !== 0);
+  };
+  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+  canvas.addEventListener("pointerleave", reportMouse);
 
   canvas.addEventListener("pointerdown", (event) => {
-    const { x, y } = toCanvasPixels(event);
-    if (game.renderer.pixelOnBackButton(x, y)) {
+    reportMouse(event);
+    // An open bio takes every press, ahead of anything else on the screen.
+    if (game.dismissUnitBio()) return;
+    // Once the challenge is won, the end card takes every touch: nothing
+    // on the board, the dock, the wheel or the top buttons answers one, and
+    // the right button shows no bio.
+    if (game.boardLocked) return;
+    // Only the left button is a touch. Keep the right's release coming,
+    // wherever the mouse has got to by then.
+    if (event.button !== 0) {
       canvas.setPointerCapture(event.pointerId);
-      backPress = true;
-      game.setBackButtonPressed(true);
-      // On the press rather than the release: leaving unloads the page
-      // mid-clip, so this is the only point the sound gets any room to
-      // play (home.ts, which can afford to wait, waits it out instead).
-      playSound("sound/UI_Front_End_Back_Option.mp3");
       return;
     }
+    const { x, y } = toCanvasPixels(event);
+    const hudButton = game.renderer.pixelToHudButton(x, y);
+    if (hudButton) {
+      canvas.setPointerCapture(event.pointerId);
+      hudPress = hudButton;
+      game.setHudButtonPressed(hudButton);
+      // Back's on the press rather than the release: leaving a dev rig
+      // unloads the page mid-clip, so this is the only point the sound
+      // gets any room to play there (home.ts, which can afford to wait,
+      // waits it out instead).
+      if (hudButton === "back") playSound(BACK_BUTTON_SOUND);
+      return;
+    }
+    // While a turn plays back, the board only looks: fast-forward is all
+    // there is to press (re/README.md "The replay").
+    if (game.replaying) {
+      if (game.renderer.pixelOnFastForward(x, y)) {
+        canvas.setPointerCapture(event.pointerId);
+        fastForwardPress = true;
+        game.setFastForwardPressed(true);
+      }
+      return;
+    }
+    if (game.rematchShown && game.renderer.pixelOnRematchButton(x, y)) {
+      canvas.setPointerCapture(event.pointerId);
+      rematchPress = true;
+      game.setRematchPressed(true);
+      return;
+    }
+    if (game.nextGameShown && game.renderer.pixelOnNextGameButton(x, y)) {
+      canvas.setPointerCapture(event.pointerId);
+      nextGamePress = true;
+      game.setNextGamePressed(true);
+      return;
+    }
+    if (
+      game.submitState === "ready" &&
+      game.renderer.pixelOnSubmitButton(x, y)
+    ) {
+      // Greyed, until the turn's done something (submitEnabled): a press
+      // on it goes nowhere - not through to the board behind it.
+      if (!game.submitEnabled) return;
+      canvas.setPointerCapture(event.pointerId);
+      submitPress = true;
+      game.setSubmitPressed(true);
+      return;
+    }
+    // Once the turn's sent, the board only looks: nothing on it, in the
+    // dock or on the wheel answers a touch, until it's the player's turn.
+    if (game.submitState === "waiting") return;
     if (game.renderer.pixelOnApWheel(x, y)) {
       canvas.setPointerCapture(event.pointerId);
       const held = {
@@ -201,10 +624,19 @@ export async function startGame(
       wheelPress = held;
       return;
     }
+    // Two quick presses on a piece open its bio on a touch screen; a mouse
+    // has the right button for that instead, and no such check (the Steam
+    // build's touch began, 0x456300, has none).
+    if (!isMouse(event) && game.doubleTapUnitBio(x, y)) return;
     // Check the dock first - pixelToTile snaps out-of-board points to the
     // nearest tile, so it would otherwise swallow dock presses.
     const handSlot = game.renderer.pixelToHandSlot(x, y);
     press = { x, y, handSlot, moved: false };
+    // A finger on the board shows the banners' numbers and every unit's
+    // health bar until it lifts - or, after a tap on a piece, until the
+    // next press does.
+    const tile = game.renderer.pixelToTile(x, y);
+    game.touchBegan(handSlot, tile.x, tile.y);
     if (handSlot !== null) {
       canvas.setPointerCapture(event.pointerId);
       game.beginHandDrag(handSlot, x, y);
@@ -212,10 +644,27 @@ export async function startGame(
   });
 
   canvas.addEventListener("pointermove", (event) => {
+    reportMouse(event);
     const { x, y } = toCanvasPixels(event);
-    if (backPress && !game.renderer.pixelOnBackButton(x, y)) {
-      backPress = false;
-      game.setBackButtonPressed(false);
+    if (hudPress && game.renderer.pixelToHudButton(x, y) !== hudPress) {
+      hudPress = null;
+      game.setHudButtonPressed(null);
+    }
+    if (submitPress && !game.renderer.pixelOnSubmitButton(x, y)) {
+      submitPress = false;
+      game.setSubmitPressed(false);
+    }
+    if (fastForwardPress && !game.renderer.pixelOnFastForward(x, y)) {
+      fastForwardPress = false;
+      game.setFastForwardPressed(false);
+    }
+    if (nextGamePress && !game.renderer.pixelOnNextGameButton(x, y)) {
+      nextGamePress = false;
+      game.setNextGamePressed(false);
+    }
+    if (rematchPress && !game.renderer.pixelOnRematchButton(x, y)) {
+      rematchPress = false;
+      game.setRematchPressed(false);
     }
     if (wheelPress && !game.renderer.pixelOnApWheel(x, y)) {
       clearTimeout(wheelPress.timer);
@@ -232,16 +681,60 @@ export async function startGame(
   });
 
   const endPress = (event: PointerEvent) => {
-    if (backPress) {
-      backPress = false;
-      game.setBackButtonPressed(false);
+    reportMouse(event);
+    if (hudPress) {
+      const button = hudPress;
+      hudPress = null;
+      game.setHudButtonPressed(null);
       if (canvas.hasPointerCapture(event.pointerId)) {
         canvas.releasePointerCapture(event.pointerId);
       }
       // A cancelled press (the pointer was taken away mid-hold) un-presses
       // the art but goes nowhere.
       if (event.type !== "pointerup") return;
-      window.location.href = backHref();
+      if (button === "back") {
+        leave();
+        return;
+      }
+      playSound(PUSH_BUTTON_SOUND);
+      toast?.show(HUD_NOT_BUILT[button]);
+      return;
+    }
+    if (submitPress) {
+      submitPress = false;
+      game.setSubmitPressed(false);
+      canvas.releasePointerCapture(event.pointerId);
+      if (event.type !== "pointerup") return;
+      playSound(SUBMIT_PRESS_SOUND);
+      confirmSubmit(submit!);
+      return;
+    }
+    if (fastForwardPress) {
+      fastForwardPress = false;
+      game.setFastForwardPressed(false);
+      canvas.releasePointerCapture(event.pointerId);
+      if (event.type !== "pointerup") return;
+      playSound(PUSH_BUTTON_SOUND);
+      game.skipReplay();
+      return;
+    }
+    if (nextGamePress) {
+      nextGamePress = false;
+      game.setNextGamePressed(false);
+      canvas.releasePointerCapture(event.pointerId);
+      if (event.type !== "pointerup") return;
+      playSound(PUSH_BUTTON_SOUND);
+      openNextGame!();
+      return;
+    }
+    if (rematchPress) {
+      rematchPress = false;
+      game.setRematchPressed(false);
+      canvas.releasePointerCapture(event.pointerId);
+      if (event.type !== "pointerup") return;
+      // Its press sound (0x47a874, 0xd16b2), as Next Game's.
+      playSound(PUSH_BUTTON_SOUND);
+      options.rematch?.();
       return;
     }
     if (wheelPress) {
@@ -258,6 +751,7 @@ export async function startGame(
     const { x, y } = toCanvasPixels(event);
     const { handSlot, moved } = press;
     press = null;
+    game.touchEnded(!moved && event.type === "pointerup");
     if (canvas.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId);
     }
@@ -272,19 +766,87 @@ export async function startGame(
   canvas.addEventListener("pointerup", endPress);
   canvas.addEventListener("pointercancel", endPress);
 
-  wireEndingChoices(game, ui);
+  const cancelEnding = ending
+    ? wireEndingChoices(game, ui, screen, ending)
+    : () => {};
 
   await game.start();
+  // A match starts the way the deck test rig does: the team's whole deck
+  // into the chest, then the rack filled from it - or, online, with the
+  // tiles the server dealt.
+  if (options.tiles) game.dealTiles(options.tiles.rack, options.tiles.deck);
+  else if (matchBoard !== undefined) game.dealOpeningHand();
+  if (options.lastTurn) game.prepareReplay(options.lastTurn);
+  if (options.ending) game.endMatch(options.ending);
+  if (options.yourTurn === false) askForNextGame();
+  loading?.done();
   ui.log(`Loaded ${challengeId}.`);
 
   // Idle animation plays continuously regardless of player input, so it
   // needs its own loop - state-driven redraws (move/attack/undo) still
   // happen immediately via GameController's own render() call, this just
   // keeps things animating in between.
-  requestAnimationFrame(function loop(now) {
+  let frame = requestAnimationFrame(function loop(now) {
     game.render(now);
-    requestAnimationFrame(loop);
+    frame = requestAnimationFrame(loop);
   });
 
-  return { game, ui };
+  return {
+    game,
+    ui,
+    stop() {
+      stopped = true;
+      cancelAnimationFrame(frame);
+      cancelEnding();
+      toast?.dispose();
+      game.dispose();
+    },
+    shown() {
+      game.startReplay();
+    },
+    hidden() {
+      game.silenceGameOver();
+    },
+    gamesChanged() {
+      if (game.submitState === "waiting" && !game.nextGameShown) {
+        askForNextGame();
+      }
+    },
+  };
+}
+
+/**
+ * gameboards.xml's board `index` as the puzzle GameController plays: the
+ * board itself, with no script (a match has no goals or hints) and no fixed
+ * tiles (the player's come from their team's deck - see startGame).
+ */
+function matchPuzzle(boards: GameBoard[], index: number): PuzzleData {
+  const board = boards[index];
+  if (!board) throw new Error(`gameboards.xml has no board ${index}`);
+  return { ...board, includeTeams: [], hand: [], script: { onStart: [] } };
+}
+
+/**
+ * Fills a dev rig's board with the Steam build's loading screen
+ * (PATHS.loadingScreen) while the data, art and sounds load - GameController.start() loads
+ * everything the board can need before it draws anything, so without this
+ * the board would sit blank for however long that takes. The board's first
+ * frame draws over it; `done()` stops a late-arriving image from drawing
+ * over the board instead.
+ */
+function showLoadingScreen(canvas: HTMLCanvasElement): { done(): void } {
+  let finished = false;
+  const image = new Image();
+  image.onload = () => {
+    if (finished) return;
+    canvas
+      .getContext("2d")
+      ?.drawImage(image, 0, 0, canvas.width, canvas.height);
+  };
+  image.src = PATHS.loadingScreen;
+  return {
+    done() {
+      finished = true;
+    },
+  };
 }

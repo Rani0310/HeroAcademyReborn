@@ -1,0 +1,2961 @@
+import { test, before, after, mock } from "node:test";
+import { deepEqual, equal, notEqual, ok } from "node:assert/strict";
+
+import { clearStorage, mockFetch, setBody, setSearch } from "./test-utils.js";
+import { markCompleted } from "../progress.js";
+import { PLAYER_KEY, SIGN_IN_CHANNEL, TOKENS_KEY } from "../account.js";
+import { LOCAL_ACCOUNTS_SERVER } from "../config.js";
+import { TOLD_GAMES_TICK_MS } from "../games.js";
+import type { GameOptions, RunningGame } from "../bootstrap.js";
+import type { StartGame } from "../board-screen.js";
+
+const ROUTES = {
+  "Payload/itactics.app/Puzzles/challengesCategories.xml": `<category name="Challenges">
+      <category name="Meet the Council"><puzzle filename="challenge001"/></category>
+    </category>`,
+  "HeroAcademySteam/data/Puzzles/tutorialsCategories.xml": `<category name="Tutorials">
+      <puzzle filename="puzzle001"/>
+    </category>`,
+  "HeroAcademySteam/itactics/en.lproj/Localizable.strings": {
+    body: `"Super Challenges" = "Challenges";\n"Civ_humans_DisplayName" = "Council";\n"Civ_orcs_DisplayName" = "The Tribe";\n`,
+  },
+  // Two teams, for the team picker and the games list.
+  "HeroAcademySteam/data/civs.xml": `<civs>
+      <civ name="humans" ID="0"><largeEmblemImage>UI/Hum-Emblem-hd.png</largeEmblemImage><emblemImage>UI/HUM-Symbol-hd.png</emblemImage></civ>
+      <civ name="orcs" ID="3"><largeEmblemImage>UI/OR-Emblem-hd.png</largeEmblemImage><emblemImage>UI/OR-Symbol-hd.png</emblemImage></civ>
+    </civs>`,
+  // The games server, for a player with no games yet.
+  [`${LOCAL_ACCOUNTS_SERVER}/games`]: JSON.stringify({ games: [] }),
+  // The menus' press sounds, each served as its own address - what the
+  // fake AudioContext below "decodes" it to.
+  ...Object.fromEntries(
+    [
+      "UI_Front_End_Select",
+      "UI_Front_End_Back_Option",
+      "Generic_Push_Button",
+      "UI_Front_End_Begin_Battle",
+      "Mx_Title_Theme_v4", // and the home screen's theme
+    ].map((name) => {
+      const url = `HeroAcademySteam/data/sound/${name}.mp3`;
+      return [url, url];
+    }),
+  ),
+};
+
+// Shaped like index.html: the frame with the loading indicator in it, and
+// each screen's template.
+const PAGE = `
+  <div id="frame">
+    <div id="loading-hud">
+      <div class="loading-label"><span class="loading-text"></span></div>
+    </div>
+  </div>
+  <template id="home-template">
+    <div class="screen home-screen">
+      <img class="cast" alt="">
+      <button data-action="play">Play</button>
+      <button data-action="challenges">Challenges</button>
+      <button class="home-settings" data-action="settings"></button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="settings-template">
+    <div class="screen settings-screen">
+      <div class="settings-title"></div>
+      <button class="settings-back"></button>
+      <button data-action="create-account" data-when="signed-out"></button>
+      <button data-action="login" data-when="signed-out"></button>
+      <button data-action="log-out" data-when="signed-in"></button>
+      <button data-action="sound"></button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="games-template">
+    <div class="screen games-screen">
+      <div class="games-list"></div>
+      <div class="games-title"></div>
+      <button class="games-back"></button>
+      <button data-action="news"></button>
+      <button class="games-create" data-action="create-game"></button>
+      <button class="games-quick" data-action="quick-game"></button>
+      <div class="games-cancel">
+        <div class="games-cancel-message"><span class="games-cancel-text"></span></div>
+        <button class="games-cancel-game" data-action="cancel-game"></button>
+        <button class="games-cancel-keep" data-action="keep-waiting"></button>
+      </div>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="select-team-template">
+    <div class="screen select-team-screen">
+      <div class="select-team-title">New Game</div>
+      <div class="select-team-heading"></div>
+      <div class="select-team-strip"><div class="select-team-track"></div></div>
+      <div class="select-team-name"></div>
+      <button class="select-team-team-page"></button>
+      <div class="select-team-current-games"></div>
+      <button class="select-team-back"></button>
+      <button class="select-team-news"></button>
+      <button class="select-team-cancel"></button>
+      <button class="select-team-create"></button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="create-game-template">
+    <div class="screen create-game-screen">
+      <div class="create-game-title">Create a Game</div>
+      <button class="create-game-back"></button>
+      <button class="create-game-news"></button>
+      <form><input class="create-game-field"></form>
+      <button data-action="random"></button>
+      <button data-action="facebook"></button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="challenges-template">
+    <div class="screen challenges-screen">
+      <button class="btn-back"></button>
+      <div class="topbar-title"></div>
+      <button class="btn-help"></button>
+      <div class="list"></div>
+      <template class="row-template">
+        <a class="row"><img data-marker><span data-label></span><span data-count></span></a>
+      </template>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="board-template">
+    <div class="screen board-screen">
+      <canvas id="board"></canvas>
+      <div id="dialog-overlay">
+        <div id="dialog-box"><div id="dialog-text"></div></div>
+      </div>
+      <div id="ending-choices"></div>
+      <template id="ending-choice-template"><button></button></template>
+    </div>
+  </template>`;
+
+/**
+ * Every game a board screen started, through startBoard below: what it was
+ * asked for, a way to finish its load, how many times it has been stopped
+ * and left for another screen, and how many times told the player's games
+ * have changed.
+ */
+const games: {
+  options: GameOptions;
+  load(): void;
+  fail(): void;
+  stops: number;
+  hides: number;
+  changes: number;
+}[] = [];
+
+/** Stands in for the real game (app-main.ts's): each one loads, or fails to, when the test says so. */
+const startBoard: StartGame = (options) =>
+  new Promise((resolve, reject) => {
+    const game = {
+      options,
+      stops: 0,
+      hides: 0,
+      changes: 0,
+      load: () =>
+        resolve({
+          stop: () => game.stops++,
+          hidden: () => game.hides++,
+          gamesChanged: () => game.changes++,
+        } as unknown as RunningGame),
+      fail: () => reject(new Error("no board")),
+    };
+    games.push(game);
+  });
+
+/** Every pause the app has asked for (its milliseconds), each ending when its `end` is called. */
+const pauses: { ms: number; end: () => void }[] = [];
+
+/** Stands in for app-main.ts's pause: it lasts until the test ends it. */
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => pauses.push({ ms, end: resolve }));
+
+/**
+ * Lets the stack's queued changes, loads and (instant) slides run - and
+ * jsdom's history.back(), whose popstate comes on a timer.
+ */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+};
+
+/** What's in the frame, bottom to top: each screen's kind and title, and whether it's covered. */
+const frame = () =>
+  [...document.querySelectorAll("#frame > .screen")].map((screen) => {
+    const kind = screen.classList.contains("home-screen")
+      ? "home"
+      : screen.classList.contains("board-screen")
+        ? "board"
+        : screen.classList.contains("games-screen")
+          ? "games"
+          : screen.classList.contains("create-game-screen")
+            ? "create-game"
+            : screen.classList.contains("select-team-screen")
+              ? "new-game"
+              : screen.classList.contains("settings-screen")
+                ? "settings"
+                : "menu";
+    const title = screen.querySelector(
+      ".topbar-title, .games-title, .settings-title, .create-game-title, .select-team-heading",
+    )?.textContent;
+    const covered = screen.classList.contains("covered") ? " (covered)" : "";
+    return `${kind}${title ? ` "${title}"` : ""}${covered}`;
+  });
+
+const top = () =>
+  document.getElementById("frame")!.lastElementChild as HTMLElement;
+
+const loadingShown = () =>
+  document.getElementById("loading-hud")!.classList.contains("visible");
+
+/** How many animations the page has run - two for each slide. */
+let animations = 0;
+
+/** How many AudioContexts the page has made, and how often they were resumed. */
+const audio = { made: 0, resumes: 0 };
+
+/** Every sound started, by the file it was decoded from, and whether it has been stopped since. */
+const sounds: { file: string; stopped: boolean }[] = [];
+
+// jsdom has no Web Audio, and every press on the app reaches sound.ts's
+// listener (see the first test). In place for the whole file: the page's
+// context, once made inside a press, stays made. It "decodes" a file to the text it
+// was served as, and its sounds play until they're stopped.
+Object.defineProperty(globalThis, "AudioContext", {
+  configurable: true,
+  writable: true,
+  value: class {
+    state = "suspended";
+    destination = {};
+    constructor() {
+      audio.made++;
+    }
+    resume() {
+      audio.resumes++;
+      // Started only from inside a press, as Safari does.
+      if (window.event) this.state = "running";
+      return Promise.resolve();
+    }
+    async decodeAudioData(bytes: ArrayBuffer) {
+      return new TextDecoder().decode(bytes);
+    }
+    createGain() {
+      return { gain: { value: 1 }, connect: (node: unknown) => node };
+    }
+    createBufferSource() {
+      const sound = { file: "", stopped: false };
+      const source = {
+        buffer: null as string | null,
+        playbackRate: { value: 1 },
+        loop: false,
+        connect: (node: unknown) => node,
+        start() {
+          sound.file = source.buffer!;
+          sounds.push(sound);
+        },
+        stop() {
+          sound.stopped = true;
+        },
+      };
+      return source;
+    }
+  },
+});
+
+let restoreFetch: () => void;
+before(() => {
+  // A games list up looks for games told to it every 5s (games.ts); a real
+  // interval would keep the tests from ever finishing, so all of them run
+  // on the mocked clock.
+  mock.timers.enable({ apis: ["setInterval"] });
+  restoreFetch = mockFetch(ROUTES);
+  // jsdom has no Web Animations: every slide finishes at once.
+  Object.defineProperty(HTMLElement.prototype, "animate", {
+    configurable: true,
+    value: () => {
+      animations++;
+      return { finished: Promise.resolve() };
+    },
+  });
+  // Nor a FontFaceSet: every font is in at once.
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { load: async () => [] },
+  });
+});
+after(() => {
+  restoreFetch();
+  mock.restoreAll();
+  mock.timers.reset();
+  delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+  delete (document as Partial<Document> & { fonts?: unknown }).fonts;
+  setSearch("");
+});
+
+// Runs first: no press before it has made the page's AudioContexts.
+test("startApp: the first press on the menus makes and resumes the board's AudioContext, before any board loads - Safari only starts audio inside a press", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard, pause);
+  await settle();
+  // The home screen's theme asked for one - and asked it to resume, which
+  // a real browser refuses without a press.
+  equal(audio.made, 1);
+  equal(audio.resumes, 1);
+
+  (top().querySelector("[data-action=challenges]") as HTMLElement).click();
+  // A fresh one, inside the click itself, not some time after it.
+  equal(audio.made, 2);
+  equal(audio.resumes, 2);
+  equal(games.length, 0);
+  await settle();
+});
+
+test("startApp: the home screen's theme plays through Web Audio, as the board's sounds do, from the first press - so iOS doesn't pause the phone's own media for it", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  sounds.length = 0;
+  startApp(startBoard, pause);
+  await settle();
+  // The press above already let audio start: it plays straight away.
+  deepEqual(sounds, [
+    {
+      file: "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3",
+      stopped: false,
+    },
+  ]);
+
+  // Leaving the home screen silences it.
+  (top().querySelector("[data-action=challenges]") as HTMLElement).click();
+  await settle();
+  deepEqual(
+    sounds.map(({ file, stopped }) => `${file} ${stopped}`),
+    [
+      "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3 true",
+      "HeroAcademySteam/data/sound/UI_Front_End_Select.mp3 false",
+    ],
+  );
+});
+
+test("startApp: opens on the home screen, and slides through the menus and back", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard, pause);
+  await settle();
+  deepEqual(frame(), ["home"]);
+
+  (top().querySelector("[data-action=challenges]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'menu "Challenges"']);
+  equal(location.search, "?screen=challenges");
+
+  (top().querySelectorAll(".row")[1] as HTMLElement).click(); // the Council
+  await settle();
+  deepEqual(frame(), [
+    "home (covered)",
+    'menu "Challenges" (covered)',
+    'menu "Meet the Council"',
+  ]);
+  equal(location.search, "?screen=challenges&pack=meet-the-council");
+
+  // The screen's own back is the browser's back, and its popstate pops it.
+  (top().querySelector(".btn-back") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'menu "Challenges"']);
+  equal(location.search, "?screen=challenges");
+});
+
+/**
+ * Stands in for the sign-in window, the sign-in server and signed-in.html:
+ * the window opens (unless `blocked`), and `finish` sends the code back on
+ * the channel as signed-in.html does, with the server answering the token
+ * and player-details requests for Ada_99. Call `restore` when done.
+ */
+function fakeSignIn(options: { blocked?: boolean } = {}) {
+  const realOpen = window.open;
+  const realFetch = globalThis.fetch;
+  const opened = { location: { href: "" }, closed: false };
+  let opens = 0;
+  window.open = () => {
+    opens++;
+    return options.blocked ? null : (opened as unknown as Window);
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    // The test page is at https://localhost/, so sign-in uses the local server.
+    if (url === `${LOCAL_ACCOUNTS_SERVER}/token`) {
+      return Response.json({
+        access_token: "at-1",
+        refresh_token: "rt-1",
+        expires_in: 3600,
+      });
+    }
+    if (url === `${LOCAL_ACCOUNTS_SERVER}/me`) {
+      return Response.json({ sub: "id-1", nickname: "Ada_99" });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  const request = () => new URL(opened.location.href).searchParams;
+  return {
+    opens: () => opens,
+    request,
+    async finish() {
+      while (opened.location.href === "") await settle();
+      const signedInPage = new BroadcastChannel(SIGN_IN_CHANNEL);
+      signedInPage.postMessage({
+        state: request().get("state"),
+        code: "code-1",
+        error: null,
+      });
+      signedInPage.close();
+    },
+    restore() {
+      window.open = realOpen;
+      globalThis.fetch = realFetch;
+    },
+  };
+}
+
+/** Tokens good for the next hour, as signing in leaves. */
+const freshTokens = () =>
+  JSON.stringify({
+    access: "at-1",
+    refresh: "rt-1",
+    expiresAt: Date.now() + 3600_000,
+  });
+
+/** Starts the app at `search`, with `player` (or nobody) signed in on this browser, and their tokens. */
+async function startSignedIn(
+  search: string,
+  player: { id: string; nickname: string } | null,
+) {
+  const { startApp } = await import("../app.js");
+  clearStorage();
+  if (player) {
+    localStorage.setItem(PLAYER_KEY, JSON.stringify(player));
+    localStorage.setItem(TOKENS_KEY, freshTokens());
+  }
+  setBody(PAGE);
+  setSearch(search);
+  window.history.replaceState(null, "", location.href);
+  const stack = startApp(startBoard, pause);
+  await settle();
+  return stack;
+}
+
+test("startApp: Play, signed in, opens your games; back from them goes home", async () => {
+  await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  equal(location.search, "?screen=games");
+
+  (top().querySelector(".games-back") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home"]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Play, signed out, brings up the sign-in window straight away, then opens your games", async () => {
+  await startSignedIn("", null);
+  const signIn = fakeSignIn();
+  try {
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    equal(signIn.opens(), 1, "the window opens in the press itself");
+    await signIn.finish();
+    equal(signIn.request().get("prompt"), "login", "on signing in");
+    while (!top().classList.contains("games-screen")) await settle();
+  } finally {
+    signIn.restore();
+  }
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  deepEqual(JSON.parse(localStorage.getItem(PLAYER_KEY)!), {
+    id: "id-1",
+    nickname: "Ada_99",
+  });
+  // With the tokens to play online with.
+  const tokens = JSON.parse(localStorage.getItem(TOKENS_KEY)!);
+  equal(tokens.access, "at-1");
+  equal(tokens.refresh, "rt-1");
+  ok(Math.abs(tokens.expiresAt - (Date.now() + 3600_000)) < 60_000);
+
+  // Remembered: back home, Play goes straight to the games.
+  (top().querySelector(".games-back") as HTMLElement).click();
+  await settle();
+  const again = fakeSignIn();
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  again.restore();
+  equal(again.opens(), 0);
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Play, signed out, says so on the home screen when the sign-in window is blocked, and the next press tries again", async () => {
+  await startSignedIn("", null);
+  const signIn = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  signIn.restore();
+  deepEqual(frame(), ["home"]);
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.",
+  );
+
+  const again = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  again.restore();
+  equal(again.opens(), 1, "a sign-in that's over doesn't hold up the next");
+  setSearch("");
+});
+
+test("startApp: pressing again while the sign-in window is open opens no second one", async () => {
+  await startSignedIn("", null);
+  const signIn = fakeSignIn();
+  try {
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    equal(signIn.opens(), 1);
+    await signIn.finish();
+    while (!top().classList.contains("games-screen")) await settle();
+  } finally {
+    signIn.restore();
+  }
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: your games' address, signed out, opens the home screen instead, whose Play signs in", async () => {
+  await startSignedIn("?screen=games", null);
+  deepEqual(frame(), ["home"]);
+  equal(location.search, "");
+
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a games entry in the history, with nobody remembered, shows the home screen in its place", async () => {
+  // As after signing in on a browser that wouldn't store it, then
+  // reloading and going back and forward.
+  const stack = await startSignedIn("", null);
+  await stack.popState({ depth: 1, route: { screen: "games" } });
+  await settle();
+  deepEqual(frame(), ["home (covered)", "home"]);
+  setSearch("");
+});
+
+test("startApp: the theme plays on through settings, whose Sound button turns the app's sound off - the theme stops, presses go quiet, its own too - and back on, the theme starting there and then; kept on this browser", async () => {
+  const isTheme = (played: { file: string }) =>
+    played.file === "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3";
+  sounds.length = 0;
+  window.dispatchEvent(new Event("pointerdown")); // audio may start
+  await startSignedIn("", null);
+  const homeTheme = sounds.filter(isTheme).at(-1)!;
+  (top().querySelector("[data-action=settings]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
+  equal(homeTheme.stopped, false); // as the original's: it plays on
+  const sound = top().querySelector("[data-action=sound]") as HTMLElement;
+  equal(sound.textContent, "Sound: ON");
+
+  const before = sounds.length;
+  sound.click();
+  await settle();
+  equal(sound.textContent, "Sound: OFF");
+  equal(localStorage.getItem("SoundsEnabled"), "false");
+  // Every sound so far stopped, the theme too, and its own press sound
+  // never played: as the original's, it comes after sound has gone off.
+  equal(sounds.length, before);
+  ok(sounds.every((played) => played.stopped));
+
+  sound.click(); // sound back on: the theme from the beginning, and the press
+  await settle();
+  equal(sound.textContent, "Sound: ON");
+  equal(localStorage.getItem("SoundsEnabled"), "true");
+  deepEqual(
+    sounds.slice(before).map(({ file, stopped }) => `${file} ${stopped}`),
+    [
+      "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3 false",
+      "HeroAcademySteam/data/sound/UI_Front_End_Select.mp3 false",
+    ],
+  );
+  const settingsTheme = sounds[before]!;
+
+  // Back home, Back's sound is heard, and the theme plays on rather than
+  // starting over.
+  const heard = sounds.length;
+  (top().querySelector(".settings-back") as HTMLElement).click();
+  await settle();
+  ok(
+    sounds
+      .slice(heard)
+      .some(
+        ({ file, stopped }) =>
+          file === "HeroAcademySteam/data/sound/UI_Front_End_Back_Option.mp3" &&
+          !stopped,
+      ),
+  );
+  equal(settingsTheme.stopped, false);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: the gear opens settings, whose Login and Create Account open the sign-in server's page on signing in and signing up, then show you signed in", async () => {
+  for (const [action, prompt] of [
+    ["login", "login"],
+    ["create-account", "create"],
+  ]) {
+    await startSignedIn("", null);
+    (top().querySelector("[data-action=settings]") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
+    equal(location.search, "?screen=settings");
+
+    const signIn = fakeSignIn();
+    try {
+      (top().querySelector(`[data-action=${action}]`) as HTMLElement).click();
+      equal(signIn.opens(), 1, action);
+      await signIn.finish();
+      equal(signIn.request().get("prompt"), prompt, action);
+      while (
+        top().querySelector(".settings-title")!.textContent === "Settings"
+      ) {
+        await settle();
+      }
+    } finally {
+      signIn.restore();
+    }
+    deepEqual(frame(), ["home (covered)", `settings "Ada_99's Settings"`]);
+    clearStorage();
+    setSearch("");
+  }
+});
+
+test("startApp: Create Game opens from your games; Go looks the nickname up on the games server behind Validating Nickname..., and says why when there's no such player", async () => {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), [
+    `games "Ada_99's Games" (covered)`,
+    'create-game "Create a Game"',
+  ]);
+
+  const realFetch = globalThis.fetch;
+  const asked: { url: string; authorization: string | null }[] = [];
+  let answer!: (response: Response) => void;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    asked.push({
+      url: String(input),
+      authorization: new Headers(init?.headers).get("authorization"),
+    });
+    return new Promise<Response>((resolve) => (answer = resolve));
+  }) as typeof fetch;
+  try {
+    (top().querySelector(".create-game-field") as HTMLInputElement).value =
+      "bob-the-brave";
+    (top().querySelector("form") as HTMLFormElement).requestSubmit();
+    await settle();
+    ok(loadingShown(), "the indicator is up while it asks");
+    // Looked up in the string table (this page's has no entry for it, so
+    // it shows the key in brackets).
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Validating Nickname...]",
+    );
+    deepEqual(asked, [
+      {
+        url: `${LOCAL_ACCOUNTS_SERVER}/players/bob-the-brave`,
+        authorization: "Bearer at-1",
+      },
+    ]);
+    answer(
+      Response.json(
+        { error: "no-such-player", message: "Invalid player name." },
+        { status: 404 },
+      ),
+    );
+    await settle();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  ok(!loadingShown());
+  equal(top().querySelector(".toast")!.textContent, "Invalid player name.");
+
+  (top().querySelector(".create-game-back") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  clearStorage();
+});
+
+test("startApp: a player remembered without tokens to play online with isn't signed in: Play brings up the sign-in window", async () => {
+  // As someone who signed in before the game kept its tokens.
+  const { startApp } = await import("../app.js");
+  clearStorage();
+  localStorage.setItem(
+    PLAYER_KEY,
+    JSON.stringify({ id: "id-1", nickname: "Ada_99" }),
+  );
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard, pause);
+  await settle();
+  const signIn = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  signIn.restore();
+  equal(signIn.opens(), 1);
+  deepEqual(frame(), ["home"]);
+  clearStorage();
+});
+
+test("startApp: Create Game, told by the server the player isn't signed in any more, says so and forgets them, so Play asks again", async () => {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+  await settle();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    Response.json(
+      { error: "not-signed-in", message: "Not logged in." },
+      { status: 401 },
+    )) as typeof fetch;
+  try {
+    (top().querySelector(".create-game-field") as HTMLInputElement).value =
+      "Bob";
+    (top().querySelector("form") as HTMLFormElement).requestSubmit();
+    await settle();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  equal(top().querySelector(".toast")!.textContent, "Not logged in.");
+  equal(localStorage.getItem(PLAYER_KEY), null);
+  equal(localStorage.getItem(TOKENS_KEY), null);
+
+  // Back through the games to the home screen, where Play signs in again.
+  (top().querySelector(".create-game-back") as HTMLElement).click();
+  await settle();
+  (top().querySelector(".games-back") as HTMLElement).click();
+  await settle();
+  const signIn = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  signIn.restore();
+  equal(signIn.opens(), 1);
+  setSearch("");
+});
+
+test("startApp: Create Game's other problems leave the player signed in", async () => {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+  await settle();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    Response.json(
+      { error: "no-such-player", message: "Invalid player name." },
+      { status: 404 },
+    )) as typeof fetch;
+  try {
+    (top().querySelector(".create-game-field") as HTMLInputElement).value =
+      "Nobody";
+    (top().querySelector("form") as HTMLFormElement).requestSubmit();
+    await settle();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  equal(top().querySelector(".toast")!.textContent, "Invalid player name.");
+  deepEqual(JSON.parse(localStorage.getItem(PLAYER_KEY)!), {
+    id: "id-1",
+    nickname: "Ada_99",
+  });
+  clearStorage();
+  setSearch("");
+});
+
+/**
+ * Stands in for the games server: each request's method, address and body,
+ * answered by `answer` - but for the waits on the player's games
+ * (`/games?after=`, the app's watch on them), each kept apart with what
+ * it waits past and answered by `wait`: never, until it's given up on, by
+ * default.
+ */
+function fakeGamesServer(
+  answer: (method: string, url: string) => Response | Promise<Response>,
+  wait: (after: number) => Response | Promise<Response> = () =>
+    new Promise<Response>(() => {}),
+) {
+  const realFetch = globalThis.fetch;
+  const requests: {
+    method: string;
+    url: string;
+    body: unknown;
+    signal?: AbortSignal;
+  }[] = [];
+  const waits: { after: number; signal: AbortSignal }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (!url.startsWith(LOCAL_ACCOUNTS_SERVER)) return realFetch(input, init);
+    const method = init?.method ?? "GET";
+    const path = url.slice(LOCAL_ACCOUNTS_SERVER.length);
+    const after = /^\/games\?after=(\d+)$/.exec(path);
+    if (after) waits.push({ after: Number(after[1]), signal: init!.signal! });
+    else {
+      requests.push({
+        method,
+        url: path,
+        body:
+          init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+        ...(init?.signal ? { signal: init.signal } : {}),
+      });
+    }
+    const answered = after ? wait(Number(after[1])) : answer(method, path);
+    // Given up on, it fails, as a real fetch does.
+    const signal = init?.signal;
+    if (!signal) return answered;
+    return new Promise<Response>((resolve, reject) => {
+      signal.addEventListener("abort", () =>
+        reject(new DOMException("Given up", "AbortError")),
+      );
+      Promise.resolve(answered).then(resolve, reject);
+    });
+  }) as typeof fetch;
+  return {
+    requests,
+    waits,
+    restore: () => (globalThis.fetch = realFetch),
+  };
+}
+
+const BOBS_GAME = {
+  id: "g-1",
+  board: 2,
+  method: "custom",
+  createdAt: "2026-11-15T00:00:00.000Z",
+  turn: 0,
+  turnCount: 0,
+  lastTurnAt: null,
+  complete: false,
+  outcome: null,
+  you: 0,
+  players: [
+    { seat: 0, nickname: "Ada_99", team: "orcs" },
+    { seat: 1, nickname: "Bob-the-Brave", team: null },
+  ],
+};
+
+/** Signed in on your games, through Create Game and Go to the team picker for Bob-the-Brave. */
+async function openTeamPicker(
+  answer: (method: string, url: string) => Response | Promise<Response>,
+  // One game going with Bob, one finished with him, and one with someone
+  // else: only the first counts as an active game with him.
+  games: () => Response = () =>
+    Response.json({
+      games: [
+        BOBS_GAME,
+        { ...BOBS_GAME, id: "g-2", complete: true },
+        {
+          ...BOBS_GAME,
+          id: "g-3",
+          players: [
+            { seat: 0, nickname: "Ada_99", team: "orcs" },
+            { seat: 1, nickname: "Cyrano", team: null },
+          ],
+        },
+      ],
+    }),
+) {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  const server = fakeGamesServer((method, url) => {
+    if (url.startsWith("/players/")) {
+      return Response.json({ player: { nickname: "Bob-the-Brave" } });
+    }
+    if (method === "GET" && url === "/games") return games();
+    return answer(method, url);
+  });
+  (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+  await settle();
+  (top().querySelector(".create-game-field") as HTMLInputElement).value =
+    "bob-the-brave";
+  (top().querySelector("form") as HTMLFormElement).requestSubmit();
+  await settle();
+  return server;
+}
+
+test("startApp: Go opens the team picker for the player found, with civs.xml's teams and how many games you have with them; Create! starts the game behind Creating, then goes back to your games", async () => {
+  mock.method(Math, "random", () => 0);
+  let created!: (response: Response) => void;
+  const server = await openTeamPicker(
+    () => new Promise((resolve) => (created = resolve)),
+  );
+  try {
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      'create-game "Create a Game" (covered)',
+      'new-game "Start game with Bob-the-Brave"',
+    ]);
+    equal(location.search, "?screen=new-game&opponent=Bob-the-Brave");
+    // Two teams: Random between them, and the strip starts on it.
+    deepEqual(
+      [...top().querySelectorAll(".select-team-emblem")].map((img) =>
+        img.getAttribute("src"),
+      ),
+      [
+        "HeroAcademySteam/data/UI/Hum-Emblem-hd.png",
+        "HeroAcademySteam/data/UI/Random-Emblem-hd.png",
+        "HeroAcademySteam/data/UI/OR-Emblem-hd.png",
+      ],
+    );
+    equal(top().querySelector(".select-team-name")!.textContent, "Random");
+    equal(
+      top().querySelector(".select-team-current-games")!.textContent,
+      "You have one active game with Bob-the-Brave.",
+    );
+
+    // Create!, with Random picked: a team at random (Math.random 0: the first).
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Creating]",
+    );
+    deepEqual(server.requests.at(-1), {
+      method: "POST",
+      url: "/games",
+      body: { opponent: "Bob-the-Brave", team: "humans" },
+    });
+    created(Response.json({ game: BOBS_GAME }, { status: 201 }));
+    await settle();
+    await settle();
+  } finally {
+    server.restore();
+  }
+  ok(!loadingShown());
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  equal(location.search, "?screen=games");
+  // Back on the games list, it fetches them again: the new one's there.
+  deepEqual(server.requests.at(-1), {
+    method: "GET",
+    url: "/games",
+    body: undefined,
+  });
+  deepEqual(
+    [...top().querySelectorAll(".games-opponent")].map(
+      (name) => name.textContent,
+    ),
+    ["Bob-the-Brave", "Cyrano", "Bob-the-Brave"],
+  );
+  clearStorage();
+});
+
+const MATCHED_GAME = {
+  ...BOBS_GAME,
+  id: "g-9",
+  method: "matchmade",
+  turn: 1,
+  winner: null,
+  you: 1,
+  players: [
+    { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
+    { seat: 1, nickname: "Ada_99", team: "humans" },
+  ],
+};
+
+/** Ada's game still waiting for a random opponent. */
+const WAITING_GAME = {
+  ...MATCHED_GAME,
+  id: "g-10",
+  you: 0,
+  players: [{ seat: 0, nickname: "Ada_99", team: "humans" }],
+};
+
+/** Signed in on your games, through Create Game and Random Opponent to the team picker; `found` answers Search!, and `one` a fetch of a game. */
+async function openRandomPicker(
+  found: () => Response | Promise<Response>,
+  one: () => Response = () => new Response("", { status: 404 }),
+) {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  const server = fakeGamesServer((_method, url) =>
+    url === "/matchmaking"
+      ? found()
+      : url === "/games"
+        ? Response.json({ games: [BOBS_GAME] })
+        : one(),
+  );
+  (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+  await settle();
+  (top().querySelector("[data-action=random]") as HTMLElement).click();
+  await settle();
+  return server;
+}
+
+const pressSearch = () =>
+  (top().querySelector(".select-team-create") as HTMLElement).click();
+
+test("startApp: Random Opponent opens the team picker for one, asking the server nothing; Search! asks for one behind Searching, and with no one waiting goes back to your games, the new one among them, and no more said", async () => {
+  let answer!: (response: Response) => void;
+  const server = await openRandomPicker(
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  try {
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      'create-game "Create a Game" (covered)',
+      'new-game "Find a random opponent"',
+    ]);
+    equal(location.search, "?screen=random-opponent");
+    deepEqual(server.requests, []);
+
+    pressSearch();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Searching]",
+    );
+    equal(server.requests.length, 1);
+    equal(server.requests[0]!.method, "POST");
+    equal(server.requests[0]!.url, "/matchmaking");
+    ok(
+      ["humans", "orcs"].includes(
+        (server.requests[0]!.body as { team: string }).team,
+      ),
+    );
+    answer(
+      Response.json({ status: "queued", game: WAITING_GAME }, { status: 201 }),
+    );
+    await settle();
+    await settle();
+    ok(!loadingShown());
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(server.requests.at(-1)!.url, "/games");
+    equal(top().querySelectorAll(".games-game").length, 1);
+    equal(top().querySelector(".toast")!.textContent, "");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Quick Game opens the random opponent's team picker straight over your games, where Cancel goes back", async () => {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  const server = fakeGamesServer(() => Response.json({ games: [] }));
+  try {
+    (top().querySelector("[data-action=quick-game]") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      'new-game "Find a random opponent"',
+    ]);
+    equal(location.search, "?screen=random-opponent");
+    deepEqual(server.requests, []);
+    (top().querySelector(".select-team-cancel") as HTMLElement).click();
+    await settle();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: cancelling a game waiting for a random opponent asks the server behind Canceling, then shows your games without it; refused, says why - told you're signed out, it forgets you", async () => {
+  let games: unknown[] = [WAITING_GAME];
+  let answer!: (response: Response) => void;
+  const server = fakeGamesServer((_method, url) =>
+    url === "/games"
+      ? Response.json({ games })
+      : new Promise((resolve) => (answer = resolve)),
+  );
+  const toast = () => top().querySelector(".toast")!.textContent;
+  const cancel = async (response: Response) => {
+    (top().querySelector(".games-game") as HTMLElement).click();
+    (top().querySelector(".games-cancel-game") as HTMLElement).click();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Canceling]",
+    );
+    const { method, url } = server.requests.at(-1)!;
+    equal(`${method} ${url}`, `POST /games/${WAITING_GAME.id}/cancel`);
+    answer(response);
+    await settle();
+    await settle();
+    ok(!loadingShown());
+  };
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    await cancel(Response.json({ error: "not-waiting" }, { status: 409 }));
+    equal(toast(), "[Too late to cancel: an opponent has already joined!]");
+    equal(top().querySelectorAll(".games-game").length, 1);
+    await cancel(new Response("", { status: 401 }));
+    equal(toast(), "Not logged in.");
+    equal(localStorage.getItem(PLAYER_KEY), null);
+    clearStorage();
+
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    games = [];
+    await cancel(new Response(null, { status: 204 }));
+    equal(server.requests.at(-1)!.url, "/games");
+    equal(top().querySelectorAll(".games-game").length, 0);
+    equal(toast(), "");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Search! that finds someone waiting goes back to your games and straight on to the game's board, with the battle cry; its back goes to your games, fetched afresh", async () => {
+  const server = await openRandomPicker(
+    () =>
+      Response.json({ status: "matched", game: MATCHED_GAME }, { status: 201 }),
+    () =>
+      Response.json({
+        game: MATCHED_GAME,
+        tiles: { rack: ["knight"], deck: [] },
+        board: null,
+        opponentHolding: true,
+      }),
+  );
+  try {
+    sounds.length = 0;
+    pressSearch();
+    await settle();
+    await settle();
+    await settle();
+    // The list isn't fetched on the way through.
+    deepEqual(
+      server.requests.map(({ method, url }) => `${method} ${url}`),
+      ["POST /matchmaking", "GET /games/g-9"],
+    );
+    deepEqual(
+      sounds.map((sound) => sound.file),
+      ["HeroAcademySteam/data/sound/UI_Front_End_Begin_Battle.mp3"],
+    );
+    equal(location.search, "?screen=game&id=g-9");
+    const board = games.at(-1)!;
+    equal(board.options.player, 1);
+    equal(board.options.civName, "humans");
+    equal(board.options.opponentCivName, "orcs");
+    equal(board.options.yourTurn, true);
+    board.load();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+
+    window.history.back();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(server.requests.at(-1)!.url, "/games");
+    equal(location.search, "?screen=games");
+    equal(top().querySelector(".toast")!.textContent, "");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Search! that fails says why on the picker, and stays there; told you're signed out, it forgets you", async () => {
+  const cases: [() => Response, string, boolean][] = [
+    [
+      () => new Response("down", { status: 503 }),
+      "[Failed to queue you for matchmaking.  Please try again later.]",
+      true,
+    ],
+    [() => new Response("", { status: 401 }), "Not logged in.", false],
+  ];
+  for (const [response, message, stillSignedIn] of cases) {
+    const server = await openRandomPicker(response);
+    try {
+      pressSearch();
+      await settle();
+    } finally {
+      server.restore();
+    }
+    equal(frame().at(-1), 'new-game "Find a random opponent"');
+    equal(top().querySelector(".toast")!.textContent, message);
+    equal(localStorage.getItem(PLAYER_KEY) !== null, stillSignedIn, message);
+    clearStorage();
+  }
+  setSearch("");
+});
+
+test("startApp: the random opponent picker's address, signed out, is the home screen", async () => {
+  await startSignedIn("?screen=random-opponent", null);
+  deepEqual(frame(), ["home"]);
+  setSearch("");
+});
+
+test("startApp: your games come from the games server behind Retrieving Games, each with its teams' symbols from civs.xml", async () => {
+  let answer!: (response: Response) => void;
+  const server = fakeGamesServer(
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    ok(loadingShown(), "the indicator is up while it asks");
+    // Looked up in the string table (this page's has no entry for it).
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Retrieving Games]",
+    );
+    deepEqual(server.requests, [
+      { method: "GET", url: "/games", body: undefined },
+    ]);
+    answer(Response.json({ games: [BOBS_GAME] }));
+    await settle();
+  } finally {
+    server.restore();
+  }
+  ok(!loadingShown());
+  const row = top().querySelector(".games-game")!;
+  equal(row.querySelector(".games-opponent")!.textContent, "Bob-the-Brave");
+  deepEqual(
+    [...row.querySelectorAll(".games-symbol")].map((img) =>
+      img.getAttribute("src"),
+    ),
+    [
+      "HeroAcademySteam/data/UI/OR-Symbol-hd.png",
+      "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png",
+    ],
+  );
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: your games that can't be fetched say so on the games screen; told you're signed out, it says that and forgets you", async () => {
+  const cases: [() => Response, string, boolean][] = [
+    [
+      () => new Response("down", { status: 503 }),
+      "Failed to retrieve games. Please try again later.",
+      true,
+    ],
+    [
+      () =>
+        Response.json(
+          { error: "not-signed-in", message: "Not logged in." },
+          { status: 401 },
+        ),
+      "Not logged in.",
+      false,
+    ],
+  ];
+  for (const [response, message, stillSignedIn] of cases) {
+    const server = fakeGamesServer(response);
+    try {
+      await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+      await settle();
+    } finally {
+      server.restore();
+    }
+    equal(top().querySelector(".toast")!.textContent, message);
+    equal(localStorage.getItem(PLAYER_KEY) !== null, stillSignedIn, message);
+    // Signed out, the watch on their games stops too.
+    equal(server.waits[0]!.signal.aborted, !stillSignedIn, message);
+    clearStorage();
+  }
+  setSearch("");
+});
+
+const ADAS_TILES = { rack: ["axe", null, "witch"], deck: ["spear"] };
+
+/** Signed in on your games, with Bob's game listed, and the server answering a fetch of it with `one`. */
+async function gamesWithBob(one: () => Response | Promise<Response>) {
+  const server = fakeGamesServer((method, url) =>
+    url === "/games"
+      ? Response.json({ games: [BOBS_GAME] })
+      : url === "/games/g-1"
+        ? one()
+        : new Response("", { status: 404 }),
+  );
+  const stack = await startSignedIn("?screen=games", {
+    id: "id-1",
+    nickname: "Ada_99",
+  });
+  await settle();
+  return Object.assign(server, { stack });
+}
+
+test("startApp: a game's row fetches the game behind Loading Game..., then opens its board with the battle cry - the board, your team and the tiles the server dealt you; its back goes back to your games", async () => {
+  let answer!: (response: Response) => void;
+  const server = await gamesWithBob(
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  try {
+    sounds.length = 0;
+    (top().querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Loading Game...]",
+    );
+    deepEqual(server.requests.at(-1), {
+      method: "GET",
+      url: "/games/g-1",
+      body: undefined,
+    });
+    answer(
+      Response.json({
+        game: BOBS_GAME,
+        tiles: ADAS_TILES,
+        board: null,
+        opponentHolding: false,
+      }),
+    );
+    await settle();
+    // The board loads behind the indicator, over the list.
+    ok(loadingShown());
+    deepEqual(
+      sounds.map((sound) => sound.file),
+      ["HeroAcademySteam/data/sound/UI_Front_End_Begin_Battle.mp3"],
+    );
+    equal(location.search, "?screen=game&id=g-1");
+    const game = games.at(-1)!;
+    const { screen, submit, nextGame, rematch, ...options } = game.options;
+    equal(typeof nextGame, "function");
+    equal(typeof rematch, "function");
+    // Ada made the game: home, on the left, her turn; Bob's team isn't
+    // picked yet, and there's no turn to play back before the first. For
+    // whether a turn wins: the game's first, and the server's word that
+    // Bob holds no units.
+    deepEqual(options, {
+      matchBoard: 2,
+      player: 0,
+      civName: "orcs",
+      opponentCivName: undefined,
+      playerName: "Ada_99",
+      opponentName: "Bob-the-Brave",
+      tiles: ADAS_TILES,
+      lastTurn: null,
+      yourTurn: true,
+      ending: undefined,
+      turnNumber: 1,
+      opponentHolding: false,
+    });
+    equal(typeof submit, "function", "with Submit");
+    game.load();
+    await settle();
+    ok(!loadingShown());
+    deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+    const boardEntry = window.history.state;
+
+    screen!.leave();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(game.stops, 1);
+
+    // Forward to it again (this app's stack told of the entry, as the
+    // browser's forward would): the game is fetched afresh, not taken from
+    // the list's earlier fetch.
+    void server.stack.popState(boardEntry);
+    await settle();
+    equal(
+      server.requests.filter((request) => request.url === "/games/g-1").length,
+      2,
+    );
+    answer(Response.json({ game: BOBS_GAME, tiles: ADAS_TILES, board: null }));
+    await settle();
+    games.at(-1)!.load();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a game's Submit sends the turn to the games server behind Submitting..., answering with the rack topped back up - or what went wrong, signed out forgetting you", async () => {
+  let answer!: (response: Response) => void;
+  const server = fakeGamesServer((method, url) =>
+    url === "/games"
+      ? Response.json({ games: [BOBS_GAME] })
+      : url === "/games/g-1"
+        ? Response.json({ game: BOBS_GAME, tiles: ADAS_TILES, board: null })
+        : new Promise((resolve) => (answer = resolve)),
+  );
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    (top().querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    const game = games.at(-1)!;
+    game.load();
+    await settle();
+    const turn = {
+      rack: ["axe", null, null],
+      returned: [],
+      board: { ap: 0 },
+      actions: [],
+    };
+    const sent = game.options.submit!(turn);
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Submitting...]",
+    );
+    deepEqual(server.requests.at(-1), {
+      method: "POST",
+      url: "/games/g-1/turn",
+      body: turn,
+    });
+    const tiles = { rack: ["axe", "witch", "spear"], deck: [] };
+    answer(Response.json({ game: { ...BOBS_GAME, turn: 1 }, tiles }));
+    // The game goes on: no ending.
+    deepEqual(await sent, { tiles, ending: null });
+    await settle();
+    ok(!loadingShown());
+
+    // The server's words when it refuses; signed out, those words too, and
+    // forgotten.
+    const refused = game.options.submit!(turn);
+    await settle();
+    answer(
+      Response.json(
+        { error: "not-your-turn", message: "It isn't your turn in that game." },
+        { status: 409 },
+      ),
+    );
+    equal(await refused, "It isn't your turn in that game.");
+    ok(localStorage.getItem(PLAYER_KEY));
+    const signedOut = game.options.submit!(turn);
+    await settle();
+    answer(
+      Response.json(
+        { error: "not-signed-in", message: "Not logged in." },
+        { status: 401 },
+      ),
+    );
+    equal(await signedOut, "Not logged in.");
+    equal(localStorage.getItem(PLAYER_KEY), null);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a game on the opponent's turn opens its board to look at, Submit waiting", async () => {
+  const server = await gamesWithBob(() =>
+    Response.json({
+      game: { ...BOBS_GAME, turn: 1 },
+      tiles: ADAS_TILES,
+      board: null,
+    }),
+  );
+  try {
+    (top().querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    const game = games.at(-1)!;
+    equal(game.options.yourTurn, false);
+    equal(typeof game.options.submit, "function");
+    game.load();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a game that can't be opened says why on your games: the server failing, an invitation not yet accepted, signed out (which forgets you)", async () => {
+  const cases: [() => Response, string, boolean][] = [
+    [
+      () => new Response("down", { status: 503 }),
+      "Failed to load game. Please try again later.",
+      true,
+    ],
+    [
+      () =>
+        Response.json({
+          game: { ...BOBS_GAME, complete: true },
+          tiles: ADAS_TILES,
+          board: null,
+        }),
+      "Looking back at a declined game isn't built yet.",
+      true,
+    ],
+    [
+      () =>
+        Response.json(
+          { error: "not-signed-in", message: "Not logged in." },
+          { status: 401 },
+        ),
+      "Not logged in.",
+      false,
+    ],
+  ];
+  for (const [one, message, stillSignedIn] of cases) {
+    const server = await gamesWithBob(one);
+    try {
+      const started = games.length;
+      (top().querySelector(".games-game") as HTMLElement).click();
+      await settle();
+      equal(games.length, started, "no board");
+    } finally {
+      server.restore();
+    }
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(top().querySelector(".toast")!.textContent, message);
+    equal(localStorage.getItem(PLAYER_KEY) !== null, stillSignedIn, message);
+    clearStorage();
+  }
+  setSearch("");
+});
+
+/** Bob's last turn: he walked a unit, on the game's fresh board. */
+const LAST_TURN = {
+  seat: 0,
+  board: { units: [], ap: 2 },
+  start: null,
+  actions: [{ kind: "move", from: [1, 1], to: [2, 1] }],
+};
+
+test("startApp: a game's address fetches the game and opens its board, fielding your own seat's team; one that can't be opened shows your games in its place; signed out, the home screen", async () => {
+  // Bob's game, from Ada's side in seat 1, on her turn.
+  const fromSeatOne = {
+    ...BOBS_GAME,
+    you: 1,
+    turn: 1,
+    turnCount: 4,
+    players: [
+      { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
+      { seat: 1, nickname: "Ada_99", team: "humans" },
+    ],
+  };
+  const server = fakeGamesServer((method, url) =>
+    url === "/games/g-1"
+      ? Response.json({
+          game: fromSeatOne,
+          tiles: ADAS_TILES,
+          board: LAST_TURN,
+          opponentHolding: true,
+        })
+      : url === "/games"
+        ? Response.json({ games: [BOBS_GAME] })
+        : new Response("", { status: 404 }),
+  );
+  try {
+    await startSignedIn("?screen=game&id=g-1", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    await settle();
+    const game = games.at(-1)!;
+    const { screen, submit, nextGame, rematch, ...options } = game.options;
+    equal(typeof nextGame, "function");
+    equal(typeof rematch, "function");
+    // Away, on the right, against Bob's orcs, his last turn played back:
+    // four turns in, so this is the fifth.
+    deepEqual(options, {
+      matchBoard: 2,
+      player: 1,
+      civName: "humans",
+      opponentCivName: "orcs",
+      playerName: "Ada_99",
+      opponentName: "Bob-the-Brave",
+      tiles: ADAS_TILES,
+      lastTurn: LAST_TURN,
+      yourTurn: true,
+      ending: undefined,
+      turnNumber: 5,
+      opponentHolding: true,
+    });
+    equal(typeof submit, "function");
+    game.load();
+    await settle();
+    deepEqual(frame(), ["board"]);
+    // Back from it goes up to your games.
+    screen!.leave();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+
+    const started = games.length;
+    await startSignedIn("?screen=game&id=g-9", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    await settle();
+    equal(games.length, started, "no board");
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+  } finally {
+    server.restore();
+  }
+  await startSignedIn("?screen=game&id=g-1", null);
+  deepEqual(frame(), ["home"]);
+  clearStorage();
+  setSearch("");
+});
+
+/** Bob's game from Ada's side (seat 1), on his turn: she's had the game's first. */
+const WAITING_ON_BOB = {
+  ...BOBS_GAME,
+  you: 1,
+  turn: 0,
+  turnCount: 1,
+  players: [
+    { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
+    { seat: 1, nickname: "Ada_99", team: "humans" },
+  ],
+};
+/** The same game opened again once Bob's had his turn: hers, with his to play back. */
+const BOBS_TURN_TAKEN = {
+  game: { ...WAITING_ON_BOB, turn: 1, turnCount: 2 },
+  tiles: ADAS_TILES,
+  board: LAST_TURN,
+};
+const ADA = { id: "id-1", nickname: "Ada_99" };
+/**
+ * Answers for the watch's waits, each held until the test sends it, in
+ * the order they were asked for.
+ */
+function heldWaits() {
+  const held: ((response: Response) => void)[] = [];
+  return {
+    wait: () => new Promise<Response>((resolve) => held.push(resolve)),
+    /** Answers the oldest wait still out: the player's `games`, at `version`. */
+    send: (games: unknown[], version: number) =>
+      held.shift()!(Response.json({ games, version })),
+    /** How many waits are out. */
+    out: () => held.length,
+  };
+}
+
+/** Bob's game g-1 for its board, from each fetch of it in turn. */
+const fetchesOfG1 =
+  (...answers: unknown[]) =>
+  (method: string, url: string) =>
+    url === "/games/g-1"
+      ? Response.json(answers.shift())
+      : new Response("", { status: 404 });
+
+test("startApp: signed in, the player's games are watched on the server from the start - from before the first, then past each change; a wait that runs out asks again at once, one that fails 5s later; signed out, it stops and forgets the player", async () => {
+  const answers: (() => Response)[] = [
+    () => Response.json({ games: [BOBS_GAME], version: 7 }),
+    () => new Response(null, { status: 204 }),
+    () => new Response("", { status: 500 }),
+    () => new Response("", { status: 401 }),
+  ];
+  const server = fakeGamesServer(
+    () => new Response("", { status: 404 }),
+    () => answers.shift()!(),
+  );
+  pauses.length = 0;
+  try {
+    await startSignedIn("", ADA);
+    await settle();
+    deepEqual(
+      server.waits.map((wait) => wait.after),
+      [0, 7, 7],
+    );
+    deepEqual(
+      pauses.map((p) => p.ms),
+      [5000],
+    );
+    equal((await import("../app.js")).GAMES_WAIT_RETRY_MS, 5000);
+    pauses[0]!.end();
+    await settle();
+    deepEqual(
+      server.waits.map((wait) => wait.after),
+      [0, 7, 7, 7],
+    );
+    equal(pauses.length, 1, "signed out: no pause");
+    equal(localStorage.getItem(PLAYER_KEY), null);
+    deepEqual(server.requests, [], "nothing else asked");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+});
+
+test("startApp: signing in starts the watch on the player's games; Log Out stops it - a wait given up on, a pause going nowhere - and forgets them, for Next Game too", async () => {
+  // Her games: one on her turn to go to next. Then a wait that fails.
+  const answers: (() => Response)[] = [
+    () =>
+      Response.json({
+        games: [WAITING_ON_BOB, { ...WAITING_ON_BOB, id: "g-2", turn: 1 }],
+        version: 1,
+      }),
+    () => new Response("", { status: 500 }),
+  ];
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games/g-1"
+        ? Response.json({
+            game: WAITING_ON_BOB,
+            tiles: ADAS_TILES,
+            board: null,
+          })
+        : new Response("", { status: 404 }),
+    () => (answers.shift() ?? (() => new Promise<Response>(() => {})))(),
+  );
+  pauses.length = 0;
+  const logIn = async () => {
+    const signIn = fakeSignIn();
+    try {
+      (top().querySelector("[data-action=login]") as HTMLElement).click();
+      await signIn.finish();
+      while (
+        top().querySelector(".settings-title")!.textContent === "Settings"
+      ) {
+        await settle();
+      }
+    } finally {
+      signIn.restore();
+    }
+  };
+  const logOut = async () => {
+    (top().querySelector("[data-action=log-out]") as HTMLElement).click();
+    await settle();
+  };
+  try {
+    const stack = await startSignedIn("?screen=game&id=g-1", ADA);
+    games.at(-1)!.load();
+    await settle();
+    ok(await games.at(-1)!.options.nextGame!(), "g-2's there to go to");
+    equal(server.waits.length, 2);
+    equal(pauses.length, 1, "the second wait failed");
+
+    // Logged out while it's paused, then in again: watched from before
+    // the first again, and the old pause goes nowhere.
+    await stack.push({ screen: "settings" });
+    await settle();
+    await logOut();
+    await logIn();
+    pauses[0]!.end();
+    await settle();
+    deepEqual(
+      server.waits.map((wait) => wait.after),
+      [0, 1, 0],
+    );
+    // Its games not in yet, and the last ones forgotten: no Next Game.
+    void stack.push({ screen: "game", id: "g-1" });
+    await settle();
+    games.at(-1)!.load();
+    await settle();
+    equal(await games.at(-1)!.options.nextGame!(), null);
+
+    // Logged out while it waits: the wait's given up on, with no pause.
+    await stack.back();
+    await settle();
+    equal(server.waits[2]!.signal.aborted, false);
+    await logOut();
+    equal(server.waits[2]!.signal.aborted, true);
+    equal(pauses.length, 1);
+    equal(server.waits.length, 3);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a board on the opponent's turn opens again in its place once the player's games have their turn in - no slide - to play it back; other changes are told to the board, for its Next Game", async () => {
+  const watch = heldWaits();
+  const server = fakeGamesServer(
+    fetchesOfG1(
+      { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+      BOBS_TURN_TAKEN,
+    ),
+    watch.wait,
+  );
+  try {
+    await startSignedIn("?screen=game&id=g-1", ADA);
+    await settle();
+    const waiting = games.at(-1)!;
+    equal(waiting.options.yourTurn, false);
+    waiting.load();
+    await settle();
+    // Another game's changed: g-1's as it opened.
+    watch.send([WAITING_ON_BOB, ADAS_OTHER_GAMES[2]], 3);
+    await settle();
+    equal(waiting.changes, 1, "told");
+    equal(games.at(-1), waiting, "not opened again");
+
+    const entries = window.history.length;
+    const slides = animations;
+    watch.send([BOBS_TURN_TAKEN.game, ADAS_OTHER_GAMES[2]], 4);
+    await settle();
+    const replayed = games.at(-1)!;
+    notEqual(replayed, waiting);
+    deepEqual(
+      [replayed.options.lastTurn, replayed.options.yourTurn],
+      [LAST_TURN, true],
+    );
+    // Told again before it's in: it's opened just the once.
+    watch.send([BOBS_TURN_TAKEN.game], 5);
+    await settle();
+    equal(games.at(-1), replayed);
+    replayed.load();
+    await settle();
+    deepEqual(frame(), ["board"]);
+    equal(waiting.stops, 1, "the old board's game stopped");
+    equal(waiting.changes, 1, "and not told of it");
+    equal(window.history.length, entries, "in its place");
+    equal(animations, slides, "no slide");
+
+    // The same turn again is nothing new to the new board.
+    watch.send([BOBS_TURN_TAKEN.game], 6);
+    await settle();
+    equal(games.at(-1), replayed);
+    equal(replayed.changes, 1);
+    equal(waiting.changes, 1, "the old board isn't told any more");
+    equal(server.requests.filter((r) => r.url === "/games/g-1").length, 2);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: the player's own turn sent doesn't open their board again - it's told, for its Next Game - nor does a list without its game", async () => {
+  const watch = heldWaits();
+  const server = fakeGamesServer(
+    fetchesOfG1({ game: BOBS_GAME, tiles: ADAS_TILES, board: null }),
+    watch.wait,
+  );
+  try {
+    await startSignedIn("?screen=game&id=g-1", ADA);
+    await settle();
+    const board = games.at(-1)!;
+    equal(board.options.yourTurn, true);
+    board.load();
+    await settle();
+    // Her turn in: a turn on, Bob's to take.
+    watch.send([{ ...BOBS_GAME, turn: 1, turnCount: 1 }], 2);
+    await settle();
+    watch.send([], 3);
+    await settle();
+    equal(games.at(-1), board);
+    equal(board.changes, 2);
+    deepEqual(frame(), ["board"]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: once a board's game is over - turned down, say - the games list takes the board's place; a board that never loaded too", async () => {
+  const over = { ...WAITING_ON_BOB, complete: true };
+  for (const loads of [true, false]) {
+    const watch = heldWaits();
+    const server = fakeGamesServer(
+      fetchesOfG1(
+        { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+        { game: over, tiles: ADAS_TILES, board: null },
+      ),
+      watch.wait,
+    );
+    const logError = console.error;
+    console.error = () => {};
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      if (loads) games.at(-1)!.load();
+      else games.at(-1)!.fail();
+      await settle();
+      // A change that isn't one for it: a board that never loaded has
+      // nothing to tell.
+      watch.send([WAITING_ON_BOB], 1);
+      await settle();
+      deepEqual(frame(), ["board"]);
+      watch.send([over], 2);
+      await settle();
+      deepEqual(frame(), [`games "Ada_99's Games"`], String(loads));
+    } finally {
+      console.error = logError;
+      server.restore();
+    }
+  }
+  clearStorage();
+  setSearch("");
+});
+
+/** Bob's game from Ada's side, won - by `winner` - on Bob's second turn. */
+const wonBy = (winner: number) => ({
+  ...WAITING_ON_BOB,
+  turn: 1,
+  turnCount: 2,
+  complete: true,
+  outcome: "won",
+  winner,
+});
+
+test("startApp: a won game opens its board on nobody's turn, its last turn played back, then its ending - the player's victory or defeat - and the watch's word that it's over doesn't open it again", async () => {
+  for (const [winner, ending] of [
+    [1, "victory"],
+    [0, "defeat"],
+  ] as const) {
+    const watch = heldWaits();
+    const won = wonBy(winner);
+    const server = fakeGamesServer(
+      fetchesOfG1({ game: won, tiles: ADAS_TILES, board: LAST_TURN }),
+      watch.wait,
+    );
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      const game = games.at(-1)!;
+      deepEqual(
+        [game.options.yourTurn, game.options.ending, game.options.lastTurn],
+        [false, ending, LAST_TURN],
+      );
+      game.load();
+      await settle();
+      watch.send([won], 1);
+      await settle();
+      equal(games.at(-1), game, ending);
+      deepEqual(frame(), ["board"]);
+    } finally {
+      server.restore();
+    }
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a finished game's Rematch, from your games, opens the team picker for a rematch with its opponent over the board, fetching only the games line; Cancel goes back to the board as it was; Rematch! starts a game with them behind Creating, saying which game it's a rematch of, then goes back to your games", async () => {
+  mock.method(Math, "random", () => 0);
+  let created!: (response: Response) => void;
+  const fetchG1 = fetchesOfG1({
+    game: wonBy(1),
+    tiles: ADAS_TILES,
+    board: LAST_TURN,
+  });
+  const server = fakeGamesServer((method, url) =>
+    method === "POST" && url === "/games"
+      ? new Promise<Response>((resolve) => (created = resolve))
+      : url === "/games"
+        ? Response.json({ games: [wonBy(1)], version: 1 })
+        : fetchG1(method, url),
+  );
+  try {
+    const stack = await startSignedIn("?screen=games", ADA);
+    void stack.push({ screen: "game", id: "g-1" });
+    await settle();
+    const game = games.at(-1)!;
+    game.load();
+    await settle();
+    const asked = server.requests.length;
+    equal(game.hides, 0);
+    game.options.rematch!();
+    await settle();
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      "board (covered)",
+      'new-game "Invite Bob-the-Brave to play again"',
+    ]);
+    // Left for the picker: its win/lose theme stops.
+    equal(game.hides, 1);
+    equal(location.search, "?screen=rematch&id=g-1&opponent=Bob-the-Brave");
+    equal(top().querySelector(".select-team-title")!.textContent, "Rematch");
+    equal(top().querySelector(".select-team-create")!.textContent, "Rematch!");
+    // The finished game isn't an active one.
+    equal(
+      top().querySelector(".select-team-current-games")!.textContent,
+      "You have no active games with Bob-the-Brave.",
+    );
+    deepEqual(
+      server.requests.slice(asked).map((r) => `${r.method} ${r.url}`),
+      ["GET /games"],
+    );
+
+    (top().querySelector(".select-team-cancel") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+    equal(games.at(-1), game);
+    equal(game.stops, 0);
+
+    game.options.rematch!();
+    await settle();
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Creating]",
+    );
+    deepEqual(server.requests.at(-1), {
+      method: "POST",
+      url: "/games",
+      body: { opponent: "Bob-the-Brave", team: "humans", rematchOf: "g-1" },
+    });
+    created(Response.json({ game: BOBS_GAME }, { status: 201 }));
+    await settle();
+    await settle();
+    ok(!loadingShown());
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(location.search, "?screen=games");
+    equal(game.stops, 1);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a Rematch! from a finished game's board opened by its address leaves no board behind - it's stopped, and your games are all that's on the page", async () => {
+  mock.method(Math, "random", () => 0);
+  const fetchG1 = fetchesOfG1({
+    game: wonBy(1),
+    tiles: ADAS_TILES,
+    board: LAST_TURN,
+  });
+  const server = fakeGamesServer((method, url) =>
+    method === "POST" && url === "/games"
+      ? Response.json({ game: BOBS_GAME }, { status: 201 })
+      : url === "/games"
+        ? Response.json({ games: [wonBy(1)], version: 1 })
+        : fetchG1(method, url),
+  );
+  try {
+    await startSignedIn("?screen=game&id=g-1", ADA);
+    const game = games.at(-1)!;
+    game.load();
+    await settle();
+    game.options.rematch!();
+    await settle();
+    deepEqual(frame(), [
+      "board (covered)",
+      'new-game "Invite Bob-the-Brave to play again"',
+    ]);
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(location.search, "?screen=games");
+    equal(game.stops, 1);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a rematch's address opens its team picker for the opponent it names, with no fetch of the game; its back goes to that game's board; signed out, the home screen", async () => {
+  const server = fakeGamesServer(
+    fetchesOfG1({ game: wonBy(0), tiles: ADAS_TILES, board: LAST_TURN }),
+  );
+  try {
+    await startSignedIn("?screen=rematch&id=g-1&opponent=Bob-the-Brave", ADA);
+    deepEqual(frame(), ['new-game "Invite Bob-the-Brave to play again"']);
+    ok(!server.requests.some((request) => request.url === "/games/g-1"));
+    (top().querySelector(".select-team-cancel") as HTMLElement).click();
+    await settle();
+    games.at(-1)!.load();
+    await settle();
+    deepEqual(frame(), ["board"]);
+    equal(location.search, "?screen=game&id=g-1");
+  } finally {
+    server.restore();
+  }
+  await startSignedIn("?screen=rematch&id=g-1&opponent=Bob-the-Brave", null);
+  deepEqual(frame(), ["home"]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a Submit that wins answers with the player's victory, and the board stays up for it - the watch's word that the game's over, before the answer or after, doesn't open it again", async () => {
+  const watch = heldWaits();
+  let answer!: (response: Response) => void;
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games/g-1"
+        ? Response.json({
+            game: BOBS_TURN_TAKEN.game,
+            tiles: ADAS_TILES,
+            board: LAST_TURN,
+          })
+        : new Promise((resolve) => (answer = resolve)),
+    watch.wait,
+  );
+  try {
+    await startSignedIn("?screen=game&id=g-1", ADA);
+    await settle();
+    const game = games.at(-1)!;
+    equal(game.options.yourTurn, true);
+    game.load();
+    await settle();
+    const sent = game.options.submit!({
+      rack: ["axe", null, null],
+      returned: [],
+      board: { ap: 0 },
+      actions: [],
+    });
+    await settle();
+    // Told before the answer's in, as it can be.
+    const won = { ...wonBy(1), turn: 0, turnCount: 3 };
+    watch.send([won], 1);
+    await settle();
+    equal(games.at(-1), game, "not while it's sending");
+    answer(Response.json({ game: won, tiles: ADAS_TILES }));
+    deepEqual(await sent, { tiles: ADAS_TILES, ending: "victory" });
+    watch.send([won], 2);
+    await settle();
+    equal(games.at(-1), game, "nor once it's sent");
+    deepEqual(frame(), ["board"]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a board on the opponent's turn whose game they win opens again: the winning turn played back, then the player's defeat - opened on their turn, or come to it by the player's own Submit", async () => {
+  for (const submits of [false, true]) {
+    const watch = heldWaits();
+    const g1 = fetchesOfG1(
+      submits
+        ? { game: BOBS_TURN_TAKEN.game, tiles: ADAS_TILES, board: LAST_TURN }
+        : { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+      { game: wonBy(0), tiles: ADAS_TILES, board: LAST_TURN },
+    );
+    const server = fakeGamesServer(
+      (method, url) =>
+        url === "/games/g-1/turn"
+          ? Response.json({
+              game: { ...WAITING_ON_BOB, turnCount: 3 },
+              tiles: ADAS_TILES,
+            })
+          : g1(method, url),
+      watch.wait,
+    );
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      const waiting = games.at(-1)!;
+      waiting.load();
+      await settle();
+      if (submits) {
+        const sent = await waiting.options.submit!({
+          rack: ["axe", null, null],
+          returned: [],
+          board: { ap: 0 },
+          actions: [],
+        });
+        deepEqual(sent, { tiles: ADAS_TILES, ending: null });
+      }
+      watch.send([wonBy(0)], 1);
+      await settle();
+      const lost = games.at(-1)!;
+      notEqual(lost, waiting, String(submits));
+      deepEqual(
+        [lost.options.yourTurn, lost.options.ending, lost.options.lastTurn],
+        [false, "defeat", LAST_TURN],
+      );
+    } finally {
+      server.restore();
+    }
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a board built once its game has moved on opens again at once; one built before still watches it", async () => {
+  const watch = heldWaits();
+  const g1 = fetchesOfG1(
+    { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+    BOBS_TURN_TAKEN,
+    // Fetched as it was, after the list had Bob's turn in.
+    { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+    BOBS_TURN_TAKEN,
+  );
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games"
+        ? Response.json({ games: [WAITING_ON_BOB] })
+        : g1(method, url),
+    watch.wait,
+  );
+  try {
+    await startSignedIn("?screen=games", ADA);
+    watch.send([WAITING_ON_BOB], 1);
+    await settle();
+    (top().querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    const waiting = games.at(-1)!;
+    waiting.load();
+    await settle();
+    watch.send([BOBS_TURN_TAKEN.game], 2);
+    await settle();
+    const replayed = games.at(-1)!;
+    notEqual(replayed, waiting);
+    equal(replayed.options.yourTurn, true);
+    replayed.load();
+    await settle();
+
+    // Back on the list, and into the game again from a fetch behind the list.
+    (replayed.options.screen as { leave(): void }).leave();
+    await settle();
+    (top().querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    const stale = games.at(-1)!;
+    equal(stale.options.yourTurn, false);
+    stale.load();
+    await settle();
+    const again = games.at(-1)!;
+    notEqual(again, stale);
+    equal(again.options.yourTurn, true);
+    again.load();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+    equal(stale.stops, 1);
+    equal(stale.changes, 0);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: your games list shows the player's games as they change while it's up, at its next look for them, keeping its teams' symbols", async () => {
+  const watch = heldWaits();
+  const cyranos = {
+    ...BOBS_GAME,
+    id: "g-2",
+    players: [
+      { seat: 0, nickname: "Ada_99", team: "orcs" },
+      { seat: 1, nickname: "Cyrano", team: null },
+    ],
+  };
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games"
+        ? Response.json({ games: [BOBS_GAME] })
+        : url === "/games/g-1"
+          ? Response.json({ game: BOBS_GAME, tiles: ADAS_TILES, board: null })
+          : new Response("", { status: 404 }),
+    watch.wait,
+  );
+  const names = (screen: Element) =>
+    [...screen.querySelectorAll(".games-opponent")].map(
+      (name) => name.textContent,
+    );
+  try {
+    await startSignedIn("?screen=games", ADA);
+    await settle();
+    const list = top();
+    deepEqual(names(list), ["Bob-the-Brave"]);
+    watch.send([BOBS_GAME, cyranos], 1);
+    await settle();
+    deepEqual(names(list), ["Bob-the-Brave"]);
+    mock.timers.tick(TOLD_GAMES_TICK_MS);
+    deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
+    equal(
+      list.querySelector(".games-symbol")!.getAttribute("src"),
+      "HeroAcademySteam/data/UI/OR-Symbol-hd.png",
+    );
+
+    // Covered by a game's board: left as it is.
+    (list.querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    const board = games.at(-1)!;
+    board.load();
+    await settle();
+    watch.send([BOBS_GAME, cyranos, { ...cyranos, id: "g-3" }], 2);
+    await settle();
+    mock.timers.tick(2000);
+    deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
+    equal(board.changes, 1, "the board is told instead");
+
+    // Back on it, it fetches them again, and is told again.
+    (games.at(-1)!.options.screen as { leave(): void }).leave();
+    await settle();
+    equal(top(), list);
+    deepEqual(names(list), ["Bob-the-Brave"]);
+    watch.send([BOBS_GAME, cyranos], 3);
+    await settle();
+    // Looking every 5s from when it came back, and only then.
+    mock.timers.tick(TOLD_GAMES_TICK_MS - 1);
+    deepEqual(names(list), ["Bob-the-Brave"]);
+    mock.timers.tick(1);
+    deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
+    equal(board.changes, 1, "the board that's gone isn't");
+
+    // Gone: no more.
+    (list.querySelector(".games-back") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), ["home"]);
+    watch.send([BOBS_GAME], 4);
+    await settle();
+    mock.timers.tick(TOLD_GAMES_TICK_MS);
+    deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+/** Bob's invitation to Ada: his game, from her side in seat 1, her move, her team not yet picked. */
+const BOBS_INVITATION = {
+  ...BOBS_GAME,
+  you: 1,
+  turn: 1,
+  players: [
+    { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
+    { seat: 1, nickname: "Ada_99", team: null },
+  ],
+};
+
+/** Ada's other games, as a list has them: finished, on its opponent's turn, then two on hers. */
+const ADAS_OTHER_GAMES = [
+  { ...WAITING_ON_BOB, id: "g-3", turn: 1, complete: true },
+  { ...WAITING_ON_BOB, id: "g-4", turn: 0 },
+  { ...WAITING_ON_BOB, id: "g-2", turn: 1 },
+  { ...WAITING_ON_BOB, id: "g-5", turn: 1 },
+];
+
+/**
+ * Ada's board for g-1, on Bob's turn, with her games as the watch has
+ * them - `list`, or none yet for null - and the server answering the rest
+ * with `answer`; and its Next Game asked about.
+ */
+async function waitingWithNextGame(
+  list: unknown[] | null,
+  answer: (url: string) => Response | Promise<Response> = () =>
+    new Response("", { status: 404 }),
+) {
+  let answered = false;
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games/g-1"
+        ? Response.json({
+            game: WAITING_ON_BOB,
+            tiles: ADAS_TILES,
+            board: null,
+          })
+        : answer(url),
+    // Answering its first wait only.
+    () => {
+      if (!list || answered) return new Promise<Response>(() => {});
+      answered = true;
+      return Response.json({ games: list, version: 1 });
+    },
+  );
+  await startSignedIn("?screen=game&id=g-1", ADA);
+  await settle();
+  const board = games.at(-1)!;
+  board.load();
+  await settle();
+  return { server, board, next: await board.options.nextGame!() };
+}
+
+test("startApp: a board's Next Game is the player's first game on their own turn but this one, from their games as last watched; going there fetches it behind Loading Game... and opens it in the board's place", async () => {
+  let fetched!: (response: Response) => void;
+  const { server, board, next } = await waitingWithNextGame(
+    // g-1 as it was before her turn was in: hers.
+    [{ ...WAITING_ON_BOB, turn: 1, turnCount: 0 }, ...ADAS_OTHER_GAMES],
+    (url) =>
+      url === "/games/g-2"
+        ? new Promise<Response>((resolve) => (fetched = resolve))
+        : new Response("", { status: 404 }),
+  );
+  try {
+    ok(next);
+    const entries = window.history.length;
+    next!();
+    await settle();
+    ok(loadingShown());
+    equal(server.requests.at(-1)!.url, "/games/g-2");
+    fetched(
+      Response.json({
+        game: { ...WAITING_ON_BOB, id: "g-2", turn: 1, board: 4 },
+        tiles: ADAS_TILES,
+        board: null,
+      }),
+    );
+    await settle();
+    const nextBoard = games.at(-1)!;
+    notEqual(nextBoard, board);
+    deepEqual(
+      [nextBoard.options.matchBoard, nextBoard.options.yourTurn],
+      [4, true],
+    );
+    nextBoard.load();
+    await settle();
+    deepEqual(frame(), ["board"]);
+    equal(board.stops, 1);
+    equal(window.history.length, entries, "in its place");
+    ok(location.search.includes("id=g-2"));
+    equal(
+      server.requests.filter((r) => r.url === "/games/g-2").length,
+      1,
+      "fetched once, for its board too",
+    );
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: with no other game on the player's turn there's no Next Game; nor before their games are in", async () => {
+  const none = await waitingWithNextGame([
+    WAITING_ON_BOB,
+    ADAS_OTHER_GAMES[0],
+    ADAS_OTHER_GAMES[1],
+  ]);
+  none.server.restore();
+  equal(none.next, null);
+  const notYet = await waitingWithNextGame(null);
+  notYet.server.restore();
+  equal(notYet.next, null);
+  deepEqual(
+    notYet.server.requests.map((r) => r.url),
+    ["/games/g-1"],
+    "nothing fetched for it",
+  );
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Next Game to a game that's over by the time it's fetched, or won't fetch, leaves the board as it is; to an invitation, it opens the invitation", async () => {
+  const fetches: Response[] = [
+    Response.json({
+      game: { ...WAITING_ON_BOB, id: "g-2", turn: 1, complete: true },
+      tiles: ADAS_TILES,
+      board: null,
+    }),
+    new Response("", { status: 500 }),
+  ];
+  const { server, next } = await waitingWithNextGame(
+    [WAITING_ON_BOB, ...ADAS_OTHER_GAMES],
+    () => fetches.shift()!,
+  );
+  try {
+    const started = games.length;
+    next!();
+    await settle();
+    next!();
+    await settle();
+    equal(games.length, started, "no new board");
+    deepEqual(frame(), ["board"]);
+  } finally {
+    server.restore();
+  }
+  const invited = await waitingWithNextGame(
+    [WAITING_ON_BOB, { ...BOBS_INVITATION, id: "g-6" }],
+    (url) =>
+      url === "/games"
+        ? Response.json({ games: [] })
+        : Response.json({
+            game: { ...BOBS_INVITATION, id: "g-6" },
+            tiles: null,
+            board: null,
+          }),
+  );
+  try {
+    invited.next!();
+    await settle();
+    deepEqual(frame(), [`new-game "Bob-the-Brave has invited you to play"`]);
+  } finally {
+    invited.server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+/**
+ * Signed in on your games, with the games server answering for Bob's
+ * invitation (g-1) - and `answer` for the rest - and its row pressed.
+ */
+async function invitedByBob(
+  answer: (method: string, url: string) => Response | Promise<Response>,
+) {
+  const server = fakeGamesServer((method, url) => {
+    if (url === "/games") return Response.json({ games: [BOBS_INVITATION] });
+    if (url === "/games/g-1") {
+      return Response.json({ game: BOBS_INVITATION, tiles: null });
+    }
+    return answer(method, url);
+  });
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  await settle();
+  sounds.length = 0;
+  (top().querySelector(".games-game") as HTMLElement).click();
+  await settle();
+  return server;
+}
+
+test("startApp: an invitation's row opens the team picker to answer it, with the battle cry: Accept! sends the team picked behind Accepting, then goes back to your games", async () => {
+  mock.method(Math, "random", () => 0);
+  let accepted!: (response: Response) => void;
+  const server = await invitedByBob(
+    () => new Promise((resolve) => (accepted = resolve)),
+  );
+  try {
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      'new-game "Bob-the-Brave has invited you to play"',
+    ]);
+    equal(location.search, "?screen=invitation&id=g-1");
+    equal(top().querySelector(".select-team-title")!.textContent, "Invitation");
+    equal(
+      top().querySelector(".select-team-current-games")!.textContent,
+      "You have no other active games with Bob-the-Brave.",
+    );
+    deepEqual(
+      sounds.map((sound) => sound.file),
+      ["HeroAcademySteam/data/sound/UI_Front_End_Begin_Battle.mp3"],
+    );
+
+    // Random, picked at random (Math.random 0: the first team).
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Accepting]",
+    );
+    deepEqual(server.requests.at(-1), {
+      method: "POST",
+      url: "/games/g-1/accept",
+      body: { team: "humans" },
+    });
+    accepted(Response.json({ game: BOBS_INVITATION }));
+    await settle();
+    await settle();
+  } finally {
+    server.restore();
+  }
+  ok(!loadingShown());
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: an invitation's Decline turns it down behind Declining, then goes back to your games", async () => {
+  let declined!: (response: Response) => void;
+  const server = await invitedByBob(
+    () => new Promise((resolve) => (declined = resolve)),
+  );
+  try {
+    (top().querySelector(".select-team-cancel") as HTMLElement).click();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Declining]",
+    );
+    deepEqual(server.requests.at(-1), {
+      method: "POST",
+      url: "/games/g-1/decline",
+      body: undefined,
+    });
+    declined(
+      Response.json({
+        game: { ...BOBS_INVITATION, complete: true, outcome: "declined" },
+      }),
+    );
+    await settle();
+    await settle();
+  } finally {
+    server.restore();
+  }
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: an answer the server refuses says why and stays on the invitation", async () => {
+  const server = await invitedByBob(() =>
+    Response.json(
+      {
+        error: "not-invited",
+        message: "That game isn't an invitation you can answer.",
+      },
+      { status: 409 },
+    ),
+  );
+  try {
+    (top().querySelector(".select-team-cancel") as HTMLElement).click();
+    await settle();
+  } finally {
+    server.restore();
+  }
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "That game isn't an invitation you can answer.",
+  );
+  ok(top().classList.contains("select-team-screen"));
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: an invitation's address opens the team picker for it; a game that isn't one shows your games in its place", async () => {
+  let one: unknown = { game: BOBS_INVITATION, tiles: null };
+  const server = fakeGamesServer((method, url) =>
+    url === "/games/g-1"
+      ? Response.json(one)
+      : url === "/games"
+        ? Response.json({ games: [] })
+        : new Response("", { status: 404 }),
+  );
+  try {
+    await startSignedIn("?screen=invitation&id=g-1", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    await settle();
+    deepEqual(frame(), ['new-game "Bob-the-Brave has invited you to play"']);
+
+    // Already answered: Ada has a team and tiles now.
+    one = { game: BOBS_GAME, tiles: ADAS_TILES };
+    await startSignedIn("?screen=invitation&id=g-1", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+  } finally {
+    server.restore();
+  }
+  await startSignedIn("?screen=invitation&id=g-1", null);
+  deepEqual(frame(), ["home"]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: your games can't be shown without civs.xml's teams", async () => {
+  restoreFetch();
+  restoreFetch = mockFetch((url) =>
+    url.endsWith("civs.xml")
+      ? { status: 404 }
+      : (ROUTES as Record<string, (typeof ROUTES)[keyof typeof ROUTES]>)[url],
+  );
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+  } finally {
+    restoreFetch();
+    restoreFetch = mockFetch(ROUTES);
+  }
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "Failed to retrieve games. Please try again later.",
+  );
+  ok(top().querySelector(".games-first-game"), "the list is as it was");
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Create! that the server refuses says why and stays on the picker; signed out, it forgets the player too", async () => {
+  const refused = await openTeamPicker(() =>
+    Response.json(
+      { error: "yourself", message: "You can't start a game with yourself." },
+      { status: 409 },
+    ),
+  );
+  try {
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+  } finally {
+    refused.restore();
+  }
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "You can't start a game with yourself.",
+  );
+  ok(top().classList.contains("select-team-screen"));
+  ok(localStorage.getItem(PLAYER_KEY));
+  // Its back goes back to Create Game.
+  (top().querySelector(".select-team-back") as HTMLElement).click();
+  await settle();
+  ok(top().classList.contains("create-game-screen"));
+
+  const signedOut = await openTeamPicker(() =>
+    Response.json(
+      { error: "not-signed-in", message: "Not logged in." },
+      { status: 401 },
+    ),
+  );
+  try {
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+  } finally {
+    signedOut.restore();
+  }
+  equal(top().querySelector(".toast")!.textContent, "Not logged in.");
+  equal(localStorage.getItem(PLAYER_KEY), null);
+  setSearch("");
+});
+
+test("startApp: the team picker's current-games line stays empty when your games can't be fetched", async () => {
+  const server = await openTeamPicker(
+    () => new Response("", { status: 500 }),
+    () => new Response("down", { status: 503 }),
+  );
+  server.restore();
+  ok(top().classList.contains("select-team-screen"));
+  equal(top().querySelector(".select-team-current-games")!.textContent, "");
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: the team picker's address, signed out, opens the home screen in its place", async () => {
+  await startSignedIn("?screen=new-game&opponent=Bob", null);
+  deepEqual(frame(), ["home"]);
+  setSearch("");
+});
+
+test("startApp: Create Game's address, signed out, opens the home screen in its place", async () => {
+  await startSignedIn("?screen=create-game", null);
+  deepEqual(frame(), ["home"]);
+  setSearch("");
+});
+
+test("startApp: Log Out in settings signs this browser out, so Play brings up the sign-in window again", async () => {
+  await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+  localStorage.setItem(
+    TOKENS_KEY,
+    JSON.stringify({ access: "at-1", refresh: "rt-1", expiresAt: 1 }),
+  );
+  (top().querySelector("[data-action=settings]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", `settings "Ada_99's Settings"`]);
+
+  (top().querySelector("[data-action=log-out]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
+  equal(localStorage.getItem(PLAYER_KEY), null);
+  equal(localStorage.getItem(TOKENS_KEY), null);
+
+  (top().querySelector(".settings-back") as HTMLElement).click();
+  await settle();
+  const signIn = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  signIn.restore();
+  equal(signIn.opens(), 1);
+  deepEqual(frame(), ["home"]);
+  setSearch("");
+});
+
+test("startApp: pressing quickly through the menus, each press sounds, cutting off the one before", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard, pause);
+  await settle();
+  sounds.length = 0;
+
+  // None of these sounds has finished by the next press.
+  (top().querySelector("[data-action=challenges]") as HTMLElement).click();
+  await settle();
+  (top().querySelectorAll(".row")[1] as HTMLElement).click(); // the Council
+  await settle();
+  (top().querySelector(".btn-back") as HTMLElement).click();
+  await settle();
+  deepEqual(sounds, [
+    {
+      file: "HeroAcademySteam/data/sound/UI_Front_End_Select.mp3",
+      stopped: true,
+    },
+    {
+      file: "HeroAcademySteam/data/sound/Generic_Push_Button.mp3",
+      stopped: true,
+    },
+    {
+      file: "HeroAcademySteam/data/sound/UI_Front_End_Back_Option.mp3",
+      stopped: false,
+    },
+  ]);
+});
+
+test("startApp: opened straight onto a division, back goes up to the divisions", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=challenges&pack=tutorials");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard, pause);
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+
+  (top().querySelector(".btn-back") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ['menu "Challenges"']);
+  equal(location.search, "?screen=challenges");
+  ok(!document.getElementById("frame")!.classList.contains("sliding"));
+});
+
+test("a challenge's board: built behind the loading indicator, then slid in; its back slides it out and stops it", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=challenges&pack=tutorials");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard, pause);
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+
+  (top().querySelector(".row") as HTMLElement).click(); // puzzle001
+  await settle();
+  // Loading: the list is still what's on screen, under the indicator.
+  ok(loadingShown());
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=board&pack=tutorials&id=puzzle001");
+  const game = games.at(-1)!;
+  equal(game.options.puzzleId, "puzzle001");
+
+  game.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ['menu "Tutorials" (covered)', "board"]);
+  equal(game.options.screen!.element, top());
+
+  // Beaten, then left by its back button (or its end-of-challenge Back):
+  // the list it slides back to has it checked off.
+  markCompleted("puzzle001");
+  game.options.screen!.leave();
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=challenges&pack=tutorials");
+  equal(game.stops, 1);
+  equal(
+    top().querySelector("[data-marker]")!.getAttribute("src"),
+    "HeroAcademySteam/data/UI/PuzzleMarker-checked-hd.png",
+  );
+  clearStorage();
+});
+
+test("Next Challenge: the next board loads behind the indicator, then takes this one's place with no slide", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=challenges&pack=tutorials");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard, pause);
+  await settle();
+  (top().querySelector(".row") as HTMLElement).click(); // puzzle001
+  await settle();
+  const first = games.at(-1)!;
+  first.load();
+  await settle();
+  const firstBoard = top();
+  const entries = window.history.length;
+
+  first.options.screen!.replaceWith({
+    screen: "board",
+    pack: "tutorials",
+    puzzle: "puzzle002",
+  });
+  await settle();
+  // Loading: the finished board is still what's on screen, under the indicator.
+  ok(loadingShown());
+  equal(top(), firstBoard);
+  const second = games.at(-1)!;
+  equal(second.options.puzzleId, "puzzle002");
+
+  const slid = animations;
+  second.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ['menu "Tutorials" (covered)', "board"]);
+  ok(top() !== firstBoard);
+  equal(second.options.screen!.element, top());
+  equal(first.stops, 1);
+  equal(animations, slid); // no slide
+  equal(location.search, "?screen=board&pack=tutorials&id=puzzle002");
+  equal(window.history.length, entries); // no new history entry
+
+  // So back from the new board goes to the list, not the board it replaced.
+  second.options.screen!.leave();
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=challenges&pack=tutorials");
+  equal(second.stops, 1);
+});
+
+test("startApp: opened straight onto a board, it loads behind the indicator, and back goes to its division", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=board&pack=tutorials&id=puzzle001");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard, pause);
+  await settle();
+  ok(loadingShown());
+  deepEqual(frame(), []);
+
+  const game = games.at(-1)!;
+  game.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ["board"]);
+
+  game.options.screen!.leave();
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=challenges&pack=tutorials");
+  equal(game.stops, 1);
+});
+
+test("startApp: a match's address plays its board with its team, loading behind the indicator, and back goes home", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=match&board=2&team=dwarves");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard, pause);
+  await settle();
+  ok(loadingShown());
+  deepEqual(frame(), []);
+
+  const game = games.at(-1)!;
+  const { screen, ...options } = game.options;
+  deepEqual(options, { matchBoard: 2, civName: "dwarves" });
+  game.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ["board"]);
+
+  screen!.leave();
+  await settle();
+  deepEqual(frame(), ["home"]);
+  equal(location.search, "");
+  equal(game.stops, 1);
+});
+
+test("startApp: a menu that won't load still opens, saying why", async () => {
+  const { startApp } = await import("../app.js");
+  restoreFetch();
+  restoreFetch = mockFetch({}); // every file fails
+  setBody(PAGE);
+  setSearch("screen=challenges");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard, pause);
+  await settle();
+  ok(
+    top()
+      .querySelector(".toast")!
+      .textContent!.startsWith("Failed to load the challenge list:"),
+  );
+});

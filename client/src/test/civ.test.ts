@@ -8,6 +8,8 @@ const civ = (name: string, id: number, deck: string[]): CivInfo => ({
   name,
   id,
   actionsPerTurn: 5,
+  emblem: "",
+  symbol: "",
   deck,
 });
 

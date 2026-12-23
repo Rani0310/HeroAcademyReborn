@@ -11,12 +11,14 @@ import { xmlRoot } from "./test-helpers.js";
 
 // --- parsePuppet -------------------------------------------------------
 
-test("parsePuppet: size/offset fall back to defaults when the elements are absent", () => {
+test("parsePuppet: size/offset are 0 when the elements are absent, as in the original", () => {
   const p = parsePuppet(xmlRoot("<Puppet/>"));
-  equal(p.sizeX, 100);
-  equal(p.sizeY, 120);
-  equal(p.cornerOffsetX, -50);
+  equal(p.sizeX, 0);
+  equal(p.sizeY, 0);
+  equal(p.cornerOffsetX, 0);
   equal(p.cornerOffsetY, 0);
+  equal(p.scaleX, 1);
+  equal(p.scaleY, 1);
   equal(p.attachments.size, 0);
   deepEqual(p.parts, []);
   deepEqual(p.anims, []);
@@ -25,12 +27,12 @@ test("parsePuppet: size/offset fall back to defaults when the elements are absen
 test("parsePuppet: reads size/offset from child elements", () => {
   const p = parsePuppet(
     xmlRoot(
-      "<Puppet><SizeX>64</SizeX><SizeY>96</SizeY><CornerOffsetX>-32</CornerOffsetX><CornerOffsetY>8</CornerOffsetY></Puppet>",
+      "<Puppet><SizeX>64</SizeX><SizeY>96</SizeY><CornerOffsetX>-32</CornerOffsetX><CornerOffsetY>8</CornerOffsetY><ScaleX>0.85</ScaleX><ScaleY>0.9</ScaleY></Puppet>",
     ),
   );
   deepEqual(
-    [p.sizeX, p.sizeY, p.cornerOffsetX, p.cornerOffsetY],
-    [64, 96, -32, 8],
+    [p.sizeX, p.sizeY, p.cornerOffsetX, p.cornerOffsetY, p.scaleX, p.scaleY],
+    [64, 96, -32, 8, 0.85, 0.9],
   );
 });
 
@@ -132,7 +134,7 @@ test("parsePuppet: childNumber skips a non-numeric element and uses the next num
 
 test("parsePuppet: childNumber falls back when every candidate is non-numeric", () => {
   const p = parsePuppet(xmlRoot("<Puppet><SizeY>nope</SizeY></Puppet>"));
-  equal(p.sizeY, 120);
+  equal(p.sizeY, 0);
 });
 
 test("parsePuppet: attachment attributes parse, with per-attribute fallbacks", () => {
@@ -141,6 +143,7 @@ test("parsePuppet: attachment attributes parse, with per-attribute fallbacks", (
       <Attachment name="head" textureName="Head.png" rotation="90" translationX="3" translationY="-4"/>
       <Attachment name="bare"/>
       <Attachment name="blank" rotation="" translationX="x"/>
+      <Attachment name="glow" puppetName="Effects/Glow" translationY="5"/>
     </Puppet>`),
   );
   deepEqual(p.attachments.get("head"), {
@@ -162,6 +165,15 @@ test("parsePuppet: attachment attributes parse, with per-attribute fallbacks", (
   const blank = p.attachments.get("blank")!;
   equal(blank.rotation, 0);
   equal(blank.tx, 0);
+  // a whole puppet in the attachment's place, with no texture
+  deepEqual(p.attachments.get("glow"), {
+    name: "glow",
+    texturePath: "",
+    rotation: 0,
+    tx: 0,
+    ty: 5,
+    puppetName: "Effects/Glow",
+  });
 });
 
 test("parsePuppet: attachments are found at any depth, parts only as direct children", () => {
@@ -244,11 +256,30 @@ test("parsePuppet: every optional string attribute falls back to empty string wh
   );
   // <Replacement> with no category/attachment
   deepEqual(p.parts[0].replacements[0], { category: "", attachment: "" });
-  // <Tag> with no Type/Part/Attachment/Bone/Filename
+  // <Tag> with no Type/Part/Attachment/Bone/Filename, and no loop
   const tag = p.anims[0].tags[0];
   deepEqual(
-    [tag.type, tag.part, tag.attachment, tag.bone, tag.filename],
-    ["", "", "", "", ""],
+    [tag.type, tag.part, tag.attachment, tag.bone, tag.filename, tag.loop],
+    ["", "", "", "", "", false],
+  );
+});
+
+test("parsePuppet: a tag's loop reads like the original's bool attributes - 'true' in any case or '1'", () => {
+  const p = parsePuppet(
+    xmlRoot(`<Puppet>
+      <Anim type="Play" name="Effects/Victory01">
+        <Tag Time="0" loop="true"/>
+        <Tag Time="1" loop="TRUE"/>
+        <Tag Time="2" loop="1"/>
+        <Tag Time="3" loop="false"/>
+        <Tag Time="4" loop="0"/>
+        <Tag Time="5" loop="yes"/>
+      </Anim>
+    </Puppet>`),
+  );
+  deepEqual(
+    p.anims[0].tags.map((t) => t.loop),
+    [true, true, true, false, false, false],
   );
 });
 

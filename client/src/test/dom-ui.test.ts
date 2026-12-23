@@ -1,7 +1,13 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok, throws } from "node:assert/strict";
 
-import { DomUI, backHref, mustGetElement } from "../dom-ui.js";
+import {
+  DomUI,
+  backHref,
+  mustGetElement,
+  SUBMIT_MESSAGE_MIN_SIZE,
+  SUBMIT_MESSAGE_SIZE,
+} from "../dom-ui.js";
 import type { DialogOptions } from "../puzzle-engine.js";
 import { setBody } from "./test-utils.js";
 
@@ -12,6 +18,11 @@ const LAYOUT = `
   </div>
   <div id="ending-choices"></div>
   <template id="ending-choice-template"><button></button></template>
+  <div id="submit-confirm">
+    <div class="submit-confirm-message"><span class="submit-confirm-text"></span></div>
+    <button class="submit-confirm-submit"></button>
+    <button class="submit-confirm-cancel"></button>
+  </div>
 `;
 
 /** A script note that can be tapped away (the challenge's goal). */
@@ -38,8 +49,18 @@ test("mustGetElement: returns the element, or throws naming the missing id", () 
   throws(() => mustGetElement("not-there"), /this page is missing #not-there/);
 });
 
+test("mustGetElement: looks only inside the root it's given", () => {
+  const screen = document.createElement("div");
+  screen.innerHTML = `<canvas id="board"></canvas>`;
+  equal(mustGetElement("board", screen).tagName, "CANVAS");
+  throws(
+    () => mustGetElement("dialog-text", screen),
+    /this page is missing #dialog-text/,
+  );
+});
+
 test("backHref: the page's own data-back, or the challenge menu", () => {
-  equal(backHref(), "challenges.html");
+  equal(backHref(), "index.html?screen=challenges");
   document.body.dataset.back = "index.html";
   equal(backHref(), "index.html");
   delete document.body.dataset.back;
@@ -50,6 +71,19 @@ test("DomUI: constructor wires up every element it needs", () => {
   equal(ui.overlay.id, "dialog-overlay");
   equal(ui.dialogBox.id, "dialog-box");
   equal(ui.dialogText.id, "dialog-text");
+});
+
+test("DomUI: given a board screen, it uses that screen's elements, not the page's", () => {
+  const screen = document.createElement("div");
+  screen.innerHTML = LAYOUT;
+  const ui = new DomUI(screen);
+  ok(screen.contains(ui.overlay));
+  ok(screen.contains(ui.dialogText));
+  ui.showEndingChoices([{ label: "Back", size: "small", choose: () => {} }]);
+  ok(screen.contains(ui.endingChoices));
+  equal(ui.endingChoices.querySelectorAll("button").length, 1);
+  // The page's own card is untouched.
+  equal(document.getElementById("ending-choices")!.children.length, 0);
 });
 
 test("showDialog: a tappable note closes on a tap anywhere and runs onClose", () => {
@@ -106,39 +140,42 @@ test("hideDialogs: removes the visible class and stops listening for taps", () =
   equal(ui.overlay.onclick, null);
 });
 
-test("showEndingChoices: one button per choice, each reporting its href", () => {
+test("showEndingChoices: one button per choice, in order, classed by size, each doing its own thing", () => {
   const ui = new DomUI();
   const chosen: string[] = [];
-  ui.showEndingChoices(
-    [
-      { label: "Next Challenge", href: "challenge.html?id=challenge108" },
-      { label: "Back", href: "challenges.html?pack=meet-team-fortress" },
-    ],
-    (href) => chosen.push(href),
-  );
+  ui.showEndingChoices([
+    {
+      label: "Next Challenge",
+      size: "large",
+      choose: () => chosen.push("next"),
+    },
+    { label: "Back", size: "small", choose: () => chosen.push("back") },
+  ]);
 
   ok(ui.endingChoices.classList.contains("visible"));
   const buttons = [...ui.endingChoices.querySelectorAll("button")];
-  equal(buttons.length, 2);
-  equal(buttons[0].textContent, "Next Challenge");
-  buttons[0].click();
+  deepEqual(
+    buttons.map((b) => [b.textContent, b.className]),
+    [
+      ["Next Challenge", "large"],
+      ["Back", "small"],
+    ],
+  );
   buttons[1].click();
-  deepEqual(chosen, [
-    "challenge.html?id=challenge108",
-    "challenges.html?pack=meet-team-fortress",
-  ]);
+  buttons[0].click();
+  deepEqual(chosen, ["back", "next"]);
 });
 
 test("showEndingChoices: a second showing replaces the first's buttons", () => {
   const ui = new DomUI();
-  ui.showEndingChoices([{ label: "Back", href: "a" }], () => {});
-  ui.showEndingChoices([{ label: "Back", href: "b" }], () => {});
+  ui.showEndingChoices([{ label: "Back", size: "small", choose: () => {} }]);
+  ui.showEndingChoices([{ label: "Back", size: "small", choose: () => {} }]);
   equal(ui.endingChoices.querySelectorAll("button").length, 1);
 });
 
 test("hideEndingChoices: takes the card down and empties it", () => {
   const ui = new DomUI();
-  ui.showEndingChoices([{ label: "Back", href: "a" }], () => {});
+  ui.showEndingChoices([{ label: "Back", size: "small", choose: () => {} }]);
   ui.hideEndingChoices();
   ok(!ui.endingChoices.classList.contains("visible"));
   equal(ui.endingChoices.children.length, 0);
@@ -150,4 +187,122 @@ test("log: goes to the console, not the page", () => {
   ok(!document.body.textContent?.includes("first"));
   equal(lines.length, 1);
   equal(lines[0], "first");
+});
+
+// --- Submit's confirmation ---------------------------------------------------
+
+/** Every font load asked for, while document.fonts is stood in for. */
+function withFonts(): { loads: string[]; restore: () => void } {
+  const loads: string[] = [];
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: {
+      load: async (font: string) => {
+        loads.push(font);
+        return [];
+      },
+    },
+  });
+  return {
+    loads,
+    restore: () => {
+      delete (document as Partial<Document> & { fonts?: unknown }).fonts;
+    },
+  };
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test("showSubmitConfirm: the message over Submit Turn and Cancel, each running its own; hideSubmitConfirm takes it away", async () => {
+  const fonts = withFonts();
+  try {
+    const ui = new DomUI();
+    const box = mustGetElement("submit-confirm");
+    const find = (selector: string) =>
+      box.querySelector<HTMLElement>(selector)!;
+    const pressed: string[] = [];
+    ui.showSubmitConfirm({
+      message: "You have unspent action points!",
+      submitLabel: "Submit Turn",
+      cancelLabel: "Cancel",
+      submit: () => pressed.push("submit"),
+      cancel: () => pressed.push("cancel"),
+    });
+    ok(box.classList.contains("visible"));
+    equal(
+      find(".submit-confirm-text").textContent,
+      "You have unspent action points!",
+    );
+    equal(find(".submit-confirm-submit").textContent, "Submit Turn");
+    equal(find(".submit-confirm-cancel").textContent, "Cancel");
+    find(".submit-confirm-submit").click();
+    find(".submit-confirm-cancel").click();
+    deepEqual(pressed, ["submit", "cancel"]);
+
+    // Shown again, only the new ones run.
+    ui.showSubmitConfirm({
+      message: "",
+      submitLabel: "Submit Turn",
+      cancelLabel: "Cancel",
+      submit: () => pressed.push("again"),
+      cancel: () => {},
+    });
+    find(".submit-confirm-submit").click();
+    deepEqual(pressed, ["submit", "cancel", "again"]);
+
+    ui.hideSubmitConfirm();
+    ok(!box.classList.contains("visible"));
+    await flush();
+    deepEqual(fonts.loads, [
+      `${SUBMIT_MESSAGE_SIZE}px "Blambot Heavy"`,
+      `${SUBMIT_MESSAGE_SIZE}px "Blambot Heavy"`,
+    ]);
+  } finally {
+    fonts.restore();
+  }
+});
+
+test("showSubmitConfirm: a message too long for its box shrinks to fit once the font is in, down to 16 points; a short one, shown after, is full size again", async () => {
+  const fonts = withFonts();
+  // The box is 640 wide; the text, 20 a letter at full size.
+  mock.method(
+    HTMLElement.prototype,
+    "getBoundingClientRect",
+    function (this: HTMLElement) {
+      return {
+        width: this.classList.contains("submit-confirm-message")
+          ? 640
+          : (this.textContent?.length ?? 0) * 20,
+      } as DOMRect;
+    },
+  );
+  try {
+    const ui = new DomUI();
+    const text = mustGetElement("submit-confirm").querySelector<HTMLElement>(
+      ".submit-confirm-text",
+    )!;
+    const show = async (message: string) => {
+      ui.showSubmitConfirm({
+        message,
+        submitLabel: "Submit Turn",
+        cancelLabel: "Cancel",
+        submit: () => {},
+        cancel: () => {},
+      });
+      await flush();
+      return text.style.getPropertyValue("--message-size");
+    };
+    equal(
+      await show("x".repeat(40)),
+      String((SUBMIT_MESSAGE_SIZE * 640) / 800),
+    );
+    equal(await show("x".repeat(200)), String(SUBMIT_MESSAGE_MIN_SIZE));
+    // Nearly filling the box is full size still.
+    equal(await show("x".repeat(30)), "");
+    equal(await show("short"), "");
+    equal(SUBMIT_MESSAGE_SIZE, 72);
+    equal(SUBMIT_MESSAGE_MIN_SIZE, 32);
+  } finally {
+    fonts.restore();
+  }
 });

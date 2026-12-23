@@ -87,8 +87,15 @@ interface RecordedCall {
   args: unknown[];
 }
 
-/** A no-op 2D context that records every call and property set for assertions. */
-export function make2dContextStub(): CanvasRenderingContext2D & {
+/**
+ * A no-op 2D context that records every call and property set for
+ * assertions. `canvas` is the one it belongs to, which drawing code reads
+ * its size from (render.ts's big-attack banner keeps its label on screen
+ * with `ctx.canvas.width`).
+ */
+export function make2dContextStub(
+  canvas?: HTMLCanvasElement,
+): CanvasRenderingContext2D & {
   calls: RecordedCall[];
 } {
   const calls: RecordedCall[] = [];
@@ -126,12 +133,31 @@ export function make2dContextStub(): CanvasRenderingContext2D & {
     "getImageData",
     "putImageData",
   ];
-  const ctx: Record<string, unknown> = { calls };
+  const ctx: Record<string, unknown> = { calls, canvas };
+  // How text measures: 6 pixels a letter, and 16 up and 4 down a line,
+  // whatever the size, or shares of the font's size if a test has set
+  // `fontMetricsPerPixel`.
+  const textMetrics = (text: string) => {
+    const shares = state.fontMetricsPerPixel as
+      { ascent: number; descent: number; letter: number } | undefined;
+    if (!shares) {
+      return {
+        width: text.length * 6,
+        fontBoundingBoxAscent: 16,
+        fontBoundingBoxDescent: 4,
+      };
+    }
+    const size = parseFloat(String(state.font));
+    return {
+      width: text.length * shares.letter * size,
+      fontBoundingBoxAscent: shares.ascent * size,
+      fontBoundingBoxDescent: shares.descent * size,
+    };
+  };
   for (const method of methods) {
     ctx[method] = (...args: unknown[]) => {
       calls.push({ method, args });
-      if (method === "measureText")
-        return { width: String(args[0] ?? "").length * 6 };
+      if (method === "measureText") return textMetrics(String(args[0] ?? ""));
       if (method.startsWith("create")) return { addColorStop() {} };
       // jsdom has no pixel buffer behind a canvas, so this hands back a
       // blank one of the asked-for size - enough for code that reads,
@@ -166,7 +192,7 @@ const HtmlCanvas = window.HTMLCanvasElement as unknown as {
 HtmlCanvas.prototype.getContext = function getContext(this: HTMLCanvasElement) {
   const existing = contextFor.get(this);
   if (existing) return existing;
-  const created = make2dContextStub();
+  const created = make2dContextStub(this);
   contextFor.set(this, created);
   return created;
 };

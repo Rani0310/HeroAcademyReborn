@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Attack demo - not a real puzzle. See sandbox.html ("TF2 attacks"). Every
+     attacking unit in the tf2a deck (civs.xml), player 0, each with an enemy
+     knight in range: adjacent for a unit that only reaches one tile, two
+     tiles away for one that reaches farther, so its shot is seen.
+     A unit that reaches farther but has its own melee swing (tf2a-soldier,
+     tf2a-demoman, tf2a-engineer, tf2a-medic) has a second enemy right behind
+     it: a hit on that one is melee, which can be a different big attack -
+     its AttackBigMelee, the ninja's stab instead of its throw, or a point-
+     blank name like the archer's "Wasted Scroll".
+     The sniper (6,1) reaches his whole row: the knight beside him (7,1)
+     takes his AttackMelee, the medic's knight across the row (3,1) his
+     shot, and the one behind that (0,1) shows as blocked.
+     The dock is all scrolls (Power x3, enough for every unit's big attack
+     threshold): drop one on a unit and attack for its big attack, banner and
+     all. A scroll is used up by that attack; long-press the AP wheel to
+     reset the turn and get them back. -->
+<puzzle>
+   <includeTeam>tf2a</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_TF2.pvr</Art>
+      <preplace name="tf2a-scout" x="1" y="4" player="0"/>
+      <preplace name="knight" x="2" y="4" player="1"/>
+      <preplace name="tf2a-soldier" x="6" y="4" player="0"/>
+      <preplace name="knight" x="8" y="4" player="1"/>
+      <preplace name="knight" x="5" y="4" player="1"/>
+      <preplace name="tf2a-pyro" x="1" y="3" player="0"/>
+      <preplace name="knight" x="3" y="3" player="1"/>
+      <preplace name="tf2a-demoman" x="6" y="3" player="0"/>
+      <preplace name="knight" x="8" y="3" player="1"/>
+      <preplace name="knight" x="5" y="3" player="1"/>
+      <preplace name="tf2a-heavy" x="1" y="2" player="0"/>
+      <preplace name="knight" x="3" y="2" player="1"/>
+      <preplace name="tf2a-engineer" x="6" y="2" player="0"/>
+      <preplace name="knight" x="8" y="2" player="1"/>
+      <preplace name="knight" x="5" y="2" player="1"/>
+      <preplace name="tf2a-medic" x="1" y="1" player="0"/>
+      <preplace name="knight" x="3" y="1" player="1"/>
+      <preplace name="knight" x="0" y="1" player="1"/>
+      <preplace name="tf2a-sniper" x="6" y="1" player="0"/>
+      <preplace name="knight" x="7" y="1" player="1"/>
+      <preplace name="tf2a-spy" x="1" y="0" player="0"/>
+      <preplace name="knight" x="2" y="0" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="scroll">6</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

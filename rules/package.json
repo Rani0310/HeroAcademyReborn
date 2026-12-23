@@ -10,7 +10,7 @@
     "build": "npm run clean && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run clean && tsc -p tsconfig.json && node --test \"dist/**/*.test.js\"",
-    "test:coverage": "npm run clean && tsc -p tsconfig.json && node --test --experimental-test-coverage --test-coverage-include=\"dist/**\" --test-coverage-exclude=\"**/*.test.js\" --test-coverage-exclude=\"**/fixtures.js\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 \"dist/**/*.test.js\""
+    "test:coverage": "npm run clean && tsc -p tsconfig.json && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-include=\"dist/**\" --test-coverage-exclude=\"**/*.d.ts\" --test-coverage-exclude=\"**/*.test.js\" --test-coverage-exclude=\"**/fixtures.js\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 \"dist/**/*.test.js\""
   },
   "devDependencies": {
     "typescript": "^5.6.0"

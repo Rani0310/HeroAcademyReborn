@@ -2,12 +2,22 @@
 // Combat types (UnitStats, GameSettings, GridPos) live in @heroacademy/rules
 // now - this file only has types with no equivalent there.
 
-import type { BuffSpec, AttackSpec } from "@heroacademy/rules";
+import type {
+  BuffSpec,
+  AttackSpec,
+  BonusRange,
+  PremiumTile,
+  TransferToAllies,
+} from "@heroacademy/rules";
 
 export interface CivInfo {
   name: string;
   id: number;
   actionsPerTurn: number;
+  /** Its `<largeEmblemImage>`, under data/ ("UI/Hum-Emblem-hd.png"): the team picker's emblem. Empty if it has none. */
+  emblem: string;
+  /** Its `<emblemImage>`, under data/ ("UI/HUM-Symbol-hd.png"): the small symbol a games list row shows for a player's team. Empty if it has none. */
+  symbol: string;
   /**
    * Every tile this civ's deck holds, expanded from its `<tileAllocation>`
    * (3 knights, 3 archers, ... 28 in all for the humans) - one entry per
@@ -29,13 +39,68 @@ export interface CivInfo {
  * Art-only fields (`equipAnim`, `deployEffect`) live here rather than on
  * `@heroacademy/rules`' `UnitStats`, same reasoning as `loadPuppetPaths`.
  */
+/**
+ * `<HelperIconInfo>` (type `+0x210`, loaded at 0x48fa1f): where an item's own
+ * art shows on the unit carrying it while the board's touched, and how small.
+ * The offsets are in points - see puppet-loader.ts's helperIconOffset.
+ */
+export interface HelperIcon {
+  offsetX: number;
+  offsetY: number;
+  scale: number;
+}
+
 export interface PowerupInfo {
+  /** `<Type>`: gear (a sword, shield or helmet that stays on), a buff (a scroll, potion, drink...) or a power (a spell). Decides which of the original's checks its targets go through - see deploy-targets.ts. */
+  kind: "gear" | "buff" | "power";
+  /** `<Class>` (e.g. "Gear: Armor", "Consumable", "Spell") - what a power's `destroysGearClass` matches. "" when absent. */
+  itemClass: string;
   deployTarget: "deployZone" | "gameBoard" | "unit";
   deployRelation: "ally" | "enemy" | null;
+  /**
+   * What state a power's unit target must be in, from `<DeployInfo>`: a
+   * standing unit by default, a knocked-out one with `dead=""` (the TF2
+   * respawn token), either with `allowDead=""`.
+   */
+  deployTargetState: "alive" | "dead" | "any";
+  /** `<DeployInfo damaged="">`: an ally target must be below full HP (the potion). */
+  deployDamaged: boolean;
+  /** `<DeployInfo victoryUnit="true">`: a crystal may be the target (the Pulverizer); crystals are refused otherwise. */
+  deployCrystals: boolean;
+  /** Its icon on the unit carrying it. Null for an item with none. */
+  helperIcon: HelperIcon | null;
+  /** `<OverrideEquippableFlag/>`: may go on a unit whose type is `notEquippable`. */
+  overrideEquippable: boolean;
+  /** `<ReplaceEquip/>` or `<MultiEquip/>`: may go on a unit already carrying this same item, or (gear) another of its `equipCategory`. */
+  equipsOverExisting: boolean;
+  /**
+   * The HP it restores when applied, from `<BuffInfo><Effect type="heal"
+   * target="Hitpoints">`, and the fraction of that a knocked-out target is
+   * revived with, from `<CanRevive hpMultiplier="...">` (0 if it can't
+   * revive). Null for an item that heals nothing.
+   */
+  heal: { amount: number; reviveFraction: number } | null;
+  /** `<ConsumeType>Use</ConsumeType>`: used up the moment it's applied, never left on the unit (the potion, the charge). */
+  consumedOnUse: boolean;
+  /** `<AttackInfo DestroyInventoryClass="...">`: the `itemClass` of gear a hit on a unit destroys (the Pulverizer's "Gear: Armor"), or null. */
+  destroysGearClass: string | null;
+  /** `<TransferToAllies>`: the share of its blast's damage a power hands to the caster's side (Soul Harvest), or null. */
+  transferToAllies: TransferToAllies | null;
+  /**
+   * `<DeployCost>`, 1 when absent: what a power costs to cast. The
+   * original's CastPower price is replaced by it once the target checks
+   * pass (0x4447e4). Only the TF2 respawn token's is 0. A gear or buff
+   * pays the Deploy price instead (see game-controller.ts's #deployCost).
+   */
+  deployCost: number;
+  /** `<CanRevive RespawnRevive="">`: a power that sends the caster's units in its blast back to the dock (rules' AreaCastSpec.respawn) - the TF2 respawn token. */
+  respawn: boolean;
   /** The `<BuffInfo>` to equip onto the target unit - gear/buff only, null for a "power". */
   buff: BuffSpec | null;
   power: number;
   aoeRadius: number;
+  /** `<BonusRange>`: the box of squares a power's blast reaches on top of `aoeRadius`, as offsets from the square aimed at (see rules' UnitStats.bonusRange) - the dragon's `XMin="-3" XMax="0"`, the three squares before it. All 0 for every other power. */
+  bonusRange: BonusRange;
   damageType: string;
   attack: AttackSpec;
   /** `<EquipAnim>` - the AnimName the target unit plays when this equips onto it, or null. */
@@ -95,19 +160,25 @@ export interface UnitSounds {
 
 /**
  * One `<premiumTile type="...">` row from settings.xml, keyed by type
- * lowercased (see loadPremiumTileInfo) - the board-overlay art and the cue
- * a unit's landing on that square plays.
+ * lowercased (see loadPremiumTileInfo) - the board-overlay art, and a
+ * landing cue the original reads but never plays.
  */
 export interface PremiumTileInfo {
   /** `<gridSlotOverlay>` - the board-overlay texture path for this special-square type. */
   overlay: string;
   /**
-   * `<activationSound>` - played once when a unit newly commits to standing
-   * on a square of this type (mirrors the premium-square ring's own
-   * one-shot "Play" entrance timing - see game-controller.ts's render(),
-   * `#premiumSoundTileKey`). Not every premium type defines one.
+   * `<activationSound>` - read, but never played: in the original only the
+   * loader (0x48abde) and the destructor (FUN_0048a5f0) touch it. The sound
+   * a unit makes landing on a square is its premium ring's own Play clip
+   * (see game-controller.ts's `#premiumAuraSoundT`).
    */
   activationSound: string | null;
+  /**
+   * `<puppet>` - a puppet the board stands on every square of this type,
+   * settings record `+0x44` (parsed at 0x48ab6b): only SendTrain has one,
+   * its switch (Effects/Train/TrainSwitch01). Null for every other type.
+   */
+  puppet: string | null;
 }
 
 /**
@@ -132,10 +203,9 @@ export interface ProjectileSpec {
    * `<MoveType>`: `"direct"` (a straight line, e.g. a bullet/bolt), `"arc"`
    * (a parabolic lob, e.g. an arrow/grenade - see `arcHeight`), or
    * `"chain"` (the wizard/shaman/sh-sword's beam hopping between chain-
-   * lightning targets). `"chain"` isn't drawn - no travelling visual exists
-   * for it yet, so a unit with this move type just gets none; its chain
-   * damage already lands correctly (see rules' ChainSpec), only the visual
-   * is missing.
+   * lightning targets). `"chain"` has no flying sprite: it's drawn as
+   * `launchArt` bolts between the chain links plus an `art` burst on each
+   * target - see game-controller.ts's #spawnChain.
    */
   moveType: "direct" | "arc" | "chain";
   /**
@@ -177,6 +247,39 @@ export interface ProjectileSpec {
    * attack from a normal one yet.
    */
   impactEffect: string | null;
+  /**
+   * `<Art2>` - a Chain projectile's second burst sprite, shown on each
+   * chain target only on a big attack (not modeled yet - see
+   * `impactEffect`), so unused for now; null if absent. A Chain
+   * projectile's `art` is the burst every target gets.
+   */
+  art2: string | null;
+  /**
+   * `<LaunchArt>` - drawn as the attack fires, or null. On a Chain
+   * projectile (wizard/shaman/sh-sword) it's the bolt stretched between
+   * each pair of chain links; on a Direct one it's a flash at the attacker
+   * aimed at the target - a sprite (gunner's shotgun spray, heavy's
+   * minigun fire) or, for a `.Puppet` path, an effect puppet (pyro's
+   * flame) - see game-controller.ts's #spawnLaunchArt/#spawnChain.
+   */
+  launchArt: string | null;
+  /** `<LaunchArt2>` - a Chain bolt's alternate frame; its flickers alternate `launchArt`/`launchArt2`. Null if absent. */
+  launchArt2: string | null;
+  /**
+   * `<HideForBigAttack/>` (the archer's arrow, the impaler's harpoon): a big
+   * attack fires no projectile at all - the big clip has its own effect
+   * instead (the archer's FX-ArcherCharge01). The original checks it before
+   * spawning a flying projectile (FUN_0042d720 at 0x42e79f).
+   */
+  hideForBigAttack: boolean;
+  /**
+   * `<ProjectileInfoBig>`: what a big attack fires instead - only the TF2
+   * pyro's, a fireball in place of its flame. The original keeps it in its
+   * own type-info slot (0x20c, the normal one is 0x208) and picks it at
+   * FUN_0042d720 0x42e767. Null when absent, and always null on the big
+   * spec itself.
+   */
+  big: ProjectileSpec | null;
 }
 
 /**
@@ -190,8 +293,15 @@ export interface AuraInfo {
   effect: string;
   /** draw order vs the unit sprite: < 0 behind it, >= 0 in front. */
   zOrder: number;
-  /** vertical offset from the unit's anchor, puppet-space (+Y up). */
+  /** how far above the bottom edge of the unit's box it hangs, in points - two puppet units each (see puppet-loader.ts's auraOffset). */
   offsetY: number;
+  /**
+   * `<MaxCount>`: above 0, the aura shows one copy of its effect for each
+   * buff of it the unit carries, up to this many, spaced evenly round its
+   * Idle loop - the Shaolin's combo wisps, 5 (see game-controller.ts's
+   * countedAuraPoses). 0 (absent): one copy, however many it carries.
+   */
+  maxCount: number;
 }
 
 /** One `<preplace>` entry from a puzzle XML file: a unit placed on the board before the player does anything. */
@@ -201,10 +311,28 @@ export interface PreplacedUnit {
   x: number;
   y: number;
   player: number;
-  /** 1.0 = full health. Clamped to at least 1 HP when the unit is created, so 0 means "1 HP". */
+  /** 1.0 = full health. One whose share of its max HP rounds to 0 starts knocked out, as in the original (see rules' createUnit) - challenge 126's bodies to stomp are `healthFraction="0.0"`. */
   healthFraction: number;
   /** Starts the puzzle already knocked out (0 HP, lying on its tile) - e.g. a body for a healer to revive. */
   knockedOut: boolean;
+  /**
+   * `enraged="true"`: starts carrying its type's Bloodrage, as if the other
+   * side had already stomped a teammate's body - nothing for a type
+   * without one. Ours, not the original's: only the sandbox-bloodrage test
+   * board uses it, since with no opponent playing, nothing in the client
+   * can enrage the player's own side.
+   */
+  enraged: boolean;
+  /** `victoryHealthPool="true"`: its HP counts toward its side's victory pool - every one in the shipped puzzles is a crystal. The client only uses it for the unit's IdleWeak threshold (see game-controller.ts's INANIMATE_IDLE_WEAK_HP_FRACTION). */
+  victoryHealthPool: boolean;
+  /**
+   * Its `<equip>` children, in order: the gear and buffs it starts out
+   * carrying ("armor", "weapon", "resistHelm" on Teamwork Counts' knight).
+   * The original's preplace parser collects each one's text, skipping an
+   * empty one (0x4912b0-0x4912ec, into its record's `+0x30`), and puzzle
+   * setup equips them in turn (FUN_00477630 at 0x477823-0x4778aa).
+   */
+  equip: string[];
 }
 
 /**
@@ -248,7 +376,8 @@ export interface PuzzleData {
   includeTeams: string[];
   boardArt: BoardArt | null;
   preplace: PreplacedUnit[];
-  premiumTiles: { type: string; x: number; y: number }[];
+  /** Its `<premiumTiles>`, a SendTrain square's `linkTarget` column included (see rules' PremiumTile). */
+  premiumTiles: PremiumTile[];
   /**
    * The human player's starting dock/hand: one entry per tile the player
    * can deploy, in order, from the puzzle's `<tileAllocation>` block (a
@@ -272,6 +401,16 @@ export interface PuzzleData {
 }
 
 /**
+ * One of gameboards.xml's boards, which a two-player match is played on:
+ * the same `<board>` a puzzle file has, read by the same parser (see
+ * data-loader.ts's loadGameBoards).
+ */
+export type GameBoard = Pick<
+  PuzzleData,
+  "boardArt" | "preplace" | "premiumTiles" | "deployZone"
+>;
+
+/**
  * One pack of challenges from challengesCategories.xml - the "Meet the
  * Dark Elves" / "Meet the Tribe" / ... divisions the challenge menu is
  * built out of. `puzzleIds` is the file's own ordering, which is not the
@@ -291,4 +430,11 @@ export interface ChallengeCategory {
    * menu gives them the main-menu button art instead of a PuzzleBar row.
    */
   bonus: boolean;
+  /**
+   * The tutorial series (tutorialsCategories.xml) rather than a pack of
+   * challengesCategories.xml. A beaten tutorial's card offers the "Next
+   * Tutorial" where a challenge's offers the "Next Challenge" - see
+   * bootstrap.ts.
+   */
+  tutorial: boolean;
 }

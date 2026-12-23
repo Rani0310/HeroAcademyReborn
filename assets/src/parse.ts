@@ -37,6 +37,16 @@ function attr(el: Element, name: string, fallback: number): number {
   return Number.isNaN(n) ? fallback : n;
 }
 
+/**
+ * A boolean attribute the way the original's XML reader takes one
+ * (0x41d1c0): "true" in any case, or "1". Anything else - absent, "false",
+ * "0", or unreadable - is false.
+ */
+function boolAttr(el: Element, name: string): boolean {
+  const v = el.getAttribute(name);
+  return v !== null && (v.toLowerCase() === "true" || v === "1");
+}
+
 function childNumber(root: Element, tag: string, fallback: number): number {
   for (const el of childElements(root, tag)) {
     // An element's textContent is always a string, never null.
@@ -105,10 +115,14 @@ function parseReplacement(el: Element): Replacement {
 
 export function parsePuppet(root: Element): Puppet {
   const puppet: Puppet = {
-    sizeX: childNumber(root, "SizeX", 100),
-    sizeY: childNumber(root, "SizeY", 120),
-    cornerOffsetX: childNumber(root, "CornerOffsetX", -50),
+    // A puppet that leaves these out gets 0 for all four, as the original's
+    // puppet constructor sets them (0x49328e-0x4932ab).
+    sizeX: childNumber(root, "SizeX", 0),
+    sizeY: childNumber(root, "SizeY", 0),
+    cornerOffsetX: childNumber(root, "CornerOffsetX", 0),
     cornerOffsetY: childNumber(root, "CornerOffsetY", 0),
+    scaleX: childNumber(root, "ScaleX", 1),
+    scaleY: childNumber(root, "ScaleY", 1),
     attachments: new Map<string, Attachment>(),
     parts: [],
     anims: [],
@@ -116,6 +130,7 @@ export function parsePuppet(root: Element): Puppet {
 
   for (const el of elementsByTag(root, "Attachment")) {
     const text = childElements(el, "text")[0];
+    const puppetName = el.getAttribute("puppetName");
     const a: Attachment = {
       name: el.getAttribute("name") ?? "",
       texturePath: el.getAttribute("textureName") ?? "",
@@ -123,6 +138,7 @@ export function parsePuppet(root: Element): Puppet {
       tx: attr(el, "translationX", 0),
       ty: attr(el, "translationY", 0),
       ...(text ? { text: parseText(text) } : {}),
+      ...(puppetName ? { puppetName } : {}),
     };
     puppet.attachments.set(a.name, a);
   }
@@ -146,6 +162,7 @@ export function parsePuppet(root: Element): Puppet {
       attachment: t.getAttribute("Attachment") ?? "",
       bone: t.getAttribute("Bone") ?? "",
       filename: t.getAttribute("Filename") ?? "",
+      loop: boolAttr(t, "loop"),
       replacements: childElements(t, "Replacement").map(parseReplacement),
     }));
     tags.sort((x, y) => x.time - y.time);

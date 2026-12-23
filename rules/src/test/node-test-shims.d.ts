@@ -27,5 +27,10 @@ declare module "node:assert/strict" {
     message?: string,
   ): void;
   export function ok(value: unknown, message?: string): void;
-  export function throws(fn: () => unknown, message?: string): void;
+  /** `error` a RegExp checks the thrown message; a string is just the assertion's own message, as in Node. */
+  export function throws(
+    fn: () => unknown,
+    error?: RegExp | string,
+    message?: string,
+  ): void;
 }

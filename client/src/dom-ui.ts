@@ -1,13 +1,18 @@
 import type { DialogOptions, PuzzleUI } from "./puzzle-engine.js";
 import type { EndingChoice } from "./ending.js";
+import { routeUrl } from "./routes.js";
 
 /**
  * An element this page must have for the app to work at all (the board
- * canvas, the dialog box). Throws instead of leaving `null`s scattered
+ * canvas, the dialog box), looked up inside `root` - the whole page, or
+ * one screen of the app. Throws instead of leaving `null`s scattered
  * everywhere a DOM lookup could theoretically fail.
  */
-export function mustGetElement(id: string): HTMLElement {
-  const el = document.getElementById(id);
+export function mustGetElement(
+  id: string,
+  root: ParentNode = document,
+): HTMLElement {
+  const el = root.querySelector<HTMLElement>(`#${id}`);
   if (el === null) throw new Error(`this page is missing #${id}`);
   return el;
 }
@@ -16,15 +21,33 @@ export function mustGetElement(id: string): HTMLElement {
  * Where this page's back button goes, from `<body data-back="...">`. The
  * board draws its own back button (see render.ts) rather than the page
  * putting a link above it, so each page that shows a board says in its own
- * markup where leaving it lands - challenge.html back to the challenge
- * menu, the dev rigs back to the home screen. A page that forgets the
+ * markup where leaving it lands - the dev rigs back to the home screen
+ * (the app's own board screen goes back through its stack instead - see
+ * board-screen.ts). A page that forgets the
  * attribute still goes somewhere rather than becoming the dead end
  * README.md warns about: on a phone's home screen there is no browser
  * chrome to go back with.
  */
 export function backHref(): string {
-  return document.body.dataset.back ?? "challenges.html";
+  return (
+    document.body.dataset.back ?? routeUrl({ screen: "challenges", pack: null })
+  );
 }
+
+/** Submit's confirmation, as the board asks for it - see DomUI's showSubmitConfirm. */
+export interface SubmitConfirm {
+  message: string;
+  submitLabel: string;
+  cancelLabel: string;
+  submit(): void;
+  cancel(): void;
+}
+
+/** The confirmation's message at full size, in -hd pixels: 36 points (0x1726be). */
+export const SUBMIT_MESSAGE_SIZE = 72;
+/** The smallest it shrinks to: 16 points (0x1726b6). */
+export const SUBMIT_MESSAGE_MIN_SIZE = 32;
+const SUBMIT_MESSAGE_FONT = `${SUBMIT_MESSAGE_SIZE}px "Blambot Heavy"`;
 
 /**
  * The DOM-backed implementation of {@link PuzzleUI}.
@@ -41,30 +64,35 @@ export class DomUI implements PuzzleUI {
   dialogText: HTMLElement;
   /** The row of buttons a finished challenge offers - see showEndingChoices. */
   endingChoices: HTMLElement;
+  readonly #root: ParentNode;
 
-  constructor() {
-    this.overlay = mustGetElement("dialog-overlay");
-    this.dialogBox = mustGetElement("dialog-box");
-    this.dialogText = mustGetElement("dialog-text");
-    this.endingChoices = mustGetElement("ending-choices");
+  /**
+   * @param root what the board's interface is in: the app's board screen,
+   * or the whole page on a dev rig
+   */
+  constructor(root: ParentNode = document) {
+    this.#root = root;
+    this.overlay = mustGetElement("dialog-overlay", root);
+    this.dialogBox = mustGetElement("dialog-box", root);
+    this.dialogText = mustGetElement("dialog-text", root);
+    this.endingChoices = mustGetElement("ending-choices", root);
   }
 
   /**
    * Shows the end-of-challenge card: one button per choice (see
-   * ending.ts), in order, over the celebration. `onChoose` gets the href
-   * of whichever is pressed - navigating is the caller's business, since
-   * it has a sound to play on the way out.
+   * ending.ts), in order, over the celebration - each classed by its
+   * `size`, which index.html's #ending-choices places and dresses.
+   * Pressing one runs its `choose` - where it goes, and the sound on the
+   * way, are the caller's business (see bootstrap.ts).
    *
    * The buttons are built from a `<template>` rather than being written
    * out in the page, because how many there are depends on the challenge:
    * the last one in a division has nowhere to go next.
    */
-  showEndingChoices(
-    choices: EndingChoice[],
-    onChoose: (href: string) => void,
-  ): void {
+  showEndingChoices(choices: EndingChoice[]): void {
     const template = mustGetElement(
       "ending-choice-template",
+      this.#root,
     ) as HTMLTemplateElement;
     this.endingChoices.replaceChildren();
     for (const choice of choices) {
@@ -72,7 +100,8 @@ export class DomUI implements PuzzleUI {
         true,
       ) as HTMLButtonElement;
       button.textContent = choice.label;
-      button.addEventListener("click", () => onChoose(choice.href));
+      button.classList.add(choice.size);
+      button.addEventListener("click", () => choice.choose());
       this.endingChoices.append(button);
     }
     this.endingChoices.classList.add("visible");
@@ -82,6 +111,48 @@ export class DomUI implements PuzzleUI {
   hideEndingChoices(): void {
     this.endingChoices.classList.remove("visible");
     this.endingChoices.replaceChildren();
+  }
+
+  /**
+   * Shows Submit's confirmation (index.html's #submit-confirm, which only
+   * an online game's board has): `message` in red over Submit Turn and
+   * Cancel, each running its own. The message - the unspent-AP warning,
+   * or why the last try failed - shrinks to fit its box as the original's
+   * label does, from 36 points down to 16, measured once the font is in.
+   */
+  showSubmitConfirm(confirm: SubmitConfirm): void {
+    const box = mustGetElement("submit-confirm", this.#root);
+    const find = (selector: string) =>
+      box.querySelector<HTMLElement>(selector)!;
+    const label = find(".submit-confirm-message");
+    const text = find(".submit-confirm-text");
+    text.textContent = confirm.message;
+    const submit = find(".submit-confirm-submit");
+    submit.textContent = confirm.submitLabel;
+    submit.onclick = () => confirm.submit();
+    const cancel = find(".submit-confirm-cancel");
+    cancel.textContent = confirm.cancelLabel;
+    cancel.onclick = () => confirm.cancel();
+    box.classList.add("visible");
+    text.style.removeProperty("--message-size");
+    void document.fonts.load(SUBMIT_MESSAGE_FONT).then(() => {
+      const scale =
+        label.getBoundingClientRect().width /
+        text.getBoundingClientRect().width;
+      if (scale < 1) {
+        text.style.setProperty(
+          "--message-size",
+          String(
+            Math.max(SUBMIT_MESSAGE_SIZE * scale, SUBMIT_MESSAGE_MIN_SIZE),
+          ),
+        );
+      }
+    });
+  }
+
+  /** Takes Submit's confirmation away. */
+  hideSubmitConfirm(): void {
+    mustGetElement("submit-confirm", this.#root).classList.remove("visible");
   }
 
   /**
@@ -96,7 +167,7 @@ export class DomUI implements PuzzleUI {
     this.dialogText.textContent = text;
     this.overlay.classList.toggle("top", options.vAlign === "Top");
     // The script names its own bubble art; anything it doesn't name gets
-    // the page's default (see challenge.html). An unrecognised name would
+    // the page's default (see index.html). An unrecognised name would
     // leave the note unreadable, so the class is set from the file's own
     // stem and the stylesheet decides what it knows - a bubble it doesn't
     // have simply stays the default rather than becoming a blank box.
@@ -129,7 +200,7 @@ export class DomUI implements PuzzleUI {
 /**
  * The class for a `<showDialog background="...">`'s bubble art, from the
  * art's own filename ("TutorialBubble02.png" -> "bubble-TutorialBubble02",
- * which challenge.html styles). A dialog that names no background keeps
+ * which index.html styles). A dialog that names no background keeps
  * the page's default bubble.
  */
 function bubbleClass(background: string | null): string {

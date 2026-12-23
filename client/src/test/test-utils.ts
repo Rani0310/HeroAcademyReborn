@@ -6,9 +6,8 @@ type FetchReply =
   | string
   | {
       body?: string;
-      /** Raw bytes for `response.arrayBuffer()`, for the non-UTF-8 files
-       * (Localizable.strings is UTF-16LE - see strings.ts). Defaults to
-       * `body` encoded as UTF-8. */
+      /** Raw bytes for `response.arrayBuffer()`. Defaults to `body`
+       * encoded as UTF-8. */
       bytes?: Uint8Array;
       status?: number;
       ok?: boolean;
@@ -62,18 +61,6 @@ const STATUS_TEXT: Record<number, string> = {
   500: "Internal Server Error",
 };
 
-/** Encodes `text` the way the game's .strings files are stored: UTF-16LE, BOM first. */
-export function utf16leBytes(text: string): Uint8Array {
-  const withBom = `\ufeff${text}`;
-  const bytes = new Uint8Array(withBom.length * 2);
-  for (let i = 0; i < withBom.length; i++) {
-    const code = withBom.charCodeAt(i);
-    bytes[i * 2] = code & 0xff;
-    bytes[i * 2 + 1] = code >> 8;
-  }
-  return bytes;
-}
-
 /** Parses an XML string into a Document the way xml-utils.fetchXML would. */
 export function xmlDoc(xml: string): Document {
   return new DOMParser().parseFromString(xml, "application/xml");
@@ -96,7 +83,19 @@ export function mockImages(
     onerror: (() => void) | null = null;
     naturalWidth = 0;
     naturalHeight = 0;
+    // A loaded <img>'s width/height are its natural size too, and drawing
+    // code reads those (puppet-loader.ts's poseAt, player-colors.ts's
+    // tintedMask).
+    width = 0;
+    height = 0;
+    /** Whether decode() has finished - see puppet-loader.ts's loadImage. */
+    decoded = false;
     #src = "";
+    decode(): Promise<void> {
+      return Promise.resolve().then(() => {
+        this.decoded = true;
+      });
+    }
     get src() {
       return this.#src;
     }
@@ -106,8 +105,8 @@ export function mockImages(
         typeof loadable === "function" ? loadable(url) : loadable[url];
       queueMicrotask(() => {
         if (hit) {
-          this.naturalWidth = hit.w;
-          this.naturalHeight = hit.h;
+          this.naturalWidth = this.width = hit.w;
+          this.naturalHeight = this.height = hit.h;
           this.onload?.();
         } else {
           this.onerror?.();

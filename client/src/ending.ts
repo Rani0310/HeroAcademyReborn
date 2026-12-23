@@ -5,25 +5,34 @@
 // nothing about it is hardcoded.
 import { loadChallengeCategories } from "./data-loader.js";
 import { PATHS } from "./config.js";
+import type { Route } from "./routes.js";
 
-/** One button on the end-of-challenge card. */
+/**
+ * One button on the end-of-challenge card, and what pressing it does.
+ * `size` is which of the card's two buttons it is: the large one (the
+ * next challenge) or the small one under it (back to the list) - see
+ * index.html's #ending-choices.
+ */
 export interface EndingChoice {
   label: string;
-  href: string;
+  size: "large" | "small";
+  choose(): void;
 }
 
 /**
- * The challenge that follows `challengeId` in its own division, and the
- * menu page that division is on.
+ * The board of the challenge that follows `challengeId` in its own
+ * division, the menu screen that division is on, and whether the division
+ * is the tutorials.
  *
  * `next` is null for the last challenge of a division (there is nothing to
- * go on to) and for a puzzle that is in no division at all - a sandbox rig
- * loaded through `challenge.html?id=`, say. `back` falls back to the menu's
- * top level in that same case, which is never a dead end.
+ * go on to) and for a puzzle that is in no division at all - a sandbox
+ * rig's, say. `back` falls back to the menu's top level in that same
+ * case, which is never a dead end.
  */
 export async function resolveEnding(challengeId: string): Promise<{
-  next: string | null;
-  back: string;
+  next: Route | null;
+  back: Route;
+  tutorial: boolean;
 }> {
   const categories = await loadChallengeCategories(
     PATHS.challengeCategories,
@@ -32,11 +41,16 @@ export async function resolveEnding(challengeId: string): Promise<{
   for (const category of categories) {
     const index = category.puzzleIds.indexOf(challengeId);
     if (index === -1) continue;
-    const next = category.puzzleIds[index + 1] ?? null;
+    const next = category.puzzleIds[index + 1];
     return {
-      next: next && `challenge.html?id=${encodeURIComponent(next)}`,
-      back: `challenges.html?pack=${encodeURIComponent(category.id)}`,
+      next: next ? { screen: "board", pack: category.id, puzzle: next } : null,
+      back: { screen: "challenges", pack: category.id },
+      tutorial: category.tutorial,
     };
   }
-  return { next: null, back: "challenges.html" };
+  return {
+    next: null,
+    back: { screen: "challenges", pack: null },
+    tutorial: false,
+  };
 }

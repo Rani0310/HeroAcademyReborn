@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Bloodrage test board - not a real puzzle. See sandbox.html
+     ("Bloodrage"). Long-press the AP wheel to reset and try another.
+
+     The enemy's Tribe gets enraged when you stomp one of its fallen. Its
+     warrior (7,0), axe thrower (7,4) and chieftain (8,2) each play
+     GainBloodRage at the stomp and take the angry BloodRage face as your
+     action finishes, and the stomp bursts with the orcs' CorpseStompBR01.
+     Three ways to do it, one per fallen enemy warrior:
+       - Walk:   your knight (2,0) onto the body at (4,0).
+       - Attack: your wraith (3,4) consumes the body at (4,4).
+       - Deploy: drop the wraith from the dock onto the body at (5,2).
+     Do two in one turn and only the first plays GainBloodRage: a unit
+     already enraged just gets another copy.
+
+     Your own Tribe starts enraged (enraged="true" - ours, not the
+     original's: with no opponent playing, nothing else can enrage your
+     side). Spending it calms the whole side as that action finishes:
+       - Attack: your warrior (1,1) hits the enemy knight (2,1) for 240
+         rather than 160 (Power 200 x1.5, through its 20% Defense).
+       - Heal:   your shaman (0,3) heals your hurt axe thrower (1,3), from
+         320 back to full - the rage makes a heal half as big again too -
+         and its chain goes on to revive your fallen warrior (0,4) at 75.
+         Aim it at that warrior instead and it revives it at 150 and chains
+         on to heal the axe thrower +300.
+     And one that keeps it: your witch (0,1) blowing up your own fallen
+     warrior (0,4), with no enemy beside it, hits nobody, so nobody calms -
+     and as it's your own side's body, nobody is enraged either. -->
+<puzzle>
+   <includeTeam>orcs</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">OrcGameBoard.pvr</Art>
+      <!-- Enraging the enemy -->
+      <preplace name="knight" x="2" y="0" player="0"/>
+      <preplace name="warrior" x="4" y="0" player="1" knockedOut="true"/>
+      <preplace name="wraith" x="3" y="4" player="0"/>
+      <preplace name="warrior" x="4" y="4" player="1" knockedOut="true"/>
+      <preplace name="warrior" x="5" y="2" player="1" knockedOut="true"/>
+      <preplace name="warrior" x="7" y="0" player="1"/>
+      <preplace name="axethrower" x="7" y="4" player="1"/>
+      <preplace name="chieftain" x="8" y="2" player="1"/>
+      <!-- Spending your own -->
+      <preplace name="witch" x="0" y="1" player="0" enraged="true"/>
+      <preplace name="warrior" x="1" y="1" player="0" enraged="true"/>
+      <preplace name="knight" x="2" y="1" player="1"/>
+      <preplace name="shaman" x="0" y="3" player="0" enraged="true"/>
+      <preplace name="axethrower" x="1" y="3" player="0" enraged="true" healthFraction="0.4"/>
+      <preplace name="warrior" x="0" y="4" player="0" knockedOut="true"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="wraith">1</tile>
+      <tile name="meat">2</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

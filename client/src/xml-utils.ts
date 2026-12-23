@@ -81,6 +81,22 @@ export function attrFloat(el: Element, name: string, fallback = 0): number {
   return value === null ? fallback : parseFloat(value);
 }
 
+/**
+ * A true/false attribute, read the way the original's parser reads one
+ * (FUN_0041d1c0): "true" in any case or "1" is true, "false" in any case
+ * or "0" false, and anything else - or no attribute - leaves `fallback`.
+ */
+export function attrBool(
+  el: Element,
+  name: string,
+  fallback: boolean,
+): boolean {
+  const value = el.getAttribute(name)?.toLowerCase();
+  if (value === "true" || value === "1") return true;
+  if (value === "false" || value === "0") return false;
+  return fallback;
+}
+
 /** All of an element's attributes as a plain object, e.g. `<a x="1" y="2"/>` -> `{x: "1", y: "2"}`. */
 export function attrsOf(el: Element): Record<string, string> {
   return Object.fromEntries(

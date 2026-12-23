@@ -147,6 +147,25 @@
           <option value="sandbox-orcs">Orcs</option>
           <option value="sandbox-shaolin">Shaolin</option>
           <option value="sandbox-tf2a">TF2</option>
+          <optgroup label="Team attacks">
+            <option value="sandbox-attacks-humans">Humans attacks</option>
+            <option value="sandbox-attacks-darkelves">Dark Elves attacks</option>
+            <option value="sandbox-attacks-dwarves">Dwarves attacks</option>
+            <option value="sandbox-attacks-orcs">Orcs attacks</option>
+            <option value="sandbox-attacks-shaolin">Shaolin attacks</option>
+            <option value="sandbox-attacks-tf2a">TF2 attacks</option>
+          </optgroup>
+          <optgroup label="Attack demos">
+            <option value="sandbox-pyro">Pyro attacks</option>
+            <option value="sandbox-gunner">Gunner attacks</option>
+            <option value="sandbox-knockback">TF2 knockback</option>
+          </optgroup>
+          <optgroup label="Team bonuses">
+            <option value="sandbox-bloodrage">Bloodrage</option>
+          </optgroup>
+          <optgroup label="Board features">
+            <option value="sandbox-train">TF2 train</option>
+          </optgroup>
         </select>
       </div>
       <div id="board-wrap">
@@ -192,6 +211,9 @@
         location.href = `sandbox.html?id=${picker.value}`;
       });
     </script>
-    <script type="module" src="client/dist/main.js"></script>
+    <script type="module">
+      import { main } from "./client/dist/main.js";
+      main();
+    </script>
   </body>
 </html>

@@ -14,9 +14,8 @@ import type { TextSpec } from "@heroacademy/assets";
 /**
  * How many canvas pixels one point of the spec's font size is drawn at.
  * The textures in these same effect puppets are the -hd set, 2 pixels per
- * design pixel, so the lettering is rasterized at 2x to match them - see
- * render.ts's GAME_OVER_EFFECT_SCALE, which halves the pair back down
- * together.
+ * design pixel, so the lettering is rasterized at 2x to match them - the
+ * pair is then drawn together at render.ts's GAME_OVER_EFFECT_SCALE.
  */
 const PIXELS_PER_POINT = 2;
 
@@ -31,7 +30,7 @@ const PIXELS_PER_POINT = 2;
  *
  * which is the menu font this project already loads, at the size the
  * banner was authored with. The page has to declare that family under that
- * name for this to pick it up (see challenge.html).
+ * name for this to pick it up (see index.html).
  */
 const CONFIG_FONT = { name: "BlambotFXProHeavyLowerCapsBB", size: 75 };
 

@@ -177,7 +177,7 @@
       }
     </script>
     <script>
-      // Healing test rig: one of every unit per team, all at 1 HP, plus a
+      // Healing test rig: one of every unit per team, all at 5 HP, plus a
       // second healer standing by and a knocked-out one to revive. Picking a
       // team is just picking which sandbox-heal-<civ>.xml puzzle file main.ts
       // loads (same ?id= mechanism challenge.html uses, see config.ts's
@@ -192,6 +192,9 @@
         location.href = `heal-sandbox.html?id=${picker.value}`;
       });
     </script>
-    <script type="module" src="client/dist/main.js"></script>
+    <script type="module">
+      import { main } from "./client/dist/main.js";
+      main();
+    </script>
   </body>
 </html>

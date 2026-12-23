@@ -1,12 +1,25 @@
 import type { Board, GridPos, Unit } from "@heroacademy/rules";
+import { maxHpOf } from "@heroacademy/rules";
 import type { AttachmentImage, PuppetPose } from "./puppet-loader.js";
 import type { BitmapFont } from "@heroacademy/assets";
 import { measureBitmapText } from "@heroacademy/assets";
 import type { GemLook } from "./ap-wheel.js";
+import { BANNER_MARGIN_POINTS } from "./big-attack-banner.js";
+import { fitFontSize } from "./player-banner.js";
+import { bioLabelBox, fitBioFontSize, wrapBioText } from "./unit-bio.js";
+import type {
+  BioContent,
+  BioTiles,
+  BioValue,
+  UnitBioContent,
+} from "./unit-bio.js";
+import {
+  CHAIN_LENGTH_SCALE_PER_POINT,
+  CHAIN_LIFT_POINTS,
+  LAUNCH_SPRITE_ROTATION_DEG,
+} from "./chain-visuals.js";
 import type { Rack } from "@heroacademy/rules";
 
-const PLAYER_FILL_COLOR = ["#4a6cf7", "#e2493d"];
-const PLAYER_BORDER_COLOR = ["#2f4bc4", "#b5352b"];
 const TILE_COLOR_A = "#2b303c";
 const TILE_COLOR_B = "#262b36";
 const MOVE_HIGHLIGHT_COLOR = "rgba(120, 170, 255, 0.35)";
@@ -22,16 +35,11 @@ const SELECTED_OUTLINE_COLOR = "#ffd75e";
 // arc-height (puppet-units) into board tiles for its own travel-time math
 // (projectile-motion.ts) without duplicating the constant.
 export const PUPPET_UNITS_PER_TILE = 100;
-// Extra puppet-space (+Y-up) lift applied to every aura effect on top of
-// its own settings.xml <OffsetY>, so head-height ones (KnockedOut's ring
-// at 15) clear the head instead of overlapping it. One shared nudge
-// rather than a per-aura fudge - tune if an effect sits wrong.
-const AURA_EXTRA_LIFT = 15;
 // Health bar's aspect ratio - matches the real Health-*.png art (154x18 hd/
 // 77x9 sd, same ratio either way) so the bar scales as one unit with `ts`
 // instead of a fixed pixel height that'd look right at only one distance.
 const HEALTH_BAR_ASPECT = 154 / 18;
-// How far above a unit's own feet anchor (#drawUnit's `anchor`, see there)
+// How far above a unit's own feet anchor (#drawUnit's `feet`, see there)
 // its health bar sits, as a multiple of `ts` - the real game floats it
 // above the head, not the feet. Picked visually against a reference
 // screenshot, not reverse-engineered - tune to taste.
@@ -50,11 +58,11 @@ const ATTACK_TARGET_RING_SCALE = 1.5;
 // guessed; picked visually otherwise, see ATTACK_TARGET_RING_SCALE.
 const ATTACK_TARGET_RING_SPIN_SPEED = -0.6;
 const BLOCKED_TARGET_ICON_SCALE = 0.85;
-// How far above a target's own feet anchor (#drawUnit's `anchor`) both
-// icons above are centered, as a multiple of `ts` - so the ring/icon sits
-// centered on the unit's body instead of down at its feet. Picked
-// visually, see ATTACK_TARGET_RING_SCALE.
-const TARGET_ICON_HEIGHT_ABOVE_FEET = 0.55;
+// Where both icons above are centred, in cocos points above the target's
+// position (its tile's centre, see #unitPoint): the original shows them
+// through one sprite, a child of the unit's puppet put at its anchor point
+// raised 10 points (0x52c21c, set at 0x43e92f in the unit-view builder).
+const TARGET_ICON_LIFT_POINTS = 10;
 // The blocked-target "no" icon pulses (grows/shrinks) at a steady rate
 // instead of sitting static - amplitude is a fraction of BLOCKED_TARGET_ICON_SCALE's
 // base size, speed in radians/second. Picked visually, see ATTACK_TARGET_RING_SCALE.
@@ -72,6 +80,29 @@ const FLYOUT_FONT_SCALE = 0.6;
 // local tile size - just clear of the health bar (HEALTH_BAR_HEIGHT_ABOVE_FEET).
 // Picked visually; the original's own offset isn't recovered.
 const FLYOUT_HEIGHT_ABOVE_FEET = 1.35;
+
+// Where a TeleportSwap smoke puff sits, read out of the original
+// (FUN_00432250 and its three callers in FUN_0042d720): its sprite's anchor
+// point is (0.5, 0.1) - centred, with a tenth of it below the point - and
+// the point is 12 points (0x52c268) below the tile's position, the one the
+// board gives a unit standing there (vtable 0x38, 0x430dd2): its centre.
+const SMOKE_PUFF_ANCHOR_Y = 0.1;
+const SMOKE_PUFF_DROP_POINTS = 12;
+
+// Where a SendTrain square's switch stands: the board builds it on the
+// tile's position (its centre, vtable 0x38) less 14 points (0x52c608, at
+// 0x4765a0) - 2 lower than the square's overlay (0x52c268, 0x476393).
+const SWITCH_DROP_POINTS = 14;
+
+// The rows a train's run is measured between, and how far past them it
+// starts and ends, in lengths of the run from row 4's centre to row 0's:
+// the original (FUN_00435980) asks the board for those two rows' points
+// (vtable 0x38 at 0x435a2a/0x435a4a), starts the train 1.75 lengths behind
+// row 4 (0x52c2f0) and runs it to 1.5 past row 0 (0x52c2e8).
+const TRAIN_FROM_ROW = 4;
+const TRAIN_TO_ROW = 0;
+const TRAIN_LEAD_IN = 1.75;
+const TRAIN_RUN_OUT = 1.5;
 
 // How many tiles the dock (TileRack.png) holds - settings.xml's
 // <tileRackWidth>. The hand's first this-many entries get a slot; the art
@@ -111,7 +142,11 @@ const PREMIUM_TILE_ICON_SCALE = 0.92;
 // doubled. Checked against an iPhone screenshot of the real game: the
 // wheel sits just left of the dock, fully on screen, with the arrow
 // wrapping its left rim.
-const HD_PX_PER_POINT = 2;
+export const HD_PX_PER_POINT = 2;
+/** How far a link beam runs on past each of its ends, in cocos points: the length its follow action gives the strip is the distance + 2 x 10 (0x404076, the 10.0 at 0x52c21c that FUN_00440220 sets). */
+export const LINK_BEAM_OVERHANG_POINTS = 10;
+/** How far above its target's position - its tile's centre, see #unitPoint - a shot lands, in cocos points: the original aims every projectile at the target's position + 8 (0x432ced in FUN_00432a10), the same 0x52c558 constant a chain bolt's ends use. */
+export const SHOT_LANDING_LIFT_POINTS = CHAIN_LIFT_POINTS;
 /** Wheel center, points from the left/bottom edge (_DAT_0052c6b0 / _DAT_0052c244). */
 const AP_WHEEL_CENTER_POINTS = { x: 75, y: 26 };
 /** The undo arrow's center relative to the wheel's, points, +y up (_DAT_0052c6ac / _DAT_0052c22c). */
@@ -119,6 +154,112 @@ const AP_ARROW_OFFSET_POINTS = { x: -16, y: 2.5 };
 /** Gem i is anchored by its bottom-left corner (the wedge's point) on the wheel center, rotated by FIRST + i*STEP degrees (cocos: positive = clockwise, same as canvas) - one 72° pie slice per AP. */
 const AP_GEM_FIRST_ROTATION_DEG = -91;
 const AP_GEM_STEP_DEG = -72;
+
+// The player banners across the top (see player-banner.ts): GameScene's
+// layout from the Steam binary (0x47b004-0x47b345 for the art, 0x47fa99-
+// 0x47fce7 for the labels and bars), the same in the iOS one. Cocos points
+// from the screen's middle (x, + right) and its top edge (y, + down),
+// doubled into the -hd pixels of the iPad's screen (DESIGN_SCREEN_WIDTH). Left side first, then right.
+/** Both ribbons' middles, each anchored at the screen's middle by its inner end. */
+const BANNER_Y_POINTS = 20;
+/** The VS badge's centre, on the screen's middle. */
+const VS_BADGE_Y_POINTS = 16;
+/** Each name's box: its outer edge's middle. The box is 84x16 points. */
+const BANNER_NAME_POINTS = [
+  { x: -105, y: 20 },
+  { x: 106, y: 20 },
+] as const;
+const BANNER_NAME_BOX_WIDTH_POINTS = 84;
+/** A name's font size, which a long name shrinks from, down to the smallest (the label's minimum size). */
+const BANNER_NAME_FONT_POINTS = 16;
+const BANNER_NAME_MIN_FONT_POINTS = 8;
+/** Each avatar's middle, and its scale: the iPad's, 8 points further out and down than the phone's and half as big again (0x47fd02-0x47fd3f). */
+const BANNER_AVATAR_POINTS = [
+  { x: -131, y: 25 },
+  { x: 132, y: 25 },
+] as const;
+const BANNER_AVATAR_SCALE = 0.375;
+/** Each bar's outer top corner. */
+const BANNER_BAR_POINTS = [
+  { x: -107, y: 4 },
+  { x: 108, y: 4 },
+] as const;
+/** Each number's inner edge, at its middle. */
+const BANNER_NUMBER_POINTS = [
+  { x: -25, y: 8 },
+  { x: 28, y: 8 },
+] as const;
+const BANNER_NUMBER_FONT_POINTS = 22;
+/** The portrait's corner and scale on a bio card (0x440f13-0x440f4f); its width's what the header's laid out around. */
+const BIO_INSET_POINTS = 7;
+const BIO_PORTRAIT_SCALE = 0.3906;
+/** The width the header makes room for when a type has no portrait (0x440e9e). */
+const BIO_NO_PORTRAIT_POINTS = 50;
+/** The bio's labels, as `labelWithString`'s box, size and minimum size. A label with no minimum never shrinks. */
+const BIO_TITLE_Y_POINTS = 18;
+const BIO_TITLE_BOX_POINTS = 142;
+const BIO_TITLE_BOX_HEIGHT_POINTS = 26;
+const BIO_TITLE_FONT_POINTS = 26;
+const BIO_TITLE_MIN_FONT_POINTS = 12;
+const BIO_CLASS_Y_POINTS = 37;
+const BIO_CLASS_BOX_HEIGHT_POINTS = 18;
+const BIO_CLASS_FONT_POINTS = 14;
+const BIO_CLASS_MIN_FONT_POINTS = 8;
+const BIO_SEPARATOR_Y_POINTS = 50;
+const BIO_HP_Y_POINTS = 67;
+/** The HP inset's left end, and the two halves of the HP label meeting at this x past the inset's end (0x441589-0x4415cc): each's box is 40 wide. */
+const BIO_HP_INSET_X_POINTS = 45;
+const BIO_HP_LABEL_MEET_POINTS = 20;
+const BIO_ROW_FONT_POINTS = 16;
+/** Every stat row's icon, the bullet after it and its label. The second column on the Defense row is Resist's (0x44225d, 0x4422d6, 0x44203f). */
+const BIO_ICON_X_POINTS = 7;
+const BIO_BULLET_X_POINTS = 35;
+const BIO_LABEL_X_POINTS = 45;
+const BIO_RESIST_ICON_X_POINTS = 107;
+const BIO_RESIST_BULLET_X_POINTS = 135;
+const BIO_RESIST_LABEL_X_POINTS = 145;
+/** "Range:" ends here at its row's y, in a box 58 wide (0x4423f8-0x442442); its two rows sit half of 17 either side, 5 after it, with the first square 21 past the icon and 5 from the last square to the count (0x4424a9-0x442868). */
+const BIO_RANGE_WORD_X_POINTS = 67;
+const BIO_RANGE_WORD_BOX_POINTS = 58;
+const BIO_RANGE_WORD_BOX_HEIGHT_POINTS = 20;
+const BIO_RANGE_WORD_MIN_FONT_POINTS = 8;
+const BIO_RANGE_ICON_GAP_POINTS = 5;
+const BIO_RANGE_ROW_OFFSET_POINTS = 8.5;
+const BIO_RANGE_ROW_GAP_POINTS = 17;
+const BIO_RANGE_TILE_GAP_POINTS = 21;
+const BIO_RANGE_COUNT_GAP_POINTS = 5;
+const BIO_COUNT_FONT_POINTS = 12;
+/** The help text's box: its top-left corner at this x and the footer's y, left-aligned and centred down it (0x442d7e-0x442d9e). */
+const BIO_HELP_X_POINTS = 17;
+const BIO_HELP_BOX_WIDTH_POINTS = 180;
+const BIO_HELP_BOX_HEIGHT_POINTS = 60;
+const BIO_HELP_FONT_POINTS = 12;
+/** An item's help: the same x and width, but from this far down, larger, and from the top of a box that runs to 10pt from the card's foot (kAlignTopLeft, 0x44300a-0x44307e). */
+const BIO_ITEM_HELP_Y_POINTS = 67;
+const BIO_ITEM_HELP_FONT_POINTS = 16;
+/** The title's colour, the class's, and a raised or lowered stat's; everything else keeps a label's default white. */
+const BIO_TITLE_COLOR = "rgb(255, 255, 220)";
+const BIO_CLASS_COLOR = "rgb(220, 220, 220)";
+const BIO_TONE_COLORS = {
+  plain: "rgb(255, 255, 255)",
+  up: "rgb(50, 255, 50)",
+  down: "rgb(255, 100, 100)",
+} as const;
+/** The bio's two drop shadows (0x440fc2, 0x440ff2): the title's, and every other label's. */
+const BIO_TITLE_SHADOW = { x: 0.9, y: 0.9, alpha: 0.75, blur: 1.5 };
+const BIO_LABEL_SHADOW = { x: 0.4, y: 0.6, alpha: 0.75, blur: 1.5 };
+/** The fonts en.lproj/Localized.cfg names for the labels: `detailsFont` for the names, `headerFont` for the numbers (both in index.html's @font-face). */
+const BANNER_NAME_FONT = "BlambotFXProLightBB";
+const BANNER_NUMBER_FONT = "BlambotFXProHeavyLowerCapsBB";
+/** The numbers' colour, (240, 240, 240); the names keep a label's default white. */
+const BANNER_NUMBER_COLOR = "rgb(240, 240, 240)";
+/**
+ * Each label's drop shadow, from its DropShadowInfo (offset x, offset y,
+ * alpha, brightness 0 = black, blur), offsets in points. The DLL's own
+ * blur filter isn't recovered; its radius goes to the canvas's shadowBlur.
+ */
+const BANNER_NAME_SHADOW = { x: 1, y: 1, alpha: 0.75, blur: 1.5 };
+const BANNER_NUMBER_SHADOW = { x: 0.9, y: 1.7, alpha: 0.75, blur: 0.5 };
 
 // The academy door, left of the action-point wheel: the deck's tiles come
 // out of it, and dropping a dock tile into it swaps that tile (not wired up
@@ -159,19 +300,107 @@ const DOOR_HIT_BOX = { left: -95, right: -15, top: -155, bottom: -10 };
 const DOOR_COUNT_FONT_PX = 19 * HD_PX_PER_POINT;
 const DOOR_COUNT_COLOR = "#191919";
 
-// The field's own back button, top-left: the one piece of screen chrome
-// this canvas draws that isn't part of the game itself. The original has
-// no in-game back button to copy a position off (the puzzles' <hideUI>
-// vocabulary names a SettingsButton/SubmitButton but nothing like this),
-// so it is the menus' button, in the menus' corner, at the menus' size -
-// challenge.html letterboxes the same 1024x768 screen index.html and
-// challenges.html do, so "the same size" is a real, checkable thing across
-// all three. These numbers are therefore in that 1024x768 design space
-// (see challenges.html's .icon-button: 68x75 at 10,8, the -hd art drawn at
-// its 1x size), not in the canvas's own buffer pixels the way the dock and
-// the wheel are - #backButtonRect() converts.
+// The strip across the top of the screen - the player banners and the four
+// buttons either side of them - is laid out on the iPad's screen, 512
+// points wide: 1024 -hd pixels, the same 1024x768 box index.html lays the
+// menus out in. The board's own canvas is a little narrower (960), so the
+// strip is scaled to it whole, which keeps the buttons the size they are on
+// the menus, and leaves the ribbons just the room they have on an iPad.
 const DESIGN_SCREEN_WIDTH = 1024;
-const BACK_BUTTON_DESIGN = { x: 10, y: 8, width: 68, height: 75 };
+
+/**
+ * Submit's centre, in cocos points in from the screen's right edge and up
+ * from its bottom: GameScene puts it at (winWidth - 41, 25) - the 41.0 at
+ * 0x52c6b8 and the 25.0 at 0x52c5c0 (0x47a289), the same in the iOS build
+ * (0xd05be). Doubled into -hd pixels like the wheel's, its art drawn at its
+ * own size.
+ */
+const SUBMIT_CENTER_POINTS = { fromRight: 41, fromBottom: 25 };
+/**
+ * The part of Submit's 256x180 art a press lands on: its plate, the box
+ * round every pixel of UI_SubmitButton-hd.png more than half opaque. The
+ * whole art would reach over the dock's last slot.
+ */
+const SUBMIT_PLATE = { left: 63, top: 45, right: 194, bottom: 136 };
+
+/**
+ * Next Game stands in Submit's place, at its centre (the same
+ * (winWidth - 41, 25), 0x47a9ed), its plate the box round every pixel of
+ * UI/NextGameButton-hd.png more than half opaque, as Submit's.
+ */
+const NEXT_GAME_PLATE = { left: 5, top: 4, right: 136, bottom: 95 };
+/**
+ * Its label (the button's CCLabelTTF, FUN_00428ad0 at 0x428d8d): the
+ * HeaderFont setting (`0x59ee9c`, read at 0x4050f9 - en.lproj/Localized.cfg
+ * sets it to BlambotFXProHeavyLowerCapsBB), size 32 points down to 8, in
+ * colour (210, 220, 210) (0x47aa57), centred in the art less insets of 4
+ * points each side and 7 top and bottom (0x47a993): 63x36 points on the
+ * 71x50-point plate. Fitted as iOS fits a label (unit-bio.ts's
+ * fitBioFontSize), its lines and all: Steam's renderer fits by width
+ * alone, which leaves the two lines taller than the box.
+ */
+const NEXT_GAME_FONT = "BlambotFXProHeavyLowerCapsBB";
+const NEXT_GAME_FONT_POINTS = 32;
+const NEXT_GAME_MIN_FONT_POINTS = 8;
+const NEXT_GAME_LABEL_INSET_POINTS = { x: 4, y: 7 };
+const NEXT_GAME_LABEL_COLOR = "rgb(210, 220, 210)";
+
+/**
+ * Rematch's centre, in cocos points in from the screen's right edge and up
+ * from its bottom: (winWidth - 41, 65), over Submit's - the 41.0 at
+ * 0x52c6b8 and the 65.0 at 0x52c6b4 (0x47a7fd), the same in the iOS build
+ * (0xd1578: -41.0, and 65.0 at 0xd15a4).
+ */
+const REMATCH_CENTER_POINTS = { fromRight: 41, fromBottom: 65 };
+/** The part of Rematch's 142x50 art a press lands on: the box round every pixel of UI/RematchButton-hd.png more than half opaque, as Submit's. */
+const REMATCH_PLATE = { left: 5, top: 2, right: 136, bottom: 47 };
+/**
+ * Its label is Next Game's - the same button, with the same font, size and
+ * colour (0x47a7f0, 0x47a884; 0xd162c, 0xd16c2) - but in less of a margin:
+ * 1 point each side and 4 top and bottom (0x47a7ba; 0xd15f4), 69x17 points
+ * on the 71x25-point art.
+ */
+const REMATCH_LABEL_INSET_POINTS = { x: 1, y: 4 };
+
+/**
+ * The replay's film strip (Replay_ReplayBar.png) and fast-forward button
+ * (UI_FFButton.png), centred where GameScene puts them, in cocos points
+ * from the screen's bottom left: (245, 25), the 245.0 at 0x52c69c and the
+ * 25.0 at 0x52c5c0 (0x47bb79), and (76, 26), the 76.0 at 0x52c698 and the
+ * 26.0 at 0x52c244 (0x47bbf4) - the AP wheel's spot, which the replay puts
+ * away. Doubled into -hd pixels like the wheel's, the art drawn at its own
+ * size.
+ */
+const REPLAY_BAR_CENTER_POINTS = { x: 245, y: 25 };
+const FAST_FORWARD_CENTER_POINTS = { x: 76, y: 26 };
+/**
+ * The part of fast-forward's 136x150 art a press lands on: its plate, the
+ * box round every pixel of UI_FFButton-hd.png more than half opaque, as
+ * Submit's (SUBMIT_PLATE) - the same kind of button (FUN_00428ad0).
+ */
+const FAST_FORWARD_PLATE = { left: 36, top: 42, right: 100, bottom: 106 };
+
+/** The buttons along the top of the board: two either side of the player banners. */
+export type HudButton = "back" | "settings" | "help" | "chat";
+/**
+ * Their centres, in cocos points from the top left of the iPad's 512-point
+ * screen: the iOS build puts Back 22 in from the left and Settings 64, Help
+ * 65 in from the right and Chat 23, all 18 down (0xd0ea2, 0xd0968, 0xd0bb4,
+ * 0xd10e6). Steam has no Back, Help or Chat.
+ */
+const HUD_BUTTON_CENTER_POINTS: Record<HudButton, { x: number; y: number }> = {
+  back: { x: 22, y: 18 },
+  settings: { x: 64, y: 18 },
+  help: { x: 512 - 65, y: 18 },
+  chat: { x: 512 - 23, y: 18 },
+};
+/**
+ * The part of each one's 136x150 art a press lands on: its plate, the box
+ * round every pixel of the art more than half opaque, as Submit's - and as
+ * index.html's .games-button. The whole art would reach over the next
+ * button's plate.
+ */
+const HUD_BUTTON_PLATE = { left: 36, top: 42, right: 100, bottom: 106 };
 
 // The script-driven hint arrow (TutorialArrow01.png - a white arrow with a
 // black outline, matching the tutorial bubbles the same puzzles put their
@@ -181,21 +410,20 @@ const BACK_BUTTON_DESIGN = { x: 10, y: 8, width: 68, height: 75 };
 // rather than on top of it. Both this and the bob below are built to look
 // right - the original's own offsets for these aren't recovered.
 const ARROW_TARGET_GAP = 20;
-/** Its size in the shared 1024x768 design space (see BACK_BUTTON_DESIGN) - the -hd art is 128x128, drawn at the 64x64 its plain counterpart is, same as every other piece of screen chrome here. */
+/** Its size in the shared 1024x768 design space (see DESIGN_SCREEN_WIDTH) - the -hd art is 128x128, drawn at the 64x64 its plain counterpart is, same as every other piece of screen chrome here. */
 const ARROW_DESIGN_SIZE = 64;
 /** How far the arrow drifts toward and away from its target, in canvas pixels, and how many of those round trips it makes a second. */
 const ARROW_BOB_DISTANCE = 7;
 const ARROW_BOB_HZ = 1.1;
 
 // The victory/defeat celebration, drawn centred on the screen - see
-// game-controller.ts's #gameOverEffectDraws(). Half the scale a puppet
-// standing on the board gets: these are screen art rather than board art,
-// and their -hd textures are 2 pixels per design pixel, the same as the
-// menus' chrome (which is why challenges.html draws its -hd buttons at
-// their plain size). At this scale the banner lands at a bit over half the
-// screen's width, with the cheering units still visible around it; at the
-// board's own scale it covered them completely.
-const GAME_OVER_EFFECT_SCALE = PUPPET_UNITS_PER_TILE / 2;
+// game-controller.ts's #gameOverEffectDraws() - at a canvas pixel per
+// puppet unit: its -hd art at its own pixel size. The banner lands at a bit
+// over half the screen's width, with the cheering units still visible
+// around it. (It used to be drawn at half that, to undo the BoneRoot scale
+// of 2 these clips carry being applied on top of their bones - see
+// assets' attachmentTransformOps.)
+const GAME_OVER_EFFECT_SCALE = PUPPET_UNITS_PER_TILE;
 
 /** What a hint arrow points at, resolved by the renderer (which is what knows where any of these actually are) - see ArrowDraw. */
 export type ArrowTarget =
@@ -220,18 +448,61 @@ export interface ArrowDraw {
 /**
  * One of the two puppets in a finished challenge's celebration (the burst
  * and its "YOU ARE VICTORIOUS!" / defeated banner), already sampled for
- * this frame - see game-controller.ts's #gameOverEffects(). Drawn centred
- * on the screen at the art's own size, like the dock and the wheel, rather
- * than anchored to a board square the way a unit's effects are.
+ * this frame - see game-controller.ts's #gameOverEffects(). Placed on the
+ * screen rather than anchored to a board square the way a unit's effects
+ * are: its `corner` point goes on the middle of the screen.
  */
 export interface GameOverEffectDraw {
   pose: PuppetPose;
+  /**
+   * The puppet's CornerOffset point this frame, in the pose's own space
+   * (puppet units, +y down) - see puppet-loader.ts's cornerPoint. The
+   * challenge celebration's is 130 below its origin, which is what lifts
+   * "Victory!" above the middle to clear the end-of-challenge card's
+   * buttons; the defeat puppets' is (0, 0).
+   */
+  corner: { x: number; y: number };
 }
 
-/** The field's back button, already resolved to this frame's art - see game-controller.ts's #backButtonDraw(). */
-export interface BackButtonDraw {
-  /** UI_BackButton.png, or its _Pressed twin while it's held. Also its click area. */
+/** One of the buttons along the top of the board, already resolved to this frame's art - see game-controller.ts's #hudButtonDraws(). */
+export interface HudButtonDraw {
+  button: HudButton;
+  /** Its art, e.g. UI_BackButton.png, or the _Pressed twin while it's held. */
   image: HTMLImageElement;
+}
+
+/** A turn being played back on an online game's board - see game-controller.ts's #replayDraw. Either art is null when it didn't load, and isn't drawn. */
+export interface ReplayDraw {
+  /** The film strip over where the dock was, Replay_ReplayBar.png. */
+  bar: HTMLImageElement | null;
+  /** Fast-forward, UI_FFButton.png - its _Pressed twin while it's held. */
+  fastForward: HTMLImageElement | null;
+}
+
+/** Next Game, in Submit's place on an online game's board - see game-controller.ts's #nextGameButtonDraw. */
+export interface NextGameButtonDraw {
+  /** UI/NextGameButton.png, its _Pressed twin while it's held. */
+  image: HTMLImageElement;
+  /** Its words, one line to a line break. */
+  label: string;
+}
+
+/** Rematch, over Submit on a finished online game's board - see game-controller.ts's #rematchButtonDraw. */
+export interface RematchButtonDraw {
+  /** UI/RematchButton.png, its _Pressed twin while it's held. */
+  image: HTMLImageElement;
+  /** Its word. */
+  label: string;
+  /** RematchButton01Overlay.png at `alpha`, centred over it; null when its art didn't load. */
+  overlay: { image: HTMLImageElement; alpha: number } | null;
+}
+
+/** Submit, on an online game's board - see game-controller.ts's #submitButtonDraw. */
+export interface SubmitButtonDraw {
+  /** UI_SubmitButton.png, its _Pressed twin while it's held, or UI_SubmitButtonDis.png once the turn's sent. */
+  image: HTMLImageElement;
+  /** UI_SubmitButtonOverlay.png at `alpha`, while it glows; null otherwise. */
+  overlay: { image: HTMLImageElement; alpha: number } | null;
 }
 
 /** A tile in flight from the door to its dock slot - see game-controller.ts's #tileFlights. */
@@ -270,6 +541,17 @@ export interface ApWheelDraw {
   arrowVisible: boolean;
   /** One per AP slot, index-aligned with AP_GEM_FIRST_ROTATION_DEG's order. */
   gems: GemLook[];
+  /** Effect puppets on the wheel, over the gems - the gem a TF2 stomp's action point lights (game-controller.ts's #showApRegen). */
+  effects: ApWheelEffectDraw[];
+}
+
+/** A puppet effect on the action-point wheel, already sampled for this frame. */
+export interface ApWheelEffectDraw {
+  pose: PuppetPose;
+  /** Turned about the wheel's centre, degrees clockwise, as the gems are. */
+  rotationDeg: number;
+  /** Where its art origin stands from the wheel's centre before it's turned, puppet units (+y down) - one -hd pixel each, as the wheel's own art is drawn. */
+  offsetUnits: { x: number; y: number };
 }
 
 /**
@@ -485,19 +767,96 @@ export interface HealthBarImages {
   main: HTMLImageElement | null;
   effect: HTMLImageElement | null;
   lowWarning: HTMLImageElement | null;
+  /** HP_Debuff.png: the striped end over the share of the bar a lowered max HP took (see RenderState.healthBarLoss). */
+  debuff: HTMLImageElement | null;
+}
+
+/**
+ * The player banners across the top of the board this frame - see
+ * player-banner.ts and game-controller.ts's #playerBannerDraw(). Their
+ * bars are drawn in the health-bar art (`healthBarImages`).
+ */
+export interface PlayerBannerDraw {
+  /** UI/PlayerBanner-iPad.png: a grey ribbon curling down at its right end. The left side draws it mirrored. */
+  banner: HTMLImageElement;
+  /** VsBadge.png - null if it failed to load, and then it isn't drawn. */
+  vsBadge: HTMLImageElement | null;
+  /** How visible both numbers are, 0-1: they only show while the screen is touched. */
+  numberOpacity: number;
+  /** The left side (player 0), then the right (player 1). */
+  sides: [PlayerBannerSide, PlayerBannerSide];
+}
+
+/** A unit bio card's art - see game-controller.ts's #loadUnitBioArt. Without its background there's no card; any other piece that's missing is simply left off. */
+export interface UnitBioArt {
+  background: HTMLImageElement;
+  separator: HTMLImageElement | null;
+  wideSeparator: HTMLImageElement | null;
+  hpInset: HTMLImageElement | null;
+  hpBar: HTMLImageElement | null;
+  hpIcon: HTMLImageElement | null;
+  bullet: HTMLImageElement | null;
+  physicalDamage: HTMLImageElement | null;
+  magicalDamage: HTMLImageElement | null;
+  defense: HTMLImageElement | null;
+  resist: HTMLImageElement | null;
+  rangeIcon: HTMLImageElement | null;
+  rangeTile: HTMLImageElement | null;
+  moveIcon: HTMLImageElement | null;
+  moveTile: HTMLImageElement | null;
+}
+
+/** One unit bio card on screen this frame - see unit-bio.ts. Over everything. */
+export interface UnitBioDraw {
+  art: UnitBioArt;
+  /** The piece's `<Portrait>`, if it has one. */
+  portrait: HTMLImageElement | null;
+  content: BioContent;
+  /** The card's centre, in canvas pixels. */
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
+}
+
+/** One side of the player banners - see PlayerBannerDraw. */
+export interface PlayerBannerSide {
+  /** The banner's `_Color` mask tinted in the player's colour, drawn over the grey ribbon - null with no mask or no colour. */
+  tint: HTMLCanvasElement | null;
+  /** The player's avatar, and its `_Color` mask tinted in their colour to lay over it (null with no mask or no colour) - null on a board that shows no avatars. */
+  avatar: { picture: HTMLImageElement; tint: HTMLCanvasElement | null } | null;
+  name: string;
+  /** The pool's percentage, or how many units the side has left - see player-banner.ts's bannerNumber. */
+  number: string;
+  /** How much of the bar the green fill covers, 0-1. */
+  fill: number;
+  /** Where the yellow trail behind it has got to, 0-1. */
+  trail: number;
+  /** The red low-health pulse's opacity, 0-1. */
+  lowWarning: number;
 }
 
 /**
  * One aura effect to draw on a unit this frame - its sampled pose plus
- * where it goes: `offsetY` in puppet space (+Y up) from the unit's
- * anchor, `zOrder` deciding whether it's painted behind the unit sprite
- * (< 0) or over it (>= 0). From settings.xml's `<Aura>` table via
+ * where it goes: `at`, its origin from the unit's tile centre in puppet
+ * units, +y down, the unit's facing already applied (see puppet-loader.ts's
+ * auraOffset), and `zOrder` deciding whether it's painted behind the unit
+ * sprite (< 0) or over it (>= 0). From settings.xml's `<Aura>` table via
  * game-controller.ts.
  */
 export interface AuraDraw {
   pose: PuppetPose;
   zOrder: number;
-  offsetY: number;
+  at: { x: number; y: number };
+  /** The aura's node scaled about `about`, its position from `at`, in puppet units - a scroll's glow as it comes and goes. */
+  squash?: { x: number; y: number; about: { x: number; y: number } };
+}
+
+/** An item's own art, small, on the unit carrying it - see puppet-loader.ts's helperIconOffset. `at` is its origin from the tile's centre, in puppet units. */
+export interface HelperIconDraw {
+  pose: PuppetPose;
+  at: { x: number; y: number };
+  scale: number;
 }
 
 /** A one-shot VFX puppet with no owning unit - a "power" dock item's `<DeployEffect>` at its impact tile (see game-controller.ts's #castEffects). `x`/`y` are board-tile coordinates, same convention as a unit's own position. */
@@ -518,45 +877,197 @@ export interface FlyoutDraw {
   alpha: number;
 }
 
+/**
+ * One of the three plus signs that float off a unit as it heals - the
+ * original's HealingCross.png sprites (see game-controller.ts's
+ * #healCrosses), already sampled for this frame. `x`/`y` are the unit's
+ * board tile; `offsetPoints` is where the cross sits from the unit's
+ * position, in cocos points (y up); `scale` and `alpha` are its own.
+ */
+export interface HealCrossDraw {
+  x: number;
+  y: number;
+  offsetPoints: { x: number; y: number };
+  scale: number;
+  alpha: number;
+}
+
+/**
+ * A big attack's name over its attacker - the original's own
+ * BigNotify.fnt label (see big-attack-banner.ts), already sampled for this
+ * frame by game-controller.ts. `x`/`y` are the attacker's board tile;
+ * `dropPoints` is how far below its position the label is centred, in
+ * cocos points. `page` is the font's page already tinted (BANNER_TINT).
+ */
+export interface BannerDraw {
+  text: string;
+  font: BitmapFont;
+  page: CanvasImageSource;
+  x: number;
+  y: number;
+  dropPoints: number;
+  alpha: number;
+}
+
+/**
+ * One half of a NinjaSmoke puff (a TeleportSwap - see game-controller.ts's
+ * #smokePuffs and teleport-swap.ts), already sampled for this frame. The
+ * original draws NinjaSmoke_Top.png just behind whoever stands on the tile
+ * (z - 10) and NinjaSmoke_Bottom.png over everything (z + 1000), which is
+ * what `layer` says. `x`/`y` are board-tile coordinates; `scale` is on top
+ * of the art's own size.
+ */
+export interface SmokePuffDraw {
+  image: HTMLImageElement;
+  layer: "back" | "front";
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
+}
+
+/**
+ * A SendTrain square's switch (settings.xml's `<puppet>`,
+ * Effects/Train/TrainSwitch01), already sampled for this frame: on square
+ * (x, y), SWITCH_DROP_POINTS below its centre. The board puts it in the
+ * scene at the square's unit z (vtable 0xa8, 0x476513) as it's built, so a
+ * unit standing on the square draws over it.
+ */
+export interface SwitchDraw {
+  x: number;
+  y: number;
+  pose: PuppetPose;
+}
+
+/**
+ * A train running down `column` this frame (see game-controller.ts's
+ * #trainRuns), its pose already sampled: `progress` 0 where it starts,
+ * TRAIN_LEAD_IN lengths behind row 4 (a length being row 4's centre to row
+ * 0's), to 1 where it ends, TRAIN_RUN_OUT past row 0 - a straight line on
+ * screen at a steady speed (the original's CCMoveTo, FUN_00435980). It's
+ * at z 1 (reordered there at 0x4359c0), over the board's art but under the
+ * squares' overlays (z 8, 0x476332) and every unit. `facing` -1 for player
+ * 1's train, which the unit view builder mirrors as it does that side's
+ * units.
+ */
+export interface TrainDraw {
+  column: number;
+  progress: number;
+  pose: PuppetPose;
+  facing: 1 | -1;
+}
+
 export interface CastEffectDraw {
   /** "back" is drawn behind every unit (a revive's rear splash), "front" over them - see #drawCastEffects. */
   layer: "back" | "front";
   pose: PuppetPose;
   x: number;
   y: number;
+  /** Multiplies the tile-relative scale a unit's puppet on the same tile gets. 1 for every effect the game spawns today: the original's spawner (FUN_00434ff0) never scales one; an effect spawned at another's bone takes its parent's. */
+  scale: number;
+  /** Where the effect's art origin stands, in puppet units from its tile's centre (+y down, the spawner's facing already applied): the point the original put its node on - a unit's position, one of its bones, ... - less the effect's own CornerOffset (see game-controller.ts's #loadAndPushCastEffect). An aimed one (`aimAt`) stands its node point here instead, and `aimOrigin` hangs its art from it. */
+  offsetUnits: { x: number; y: number };
+  /** -1 mirrors it: an effect a unit spawns at one of its bones faces the way the unit does. Absent: 1. */
+  facing?: 1 | -1;
+  /** Set for a puppet `<LaunchArt>` (the pyro's flame): turned to point at this spot (fractional tiles - where the shot lands) instead of mirrored. */
+  aimAt?: GridPos;
+  /** With `aimAt`: the point in the puppet's own art (puppet units, +y up) it emits from, which is put on the launch point - its CornerOffset (see puppet-loader.ts's AnimatedPuppet.cornerOffset). */
+  aimOrigin?: { x: number; y: number };
+  /**
+   * Set for an effect on a dock tile (a respawned unit's): it hangs from
+   * the point slot `slot`'s piece stands on (see handSlotPoint; `art` is
+   * that piece's art offset), at the dock's tile size, instead of from a
+   * board tile - `x`/`y` are unused. Drawn with the dock's tiles, its
+   * `layer` behind or over them.
+   */
+  dock?: { slot: number; art: { x: number; y: number } };
 }
 
 /**
  * A ranged attack's flying visual, already sampled for this frame - see
  * game-controller.ts's #advanceProjectiles and database.xml's
- * `<ProjectileInfo>`. `x`/`y` are board-tile coordinates (fractional,
- * in flight - see game-controller.ts's #spawnProjectile). `image` is always
- * a plain flattened image, even for a `<Puppet>`-driven projectile (a
+ * `<ProjectileInfo>`. It flies in screen space from the attacker's
+ * BoneLaunchpoint (the tile centre for a clip with no such bone) to
+ * SHOT_LANDING_LIFT_POINTS above the target's position. `image` is always a
+ * plain flattened image, even for a `<Puppet>`-driven projectile (a
  * grenade/rocket/axe/knife) - see game-controller.ts's flattenToImage for
  * why that's drawn the same simple rotated-sprite way as a flat `<Art>`
- * one, not through the normal per-bone puppet transform pipeline.
+ * one.
  */
 export interface ProjectileDraw {
   image: AttachmentImage;
-  x: number;
-  y: number;
-  /** Extra vertical lift (puppet-units, +Y up) above `x`/`y`'s ground position - an Arc projectile's current height mid-flight (0 for Direct/Chain - see projectile-motion.ts's arcLift). */
-  liftUnits: number;
-  /**
-   * `"direction"` faces the sprite from `from` toward `to` (computed here,
-   * in screen space via #gridToCanvas, rather than in game-controller.ts's
-   * tile-grid space - the board's perspective homography isn't a simple
-   * axis flip, so only the actual projected screen points give an
-   * unambiguously correct angle); `"spin"` instead uses `spinAngle`
-   * directly, ignoring `from`/`to` entirely (a tumbling grenade/axe/
-   * shuriken spins in place regardless of travel direction).
-   */
-  orient: "direction" | "spin";
-  /** Board-tile coordinates of where this projectile launched/is headed (fixed for its whole flight) - only consulted when `orient` is `"direction"`. */
+  /** The attacker's and target's whole tiles. */
   from: GridPos;
   to: GridPos;
+  /** Where the attacker's BoneLaunchpoint was at launch: puppet units from its tile's centre, +y down, facing applied (see game-controller.ts's #bonePoint). Null for a clip with no such bone. */
+  launchOffsetUnits: { x: number; y: number } | null;
+  /** How far along it is, 0 at launch to 1 on arrival. */
+  fraction: number;
+  /** Extra vertical lift (puppet-units, +Y up) above the straight line - an Arc projectile's current height mid-flight (0 for Direct - see projectile-motion.ts's arcLift). */
+  liftUnits: number;
+  /** `"direction"` faces the sprite along its launch -> landing line on screen; `"spin"` instead uses `spinAngle`, ignoring direction (a tumbling grenade/axe/shuriken spins in place). */
+  orient: "direction" | "spin";
   /** Current spin angle, radians - only consulted when `orient` is `"spin"` (see game-controller.ts's #advanceProjectiles: elapsed seconds * spinRevsPerSec * 2π). */
   spinAngle: number;
+}
+
+/**
+ * One flicker of a chain attack's bolt (a Chain `<ProjectileInfo>`'s
+ * `<LaunchArt>`), already sampled for this frame - see chain-visuals.ts.
+ * Stretched from `from` to `to` (whole tiles: the two chain links),
+ * CHAIN_LIFT_POINTS above each one's position, centred on the midpoint.
+ */
+/**
+ * One end of a link beam: `offsetUnits` puppet units from `tile`'s centre
+ * (see #fromTileCentre) - a bone of the unit standing there.
+ */
+export interface LinkBeamEnd {
+  tile: GridPos;
+  offsetUnits: { x: number; y: number };
+}
+
+/**
+ * A link's beam this frame - the TF2 medic's, see game-controller.ts's
+ * #linkBeams. A strip from `from` to `to` and LINK_BEAM_OVERHANG_POINTS past
+ * each, as thick as its art is tall: each of `layers`' art tiled along it
+ * at its own size, `scroll` art widths along from the `from` end, with
+ * `mask` stretched over the whole strip to fade its ends and edges, at
+ * `opacity`.
+ */
+export interface LinkBeamDraw {
+  from: LinkBeamEnd;
+  to: LinkBeamEnd;
+  /** LinkArt then LinkArt2: the original's z 100 and z 101. Null for one there's no art for. */
+  layers: ({ image: AttachmentImage; scroll: number } | null)[];
+  mask: AttachmentImage | null;
+  opacity: number;
+}
+
+export interface ChainBoltDraw {
+  image: AttachmentImage;
+  from: GridPos;
+  to: GridPos;
+  /** Height scale - later hops of a chain are thinner. */
+  thickness: number;
+  /** Turned end over end. */
+  flipped: boolean;
+  opacity: number;
+}
+
+/**
+ * A one-shot sprite at a unit, already sampled for this frame - a chain
+ * burst (`anchor: "center"`, CHAIN_LIFT_POINTS above the unit's position) or
+ * a sprite `<LaunchArt>` (`anchor: "bottomLeft"` at the attacker's position, its
+ * art turned from pointing up-right to pointing at `aimAt`) - see
+ * chain-visuals.ts. `at`/`aimAt` are whole tiles.
+ */
+export interface EffectFlashDraw {
+  image: AttachmentImage;
+  at: GridPos;
+  anchor: "center" | "bottomLeft";
+  aimAt: GridPos | null;
+  scale: number;
+  opacity: number;
 }
 
 export interface RenderState {
@@ -568,13 +1079,31 @@ export interface RenderState {
   blockedTargets: Unit[];
   /** Allies the selected healer can heal or revive - see game-controller.ts's healTargets. Drawn as a green ring instead of the attack reticle. */
   healTargets: Unit[];
+  /** Allies the selected unit's ally ability (the ninja's swap) reaches - see game-controller.ts's allyAbilityTargets. Drawn with the gold ally ring. */
+  allyAbilityTargets: Unit[];
+  /** Attack targets the original marks with its second attack reticle (FUN_0044b530's frame 1): bodies the selected unit would raise a unit from (the necromancer's), and units its cut-down bonus or execute would land on (the axe thrower's against one that isn't Wounded, the warrior's against one that is). Drawn with raiseTargetRingImage, and left out of attackTargets. */
+  raiseTargets: Unit[];
+  /** Bodies a readied tile can be deployed onto (a wraith rising out of one) - the original marks them with the ability reticle (FUN_00477d10 at 0x477f4d), the gold ring the ninja's swap targets get. */
+  bodyDeployTargets: Unit[];
+  /** Attack targets the selected unit would lunge at (the chieftain's Intercept): the original marks them with the ability reticle too (FUN_0044b530's frame 4, 0x44b5c2), and they're left out of attackTargets. */
+  lungeTargets: Unit[];
   selectedUnit: Unit | null;
-  /** Current animation pose per on-board unit id - see puppet-loader.ts. Falls back to a placeholder circle when a unit has no entry. */
+  /** Current animation pose per on-board unit id - see puppet-loader.ts. A unit with no entry (its art failed to load - game-controller.ts warns) draws no sprite. */
   poses: Map<number, PuppetPose>;
   /** Where to actually draw each unit id (board-tile coordinates, can be fractional mid-move) - falls back to the unit's own x/y when absent. */
   visualPositions: Map<number, GridPos>;
+  /** Every tile glowing right now ("x,y" -> opacity 0..1): the move range and the tiles a readied hand tile can go on, each fading in or out - see tile-glow.ts. */
+  tileGlow: Map<string, number>;
+  /** How visible each unit id is, 0..1 - below 1 only mid-teleport (see game-controller.ts's #teleports). Falls back to 1 when absent. */
+  unitOpacity: Map<number, number>;
   /** Which way each on-board unit id is currently facing: 1 = right (+x, unflipped art), -1 = left (mirrored). Falls back to 1 when absent. */
   facings: Map<number, 1 | -1>;
+  /** Where each on-board unit id's art stands: puppet units from its tile's centre, +y down, its facing already applied - see puppet-loader.ts's artOffset. Falls back to the centre itself when absent (no art loaded yet). */
+  artOffsets: Map<number, { x: number; y: number }>;
+  /** How much bigger than normal each unit id is drawn, about its tile's centre - only while it pops in as it's deployed (see game-controller.ts's DEPLOY_POP_SCALE). Falls back to 1 when absent. */
+  unitScales: Map<number, number>;
+  /** How far each on-board unit id an arcing knockback is hopping over is lifted (puppet units) and has spun (radians clockwise) about its position - see hit-reaction.ts's arcingHop. Its auras and health bar go with it. Absent when it isn't hopping. */
+  unitHops: Map<number, { lift: number; spin: number }>;
   /** Aura effects to draw on each on-board unit id this frame (buff auras + the knocked-out ring), back-to-front within the unit - see AuraDraw and game-controller.ts's render(). Absent / empty for a unit with no active status. */
   auraPoses: Map<number, AuraDraw[]>;
   /** The puzzle's real board-art image (see game-controller.ts's board-art loading), or null if it failed to load / the puzzle has none - falls back to the flat checkerboard grid (FLAT_CALIBRATION) either way. */
@@ -601,28 +1130,56 @@ export interface RenderState {
   handPoses: Map<number, PuppetPose>;
   /** The dock tile the player is currently dragging toward the board (see game-controller.ts's #handDrag): its sampled "PickedUp" pose and the canvas-pixel point (the pointer) to draw its feet at. Drawn last, on top of every other layer. Null when nothing is being dragged; its dock slot is then omitted from `handPoses`. */
   handDrag: { pose: PuppetPose; x: number; y: number } | null;
-  /** On-board unit ids currently playing a Damaged/KnockedOut reaction (see game-controller.ts's render()) - their health bar shows for that reaction's duration even with nothing selected, so a hit's damage is visible the moment it lands. */
-  reactingUnitIds: Set<number>;
-  /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
+  /** On-board unit id -> its health bar's opacity, 0..1, while it's showing for an HP change or a touch - see game-controller.ts's HealthBarShow. A unit with no entry shows none. */
+  healthBarOpacity: Map<number, number>;
+  /** Per on-board unit id: the helper icons it's showing. None while nobody's touching the board - see game-controller.ts's #helperIconDraws. */
+  helperIcons: Map<number, HelperIconDraw[]>;
+  /** All the helper icons' opacity, fading with the touch. */
+  helperIconOpacity: number;
+  /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one, or still waiting for the hit to land (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
   displayHp: Map<number, number>;
   /** Unit id -> the drain's pre-damage hp, i.e. where the yellow trail behind displayHp's shrinking green fill should sit - see HealthBarImages.effect. Falls back to the same value as displayHp (trail hidden under the fill) when absent. */
   effectHp: Map<number, number>;
   /** See HealthBarImages - loaded once by game-controller.ts's #loadHealthBarArt(), not per-unit state. */
   healthBarImages: HealthBarImages;
+  /** Unit id -> the share of its health bar, 0..1, that a lowered max HP (the Monk's debuff) took off its end, drawn in HealthBarImages.debuff. A unit with no entry has none. */
+  healthBarLoss: Map<number, number>;
   /** The real attack-target reticle (AttackReticle.png, see game-controller.ts) - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing: missing art stays missing rather than being faked). */
   attackTargetRingImage: HTMLImageElement | null;
   /** The real heal-target reticle (HealReticle.png, the green twin of the attack one - see game-controller.ts) - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing). */
   healTargetRingImage: HTMLImageElement | null;
+  /** The real ally-ability reticle (AllyReticle01_OutsideRing.png, the binary's "abilityReticle") - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing). */
+  allyTargetRingImage: HTMLImageElement | null;
+  /** The second attack reticle (AttackReticle2.png, the binary's "attackReticle2"): the red ring with a gold one inside it, for raiseTargets - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing). */
+  raiseTargetRingImage: HTMLImageElement | null;
   /** The real blocked-target "no" icon (NO_Symbol.png, see game-controller.ts) - null if it failed to load, falling back to a plain stroked circle+slash. */
   blockedTargetImage: HTMLImageElement | null;
   /** The controller's virtual animation clock (ms) - see game-controller.ts's render()/#animMs. Only consumed here to spin the attack-target reticle (#drawAttackTargetRing); everything else already gets pre-sampled per-frame state instead of raw time. */
   animMs: number;
   /** One-shot VFX puppets with no owning unit, already pose-sampled for this frame - a "power" dock item's `<DeployEffect>` exploding at its impact tile (see game-controller.ts's #castEffects). Empty when none are in flight. */
   castEffects: CastEffectDraw[];
+  /** The switch on each SendTrain square - see SwitchDraw. Empty on a board with none. */
+  switches: SwitchDraw[];
+  /** Trains running this frame - see TrainDraw. Empty the rest of the time. */
+  trains: TrainDraw[];
+  /** TeleportSwap smoke in the air this frame - see SmokePuffDraw. Empty the rest of the time. */
+  smokePuffs: SmokePuffDraw[];
   /** Ranged attacks' flying visuals in progress this frame - see game-controller.ts's #advanceProjectiles. Empty when none are in flight. */
   projectiles: ProjectileDraw[];
+  /** Chain attacks' bolts showing this frame - see ChainBoltDraw. */
+  chainBolts: ChainBoltDraw[];
+  /** Link beams showing this frame - see LinkBeamDraw. */
+  linkBeams: LinkBeamDraw[];
+  /** Chain bursts and launch flashes showing this frame - see EffectFlashDraw. */
+  effectFlashes: EffectFlashDraw[];
   /** Floating damage/heal numbers in flight this frame - see game-controller.ts's #flyouts. Empty when none are showing. */
   flyouts: FlyoutDraw[];
+  /** Plus signs floating off healed units this frame - see HealCrossDraw. Empty when none are. */
+  healCrosses: HealCrossDraw[];
+  /** HealingCross.png, the plus sign `healCrosses` draw - null if it failed to load, in which case none are drawn. */
+  healCrossImage: HTMLImageElement | null;
+  /** Big attacks' names showing this frame - see game-controller.ts's #banners. Empty when none are. */
+  banners: BannerDraw[];
   /** The academy door beside the dock - null if its art failed to load (nothing is drawn then, no stand-in). */
   door: DoorDraw | null;
   /** Tiles mid-throw from the door to the dock at the end of a turn. Empty the rest of the time. */
@@ -631,8 +1188,20 @@ export interface RenderState {
   apWheel: ApWheelDraw | null;
   /** The full-screen white flash (ResetFlash.png) the wheel fires on activation, at this frame's opacity - null when not flashing or the art failed to load. */
   resetFlash: { image: HTMLImageElement; opacity: number } | null;
-  /** The back button in the field's top-left corner - null if its art failed to load, in which case it's neither drawn nor clickable (there is no stand-in shape, same as every other missing asset here). */
-  backButton: BackButtonDraw | null;
+  /** The buttons along the top of the board. One whose art failed to load isn't in it, and is neither drawn nor clickable (there is no stand-in shape, same as every other missing asset here). */
+  hudButtons: HudButtonDraw[];
+  /** Submit, bottom right - null on a board with none (anything but an online game's), or when its art didn't load. */
+  submitButton?: SubmitButtonDraw | null;
+  /** Next Game, in Submit's place - null when it isn't up (and on any board but an online game's). */
+  nextGameButton?: NextGameButtonDraw | null;
+  /** Rematch, over Submit - null when it isn't up (and on any board but an online game's). */
+  rematchButton?: RematchButtonDraw | null;
+  /** A turn being played back - null when none is (and on any board but an online game's). */
+  replay?: ReplayDraw | null;
+  /** The player banners across the top - null when their art failed to load or the puzzle hides them. */
+  playerBanner: PlayerBannerDraw | null;
+  /** The unit bio cards up this frame: none, one, or a desktop card fading out as the next comes up. */
+  unitBios: UnitBioDraw[];
   /** The puzzle script's hint arrow, or null when it isn't showing one (or its art/target couldn't be resolved) - see ArrowDraw. */
   arrow: ArrowDraw | null;
   /** The won/lost celebration puppets, back to front (the burst, then its banner). Empty until the challenge is over. */
@@ -643,7 +1212,7 @@ export interface RenderState {
  * Draws the board, units, and selection/targeting highlights onto a
  * canvas. The canvas is expected to keep the same 4:3 aspect ratio as the
  * board-art images themselves (every one of them is 1024x768 - see
- * challenge.html/dom-ui.ts) so the whole image always fits with no
+ * index.html's .board-screen) so the whole image always fits with no
  * cropping and BOARD_CALIBRATION's fractions map directly onto canvas
  * pixels with no separate letterboxing math needed.
  */
@@ -655,6 +1224,8 @@ export class Renderer {
   #homography: Homography;
   /** Whether #homography is BOARD_CALIBRATION (vs FLAT_CALIBRATION) - set by #setCalibration(), read by #gridToCanvas to decide whether BOARD_ROW_SEAM_Y's row correction applies (a real board image's art has it baked in; the flat fallback grid is uniform and shouldn't be bent to match it). */
   #usingBoardCalibration = false;
+  /** Where #drawLinkBeams lays out one beam strip - its art and mask - before turning it into place. */
+  #linkBeamCanvas = document.createElement("canvas");
   /** The dock's on-screen rect + how many slots are actually filled, cached by #drawTileRack each frame so pixelToHandSlot() can hit-test dock clicks. Null when there's no dock (art not loaded). */
   #dockLayout: {
     x: number;
@@ -662,13 +1233,22 @@ export class Renderer {
     w: number;
     h: number;
     filled: boolean[];
+    isUnit: boolean[];
   } | null = null;
   /** The action-point wheel art last drawn, cached by #drawApWheel each frame so pixelOnApWheel() can hit-test it. Null when there's no wheel (art not loaded). */
   #apWheelBackground: HTMLImageElement | null = null;
   /** Whether a door was actually drawn on the last frame - pixelOnDoor() only hit-tests one that's on screen. */
   #doorDrawn = false;
-  /** The back-button art last drawn, cached by #drawBackButton each frame so pixelOnBackButton() can hit-test it. Null when there's no button (art not loaded). */
-  #backButtonImage: HTMLImageElement | null = null;
+  /** Submit's art last drawn, cached by #drawSubmitButton each frame so pixelOnSubmitButton() can hit-test it. Null when there's no button. */
+  #submitButtonImage: HTMLImageElement | null = null;
+  /** Next Game's art last drawn, cached by #drawNextGameButton each frame so pixelOnNextGameButton() can hit-test it. Null when there's no button. */
+  #nextGameButtonImage: HTMLImageElement | null = null;
+  /** Rematch's art last drawn, cached by #drawRematchButton each frame so pixelOnRematchButton() can hit-test it. Null when there's no button. */
+  #rematchButtonImage: HTMLImageElement | null = null;
+  /** Fast-forward's art last drawn, cached by #drawReplay each frame so pixelOnFastForward() can hit-test it. Null when there's no button. */
+  #fastForwardImage: HTMLImageElement | null = null;
+  /** The top buttons last drawn, cached by #drawHudButtons each frame so pixelToHudButton() can hit-test them. */
+  #hudButtons: HudButtonDraw[] = [];
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -762,7 +1342,7 @@ export class Renderer {
     };
   }
 
-  /** Average side length of tile (x,y)'s quad - a local "tile size in pixels" for scaling puppets/placeholders/health bars, since a perspective board has no single global tile size (near tiles are bigger on screen than far ones). `x`/`y` are clamped into bounds so a unit fractionally past the board edge mid-animation still gets a sane scale. */
+  /** Average side length of tile (x,y)'s quad - a local "tile size in pixels" for scaling puppets/health bars, since a perspective board has no single global tile size (near tiles are bigger on screen than far ones). `x`/`y` are clamped into bounds so a unit fractionally past the board edge mid-animation still gets a sane scale. */
   #localTileSize(x: number, y: number): number {
     const tx = Math.max(0, Math.min(this.board.width - 1, Math.floor(x)));
     const ty = Math.max(0, Math.min(this.board.height - 1, Math.floor(y)));
@@ -804,6 +1384,11 @@ export class Renderer {
     return best;
   }
 
+  /** The canvas pixel at the middle of board tile (`x`, `y`): where a unit's node stands (see re/README.md "Where a unit stands on its tile"). */
+  tileCentrePixel(x: number, y: number): GridPos {
+    return this.#gridToCanvas(x + 0.5, y + 0.5);
+  }
+
   draw(state: RenderState): void {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -817,6 +1402,8 @@ export class Renderer {
       this.#drawTiles();
       this.#drawGridLines();
     }
+    // A train runs over the board's own art, under everything else.
+    this.#drawTrains(state);
     // Premium-square overlays are part of the board's own decoration - a
     // unit stands on top of one - so they go down first, under the
     // highlights and everything else.
@@ -824,6 +1411,9 @@ export class Renderer {
     this.#drawHighlights(state);
     this.#drawDeployZone(state);
     this.#drawSelectionOutline(state);
+    // The original puts the banners on the same scene as the units, under
+    // them: a top-row unit's head is drawn over the ribbon's bottom edge.
+    this.#drawPlayerBanners(state);
     // Drawn after the ground-plane highlights but before any unit, so the
     // player's units stand in front of the parapet (as in the real game's
     // screen) while it still sits over the board's foreground apron. The
@@ -842,41 +1432,481 @@ export class Renderer {
     // that's actually behind it. Sorted by visual (mid-move-aware) y, not
     // raw unit.y, so a walking unit's draw order updates smoothly as it
     // crosses rows instead of jumping the instant its logical row changes.
+    // A smoke puff's back half joins the same order, just behind whoever
+    // shares its row - the original puts it 10 below that unit's z.
     this.#drawCastEffects(state, "back");
-    const unitsBackToFront = state.units
-      .map((unit) => ({ unit, pos: this.#visualPos(state, unit) }))
-      .sort((a, b) => b.pos.y - a.pos.y);
-    for (const { unit, pos } of unitsBackToFront) {
-      const hp = state.displayHp.get(unit.id) ?? unit.hp;
-      this.#drawUnit(
-        unit,
-        state.poses.get(unit.id),
-        state.auraPoses.get(unit.id) ?? [],
-        pos,
-        state.facings.get(unit.id) ?? 1,
-        state.selectedUnit !== null || state.reactingUnitIds.has(unit.id),
-        hp,
-        state.effectHp.get(unit.id) ?? hp,
-        state.healthBarImages,
-      );
+    const backToFront = [
+      ...state.switches.map((sw) => ({
+        y: sw.y,
+        behindRow: true,
+        draw: () => this.#drawSwitch(sw),
+      })),
+      ...state.smokePuffs
+        .filter((puff) => puff.layer === "back")
+        .map((puff) => ({
+          y: puff.y,
+          behindRow: true,
+          draw: () => this.#drawSmokePuff(puff),
+        })),
+      ...state.units.map((unit) => {
+        const pos = this.#visualPos(state, unit);
+        return {
+          y: pos.y,
+          behindRow: false,
+          draw: () => {
+            const hp = state.displayHp.get(unit.id) ?? unit.hp;
+            this.#drawUnit(
+              unit,
+              state.poses.get(unit.id),
+              state.auraPoses.get(unit.id) ?? [],
+              pos,
+              state.facings.get(unit.id) ?? 1,
+              state.artOffsets.get(unit.id) ?? { x: 0, y: 0 },
+              state.unitScales.get(unit.id) ?? 1,
+              state.unitHops.get(unit.id),
+              state.healthBarOpacity.get(unit.id) ?? 0,
+              hp,
+              state.effectHp.get(unit.id) ?? hp,
+              state.healthBarLoss.get(unit.id) ?? 0,
+              state.healthBarImages,
+              state.unitOpacity.get(unit.id) ?? 1,
+              state.helperIcons.get(unit.id) ?? [],
+              state.helperIconOpacity,
+            );
+          },
+        };
+      }),
+    ].sort((a, b) => b.y - a.y || Number(b.behindRow) - Number(a.behindRow));
+    for (const item of backToFront) item.draw();
+    for (const puff of state.smokePuffs) {
+      if (puff.layer === "front") this.#drawSmokePuff(puff);
     }
+    this.#drawHealCrosses(state);
     this.#drawTargetIcons(state);
+    // At z 100 and 101 on the board, over every unit (FUN_004543f0 stands
+    // a unit on z 10 x (rows - row) + 10, 60 at most) and what hangs off
+    // one, and under the spells (z 500) and the numbers (z 1000).
+    this.#drawLinkBeams(state);
     this.#drawCastEffects(state, "front");
     this.#drawProjectiles(state);
+    this.#drawChainBolts(state);
+    this.#drawEffectFlashes(state);
     this.#drawFlyouts(state);
+    this.#drawBanners(state);
     // HUD over the board, but a dragged dock tile still passes over it.
     this.#drawDoor(state);
     this.#drawTileFlights(state);
     this.#drawApWheel(state);
+    this.#drawSubmitButton(state);
+    this.#drawNextGameButton(state);
+    this.#drawReplay(state);
     this.#drawHandDrag(state);
     this.#drawResetFlash(state);
     // Over the board and its chrome: the celebration is the whole screen's
     // now, and the arrow is pointing *at* that chrome.
     this.#drawGameOverEffects(state);
+    // Rematch is over the celebration: at z 1001, its glow at 1002, and
+    // the burst at 1000 (0x47a8d3, 0x47a91e; 0xd1704, 0xd1768).
+    this.#drawRematchButton(state);
     this.#drawArrow(state);
     // Over the flash too: it covers the whole screen, and a button that
     // blinks out mid-undo would read as having been dismissed.
-    this.#drawBackButton(state);
+    this.#drawHudButtons(state);
+    // On top of the whole scene: z 10000 for the touch's card (0x4afc78),
+    // 40000 for the desktop's (0x48592a).
+    for (const bio of state.unitBios) this.#drawUnitBio(bio);
+  }
+
+  /**
+   * One unit bio card (see UnitBioDraw), the art first and the labels over
+   * it: each position is the builder's (FUN_00440e20), in points from the
+   * card's top-left corner.
+   */
+  #drawUnitBio(bio: UnitBioDraw): void {
+    const { ctx } = this;
+    const { art, content } = bio;
+    const px = (points: number) => points * HD_PX_PER_POINT;
+    const cardWidth = art.background.naturalWidth;
+
+    ctx.save();
+    ctx.globalAlpha = bio.opacity;
+    ctx.translate(bio.x, bio.y);
+    ctx.scale(bio.scale, bio.scale);
+    ctx.translate(-cardWidth / 2, -art.background.naturalHeight / 2);
+    ctx.drawImage(art.background, 0, 0);
+
+    // The header's laid out around the portrait: the title and class
+    // centred in what's left of the card, the rule starting past it.
+    let portraitWidth = px(BIO_NO_PORTRAIT_POINTS);
+    if (bio.portrait) {
+      portraitWidth = bio.portrait.naturalWidth * BIO_PORTRAIT_SCALE;
+      ctx.drawImage(
+        bio.portrait,
+        px(BIO_INSET_POINTS),
+        px(BIO_INSET_POINTS),
+        portraitWidth,
+        bio.portrait.naturalHeight * BIO_PORTRAIT_SCALE,
+      );
+    }
+    const headerLeft = portraitWidth + px(BIO_INSET_POINTS);
+    const headerMid = headerLeft + (cardWidth - headerLeft) / 2;
+    if (art.separator) {
+      this.#bioPlaceCentre(
+        art.separator,
+        headerLeft + art.separator.naturalWidth / 2,
+        BIO_SEPARATOR_Y_POINTS,
+      );
+    }
+    if (content.kind === "unit") this.#drawUnitBioArt(content, art);
+
+    // The labels, all in the same font with a drop shadow.
+    ctx.save();
+    this.#setLabelShadow(BIO_TITLE_SHADOW);
+    this.#bioLabel(content.name, {
+      x: headerMid,
+      y: px(BIO_TITLE_Y_POINTS),
+      align: "center",
+      color: BIO_TITLE_COLOR,
+      size: px(BIO_TITLE_FONT_POINTS),
+      fit: {
+        box: {
+          w: BIO_TITLE_BOX_POINTS,
+          h: BIO_TITLE_BOX_HEIGHT_POINTS,
+        },
+        smallest: px(BIO_TITLE_MIN_FONT_POINTS),
+        shadow: BIO_TITLE_SHADOW,
+      },
+    });
+    this.#setLabelShadow(BIO_LABEL_SHADOW);
+    this.#bioLabel(content.className, {
+      x: headerMid,
+      y: px(BIO_CLASS_Y_POINTS),
+      align: "center",
+      color: BIO_CLASS_COLOR,
+      size: px(BIO_CLASS_FONT_POINTS),
+      fit: {
+        box: {
+          w: BIO_TITLE_BOX_POINTS,
+          h: BIO_CLASS_BOX_HEIGHT_POINTS,
+        },
+        smallest: px(BIO_CLASS_MIN_FONT_POINTS),
+        shadow: BIO_LABEL_SHADOW,
+      },
+    });
+    if (content.kind === "unit") {
+      this.#drawUnitBioLabels(content, art);
+      this.#bioHelp(
+        content.help,
+        px(content.footerY),
+        BIO_HELP_FONT_POINTS,
+        BIO_HELP_BOX_HEIGHT_POINTS,
+      );
+    } else {
+      this.#bioHelp(
+        content.help,
+        px(BIO_ITEM_HELP_Y_POINTS),
+        BIO_ITEM_HELP_FONT_POINTS,
+        null,
+      );
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+
+  /** `img` with its left edge at (`x`, `y`) points on the card, centred down on it. */
+  #bioPlaceLeft(img: HTMLImageElement | null, x: number, y: number): void {
+    if (img) {
+      this.ctx.drawImage(
+        img,
+        x * HD_PX_PER_POINT,
+        y * HD_PX_PER_POINT - img.naturalHeight / 2,
+      );
+    }
+  }
+
+  /** `img` centred on `x` pixels and `y` points on the card. */
+  #bioPlaceCentre(img: HTMLImageElement | null, x: number, y: number): void {
+    if (img) {
+      this.ctx.drawImage(
+        img,
+        x - img.naturalWidth / 2,
+        y * HD_PX_PER_POINT - img.naturalHeight / 2,
+      );
+    }
+  }
+
+  /** The middle of the HP's inset, on the card, in pixels: the bar lies centred in it. */
+  #bioInsetMid(art: UnitBioArt): number {
+    const inset = art.hpInset;
+    return (
+      BIO_HP_INSET_X_POINTS * HD_PX_PER_POINT +
+      (inset ? inset.naturalWidth / 2 : 0)
+    );
+  }
+
+  /** A unit card's two range rows, each with its art and where it falls; none if it has no range rows. */
+  #bioRangeRows(content: UnitBioContent, art: UnitBioArt) {
+    if (!content.ranges) return [];
+    return [
+      {
+        icon: art.rangeIcon,
+        tile: art.rangeTile,
+        tiles: content.ranges.attack,
+        y: content.ranges.y - BIO_RANGE_ROW_OFFSET_POINTS,
+      },
+      {
+        icon: art.moveIcon,
+        tile: art.moveTile,
+        tiles: content.ranges.move,
+        y:
+          content.ranges.y -
+          BIO_RANGE_ROW_OFFSET_POINTS +
+          BIO_RANGE_ROW_GAP_POINTS,
+      },
+    ];
+  }
+
+  /** The art of a unit card's rows, under the header: the HP, the stats, the range squares and the wide rule. */
+  #drawUnitBioArt(content: UnitBioContent, art: UnitBioArt): void {
+    const { ctx } = this;
+    const px = (points: number) => points * HD_PX_PER_POINT;
+    const inset = art.hpInset;
+    const insetMid = this.#bioInsetMid(art);
+    this.#bioPlaceCentre(inset, insetMid, BIO_HP_Y_POINTS);
+    this.#bioPlaceLeft(art.hpIcon, BIO_ICON_X_POINTS, BIO_HP_Y_POINTS);
+    this.#bioPlaceLeft(art.bullet, BIO_BULLET_X_POINTS, BIO_HP_Y_POINTS);
+    if (art.hpBar) {
+      const w = art.hpBar.naturalWidth;
+      const h = art.hpBar.naturalHeight;
+      this.#drawBarFraction(
+        art.hpBar,
+        insetMid - w / 2,
+        px(BIO_HP_Y_POINTS) - h / 2,
+        w,
+        h,
+        content.fill,
+        false,
+      );
+    }
+
+    if (content.attack) {
+      const { y, magical } = content.attack;
+      this.#bioPlaceLeft(
+        magical ? art.magicalDamage : art.physicalDamage,
+        BIO_ICON_X_POINTS,
+        y,
+      );
+      this.#bioPlaceLeft(art.bullet, BIO_BULLET_X_POINTS, y);
+    }
+    const { defenseY } = content;
+    this.#bioPlaceLeft(art.defense, BIO_ICON_X_POINTS, defenseY);
+    this.#bioPlaceLeft(art.bullet, BIO_BULLET_X_POINTS, defenseY);
+    this.#bioPlaceLeft(art.resist, BIO_RESIST_ICON_X_POINTS, defenseY);
+    this.#bioPlaceLeft(art.bullet, BIO_RESIST_BULLET_X_POINTS, defenseY);
+
+    // Each range row: its icon, then its squares in a line.
+    const rangeIconX = BIO_RANGE_WORD_X_POINTS + BIO_RANGE_ICON_GAP_POINTS;
+    const firstTileX = px(rangeIconX + BIO_RANGE_TILE_GAP_POINTS);
+    for (const row of this.#bioRangeRows(content, art)) {
+      this.#bioPlaceLeft(row.icon, rangeIconX, row.y);
+      if (!row.tile) continue;
+      for (let i = 0; i < row.tiles.count; i++) {
+        ctx.drawImage(
+          row.tile,
+          firstTileX + i * row.tile.naturalWidth,
+          px(row.y) - row.tile.naturalHeight / 2,
+        );
+      }
+    }
+
+    if (art.wideSeparator) {
+      this.#bioPlaceCentre(
+        art.wideSeparator,
+        px(BIO_INSET_POINTS) + art.wideSeparator.naturalWidth / 2,
+        content.footerY,
+      );
+    }
+  }
+
+  /** The labels of a unit card's rows. */
+  #drawUnitBioLabels(content: UnitBioContent, art: UnitBioArt): void {
+    const px = (points: number) => points * HD_PX_PER_POINT;
+    const rowLabel = (
+      value: BioValue,
+      x: number,
+      y: number,
+      align: CanvasTextAlign = "left",
+    ) =>
+      this.#bioLabel(value.text, {
+        x,
+        y: px(y),
+        align,
+        color: BIO_TONE_COLORS[value.tone],
+        size: px(BIO_ROW_FONT_POINTS),
+      });
+
+    const inset = art.hpInset;
+    const hpMeet =
+      this.#bioInsetMid(art) +
+      (inset ? inset.naturalWidth : 0) +
+      px(BIO_HP_LABEL_MEET_POINTS);
+    this.#bioLabel(content.hp, {
+      x: hpMeet,
+      y: px(BIO_HP_Y_POINTS),
+      align: "right",
+      color: BIO_TONE_COLORS.plain,
+      size: px(BIO_ROW_FONT_POINTS),
+    });
+    rowLabel(content.maxHp, hpMeet, BIO_HP_Y_POINTS);
+    if (content.attack) {
+      rowLabel(content.attack.value, px(BIO_LABEL_X_POINTS), content.attack.y);
+    }
+    rowLabel(content.defense, px(BIO_LABEL_X_POINTS), content.defenseY);
+    rowLabel(content.resist, px(BIO_RESIST_LABEL_X_POINTS), content.defenseY);
+
+    if (content.ranges) {
+      this.#bioLabel(content.ranges.word, {
+        x: px(BIO_RANGE_WORD_X_POINTS),
+        y: px(content.ranges.y),
+        align: "right",
+        color: BIO_TONE_COLORS.plain,
+        size: px(BIO_ROW_FONT_POINTS),
+        fit: {
+          box: {
+            w: BIO_RANGE_WORD_BOX_POINTS,
+            h: BIO_RANGE_WORD_BOX_HEIGHT_POINTS,
+          },
+          smallest: px(BIO_RANGE_WORD_MIN_FONT_POINTS),
+          shadow: BIO_LABEL_SHADOW,
+        },
+      });
+    }
+    const firstTileX = px(
+      BIO_RANGE_WORD_X_POINTS +
+        BIO_RANGE_ICON_GAP_POINTS +
+        BIO_RANGE_TILE_GAP_POINTS,
+    );
+    for (const row of this.#bioRangeRows(content, art)) {
+      this.#bioCount(row.tiles, firstTileX, row.tile, px(row.y));
+    }
+  }
+
+  /** A range row's count, past its last square - or at where the first would be, with none. */
+  #bioCount(
+    tiles: BioTiles,
+    firstTileX: number,
+    tile: HTMLImageElement | null,
+    y: number,
+  ): void {
+    const pastTiles =
+      tiles.count > 0 && tile
+        ? tiles.count * tile.naturalWidth +
+          BIO_RANGE_COUNT_GAP_POINTS * HD_PX_PER_POINT
+        : 0;
+    this.#bioLabel(tiles.label.text, {
+      x: firstTileX + pastTiles,
+      y,
+      align: "left",
+      color: BIO_TONE_COLORS[tiles.label.tone],
+      size: BIO_COUNT_FONT_POINTS * HD_PX_PER_POINT,
+    });
+  }
+
+  /** The help text at `fontPoints`, left-aligned from `top`: centred down a box of `boxPoints` (a unit's), or starting at its top (an item's). */
+  #bioHelp(
+    text: string,
+    top: number,
+    fontPoints: number,
+    boxPoints: number | null,
+  ): void {
+    const { ctx } = this;
+    const px = (points: number) => points * HD_PX_PER_POINT;
+    ctx.font = this.#bioFont(px(fontPoints));
+    const { ascent, lineHeight } = this.#bioMetrics(text);
+    const lines = wrapBioText(
+      text,
+      (line) => ctx.measureText(line).width,
+      px(BIO_HELP_BOX_WIDTH_POINTS),
+    );
+    ctx.fillStyle = BIO_TONE_COLORS.plain;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    const firstLine =
+      boxPoints === null
+        ? top
+        : top + (px(boxPoints) - lines.length * lineHeight) / 2;
+    lines.forEach((line, i) => {
+      ctx.fillText(
+        line,
+        px(BIO_HELP_X_POINTS),
+        firstLine + i * lineHeight + ascent,
+      );
+    });
+  }
+
+  /** One line of a bio's text, centred on `y`, optionally shrunk to fit a box, in points, less its shadow (see unit-bio.ts's fitBioFontSize). */
+  #bioLabel(
+    text: string,
+    label: {
+      x: number;
+      y: number;
+      align: CanvasTextAlign;
+      color: string;
+      size: number;
+      fit?: {
+        box: { w: number; h: number };
+        smallest: number;
+        shadow: { x: number; y: number };
+      };
+    },
+  ): void {
+    const { ctx } = this;
+    const { fit } = label;
+    const size = fit
+      ? fitBioFontSize(
+          text,
+          label.size,
+          fit.smallest,
+          bioLabelBox(
+            fit.box.w * HD_PX_PER_POINT,
+            fit.box.h * HD_PX_PER_POINT,
+            {
+              x: fit.shadow.x * HD_PX_PER_POINT,
+              y: fit.shadow.y * HD_PX_PER_POINT,
+            },
+          ),
+          (s) => {
+            ctx.font = this.#bioFont(s);
+            const metrics = ctx.measureText(text);
+            return {
+              widthOf: (line) => ctx.measureText(line).width,
+              ascent: metrics.fontBoundingBoxAscent,
+              descent: metrics.fontBoundingBoxDescent,
+            };
+          },
+        )
+      : label.size;
+    ctx.font = this.#bioFont(size);
+    const { ascent, lineHeight } = this.#bioMetrics(text);
+    ctx.fillStyle = label.color;
+    ctx.textAlign = label.align;
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(text, label.x, label.y - lineHeight / 2 + ascent);
+  }
+
+  /** The DetailsFont setting (`0x59ee80`, read at 0x405091), the one every label on the card uses. */
+  #bioFont(size: number): string {
+    return `${size}px "${BANNER_NAME_FONT}", sans-serif`;
+  }
+
+  /** The current font's line: a label's box centres its whole line, not its letters. */
+  #bioMetrics(text: string): { ascent: number; lineHeight: number } {
+    const metrics = this.ctx.measureText(text);
+    return {
+      ascent: metrics.fontBoundingBoxAscent,
+      lineHeight:
+        metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent,
+    };
   }
 
   /**
@@ -987,7 +2017,165 @@ export class Renderer {
     );
   }
 
-  /** Draws the wheel, then the undo arrow, then each gem wedge on top - the original's child z-order (arrow 2, gems 3). */
+  /**
+   * The player banners (see PlayerBannerDraw), in the original's order on
+   * the scene: both ribbons with their colour over them (z 5), the VS badge
+   * and the names (z 6), the bars (z 7), then the numbers (z 8).
+   */
+  #drawPlayerBanners(state: RenderState): void {
+    const banners = state.playerBanner;
+    if (!banners) return;
+    const { ctx } = this;
+    const mid = DESIGN_SCREEN_WIDTH / 2;
+    const px = (points: number) => points * HD_PX_PER_POINT;
+    const u = this.#designScale();
+    ctx.save();
+    ctx.scale(u, u);
+
+    // Each ribbon is anchored at the middle by its inner end. The left one
+    // is mirrored (setFlipX), so its curl is at the far left; its colour,
+    // a child lying exactly over it, is mirrored with it.
+    const top = px(BANNER_Y_POINTS) - banners.banner.naturalHeight / 2;
+    banners.sides.forEach((side, i) => {
+      ctx.save();
+      ctx.translate(mid, top);
+      if (i === 0) ctx.scale(-1, 1);
+      ctx.drawImage(banners.banner, 0, 0);
+      if (side.tint) ctx.drawImage(side.tint, 0, 0);
+      ctx.restore();
+    });
+
+    const badge = banners.vsBadge;
+    if (badge) {
+      ctx.drawImage(
+        badge,
+        mid - badge.naturalWidth / 2,
+        px(VS_BADGE_Y_POINTS) - badge.naturalHeight / 2,
+      );
+    }
+
+    // The avatars, outside the names: the right one mirrored, so that the
+    // two face each other.
+    banners.sides.forEach((side, i) => {
+      if (!side.avatar) return;
+      const { picture, tint } = side.avatar;
+      const at = BANNER_AVATAR_POINTS[i]!;
+      const w = picture.naturalWidth * BANNER_AVATAR_SCALE;
+      const h = picture.naturalHeight * BANNER_AVATAR_SCALE;
+      ctx.save();
+      ctx.translate(mid + px(at.x), px(at.y));
+      if (i === 1) ctx.scale(-1, 1);
+      ctx.drawImage(picture, -w / 2, -h / 2, w, h);
+      if (tint) ctx.drawImage(tint, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    });
+
+    // The names, each in its box from the outer edge, shrinking to fit.
+    ctx.save();
+    this.#setLabelShadow(BANNER_NAME_SHADOW, u);
+    ctx.fillStyle = "#ffffff";
+    ctx.textBaseline = "middle";
+    banners.sides.forEach((side, i) => {
+      const font = (size: number) =>
+        `${size}px "${BANNER_NAME_FONT}", sans-serif`;
+      const size = fitFontSize(
+        (s) => {
+          ctx.font = font(s);
+          return ctx.measureText(side.name).width;
+        },
+        px(BANNER_NAME_FONT_POINTS),
+        px(BANNER_NAME_MIN_FONT_POINTS),
+        px(BANNER_NAME_BOX_WIDTH_POINTS),
+      );
+      ctx.font = font(size);
+      ctx.textAlign = i === 0 ? "left" : "right";
+      const at = BANNER_NAME_POINTS[i]!;
+      ctx.fillText(side.name, mid + px(at.x), px(at.y));
+    });
+    ctx.restore();
+
+    // The bars: the left fills from its outer (left) end, the right from
+    // its outer (right) end. The other pieces are children of the fill,
+    // centred on it: the background, the red pulse, then the trail.
+    const { background, main, effect, lowWarning } = state.healthBarImages;
+    if (main) {
+      const w = main.naturalWidth;
+      const h = main.naturalHeight;
+      banners.sides.forEach((side, i) => {
+        const at = BANNER_BAR_POINTS[i]!;
+        const x = mid + px(at.x) - (i === 0 ? 0 : w);
+        const y = px(at.y);
+        const centred = (img: HTMLImageElement) => ({
+          x: x + (w - img.naturalWidth) / 2,
+          y: y + (h - img.naturalHeight) / 2,
+        });
+        if (background) {
+          const c = centred(background);
+          ctx.drawImage(background, c.x, c.y);
+        }
+        if (lowWarning && side.lowWarning > 0) {
+          const c = centred(lowWarning);
+          ctx.save();
+          ctx.globalAlpha = side.lowWarning;
+          ctx.drawImage(lowWarning, c.x, c.y);
+          ctx.restore();
+        }
+        if (effect && side.trail > side.fill) {
+          const c = centred(effect);
+          this.#drawBarFraction(
+            effect,
+            c.x,
+            c.y,
+            effect.naturalWidth,
+            effect.naturalHeight,
+            side.trail,
+            i === 1,
+          );
+        }
+        this.#drawBarFraction(main, x, y, w, h, side.fill, i === 1);
+      });
+    }
+
+    // The numbers, out from the badge, over the bars' inner ends.
+    if (banners.numberOpacity > 0) {
+      ctx.save();
+      ctx.globalAlpha = banners.numberOpacity;
+      this.#setLabelShadow(BANNER_NUMBER_SHADOW, u);
+      ctx.fillStyle = BANNER_NUMBER_COLOR;
+      ctx.font = `${px(BANNER_NUMBER_FONT_POINTS)}px "${BANNER_NUMBER_FONT}", sans-serif`;
+      ctx.textBaseline = "middle";
+      banners.sides.forEach((side, i) => {
+        const at = BANNER_NUMBER_POINTS[i]!;
+        ctx.textAlign = i === 0 ? "right" : "left";
+        ctx.fillText(side.number, mid + px(at.x), px(at.y));
+      });
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  /** How many canvas pixels one pixel of the 1024-wide design screen takes - see DESIGN_SCREEN_WIDTH. */
+  #designScale(): number {
+    return this.canvas.width / DESIGN_SCREEN_WIDTH;
+  }
+
+  /**
+   * Sets a label's drop shadow - see BANNER_NAME_SHADOW. A canvas's shadow
+   * takes no notice of its scale, so a label drawn under one passes it.
+   */
+  #setLabelShadow(
+    shadow: { x: number; y: number; alpha: number; blur: number },
+    scale = 1,
+  ): void {
+    const { ctx } = this;
+    const pxPerPoint = HD_PX_PER_POINT * scale;
+    ctx.shadowColor = `rgba(0, 0, 0, ${shadow.alpha})`;
+    ctx.shadowOffsetX = shadow.x * pxPerPoint;
+    ctx.shadowOffsetY = shadow.y * pxPerPoint;
+    ctx.shadowBlur = shadow.blur * pxPerPoint;
+  }
+
+  /** Draws the wheel, then the undo arrow, then each gem wedge, then its effects on top - the original's child z-order (arrow 2, gems 3, the stomp's gem 10). */
   #drawApWheel(state: RenderState): void {
     const wheel = state.apWheel;
     this.#apWheelBackground = wheel?.background ?? null;
@@ -1005,33 +2193,56 @@ export class Renderer {
       );
     }
     const gem = wheel.gem;
-    if (!gem) return;
-    wheel.gems.forEach((look, i) => {
-      if (look.opacity <= 0) return;
+    if (gem) {
+      wheel.gems.forEach((look, i) => {
+        if (look.opacity <= 0) return;
+        ctx.save();
+        ctx.globalAlpha = look.opacity;
+        ctx.translate(c.x, c.y);
+        ctx.rotate(
+          ((AP_GEM_FIRST_ROTATION_DEG + i * AP_GEM_STEP_DEG) * Math.PI) / 180,
+        );
+        ctx.scale(look.scale, look.scale);
+        ctx.drawImage(gem, 0, -gem.naturalHeight);
+        ctx.restore();
+      });
+    }
+    for (const effect of wheel.effects) {
       ctx.save();
-      ctx.globalAlpha = look.opacity;
       ctx.translate(c.x, c.y);
-      ctx.rotate(
-        ((AP_GEM_FIRST_ROTATION_DEG + i * AP_GEM_STEP_DEG) * Math.PI) / 180,
+      ctx.rotate((effect.rotationDeg * Math.PI) / 180);
+      this.#drawPuppet(
+        effect.pose,
+        effect.offsetUnits.x,
+        effect.offsetUnits.y,
+        1,
+        PUPPET_UNITS_PER_TILE,
       );
-      ctx.scale(look.scale, look.scale);
-      ctx.drawImage(gem, 0, -gem.naturalHeight);
       ctx.restore();
-    });
+    }
   }
 
   /**
-   * Whether a canvas-pixel point (same space as pixelToTile's args) is on
-   * the back button, so bootstrap.ts can route the press there instead of
-   * the board. Bounding box of the art, like the wheel's own hit test.
-   * Always false with no button drawn.
+   * The button along the top of the board a canvas-pixel point (same space
+   * as pixelToTile's args) is on, so bootstrap.ts can route the press there
+   * instead of the board - or null for none. Only a button that's drawn
+   * takes one, on its plate (HUD_BUTTON_PLATE).
    */
-  pixelOnBackButton(pixelX: number, pixelY: number): boolean {
-    if (!this.#backButtonImage) return false;
-    const { x, y, width, height } = this.#backButtonRect();
-    return (
-      pixelX >= x && pixelX <= x + width && pixelY >= y && pixelY <= y + height
-    );
+  pixelToHudButton(pixelX: number, pixelY: number): HudButton | null {
+    const u = this.#designScale();
+    const plate = HUD_BUTTON_PLATE;
+    const hit = this.#hudButtons.find((draw) => {
+      const corner = this.#hudButtonCorner(draw);
+      const x = pixelX / u - corner.x;
+      const y = pixelY / u - corner.y;
+      return (
+        x >= plate.left &&
+        x <= plate.right &&
+        y >= plate.top &&
+        y <= plate.bottom
+      );
+    });
+    return hit?.button ?? null;
   }
 
   /**
@@ -1057,7 +2268,7 @@ export class Renderer {
       ARROW_BOB_DISTANCE *
       (1 - Math.cos((arrow.animMs / 1000) * ARROW_BOB_HZ * 2 * Math.PI)) *
       0.5;
-    const size = (ARROW_DESIGN_SIZE * this.canvas.width) / DESIGN_SCREEN_WIDTH;
+    const size = ARROW_DESIGN_SIZE * this.#designScale();
     const distance = ARROW_TARGET_GAP + bob + size / 2;
 
     const { ctx } = this;
@@ -1086,42 +2297,277 @@ export class Renderer {
   }
 
   /**
-   * The won/lost celebration: the burst and its banner, centred on the
-   * screen at the art's own size (these are screen effects, not board
-   * ones - nothing about them belongs to a square).
+   * The won/lost celebration: the burst and its banner, each with its
+   * CornerOffset point on the middle of the screen, as the original places
+   * them (the celebration node at half the window's size, `0xd9ad4` in the
+   * iPad binary). These are screen effects, not board ones - nothing about
+   * them belongs to a square.
    */
   #drawGameOverEffects(state: RenderState): void {
     const { canvas } = this;
+    const pxPerUnit = GAME_OVER_EFFECT_SCALE / PUPPET_UNITS_PER_TILE;
     for (const effect of state.gameOverEffects) {
       if (effect.pose.length === 0) continue;
       this.#drawPuppet(
         effect.pose,
-        canvas.width / 2,
-        canvas.height / 2,
+        canvas.width / 2 - effect.corner.x * pxPerUnit,
+        canvas.height / 2 - effect.corner.y * pxPerUnit,
         1,
         GAME_OVER_EFFECT_SCALE,
       );
     }
   }
 
-  /** The back button's canvas-pixel box - BACK_BUTTON_DESIGN scaled from the 1024-wide design screen into this canvas's buffer. */
-  #backButtonRect(): { x: number; y: number; width: number; height: number } {
-    const u = this.canvas.width / DESIGN_SCREEN_WIDTH;
+  /** A top button's art's top-left corner on the design screen, from its centre (see HUD_BUTTON_CENTER_POINTS). */
+  #hudButtonCorner({ button, image }: HudButtonDraw): GridPos {
+    const center = HUD_BUTTON_CENTER_POINTS[button];
     return {
-      x: BACK_BUTTON_DESIGN.x * u,
-      y: BACK_BUTTON_DESIGN.y * u,
-      width: BACK_BUTTON_DESIGN.width * u,
-      height: BACK_BUTTON_DESIGN.height * u,
+      x: center.x * HD_PX_PER_POINT - image.naturalWidth / 2,
+      y: center.y * HD_PX_PER_POINT - image.naturalHeight / 2,
     };
   }
 
-  /** Draws the back button in the top-left corner - see BACK_BUTTON_DESIGN. */
-  #drawBackButton(state: RenderState): void {
-    const button = state.backButton;
-    this.#backButtonImage = button?.image ?? null;
+  /** Draws the buttons along the top of the board, each at its art's own size on the design screen. */
+  #drawHudButtons(state: RenderState): void {
+    const u = this.#designScale();
+    this.#hudButtons = state.hudButtons;
+    for (const draw of state.hudButtons) {
+      const { image } = draw;
+      const { x, y } = this.#hudButtonCorner(draw);
+      const [w, h] = [image.naturalWidth * u, image.naturalHeight * u];
+      this.ctx.drawImage(image, x * u, y * u, w, h);
+    }
+  }
+
+  /** Submit's art's top-left corner this frame, from its centre (see SUBMIT_CENTER_POINTS). */
+  #submitButtonCorner(image: HTMLImageElement): GridPos {
+    return {
+      x:
+        this.canvas.width -
+        SUBMIT_CENTER_POINTS.fromRight * HD_PX_PER_POINT -
+        image.naturalWidth / 2,
+      y:
+        this.canvas.height -
+        SUBMIT_CENTER_POINTS.fromBottom * HD_PX_PER_POINT -
+        image.naturalHeight / 2,
+    };
+  }
+
+  /** Draws Submit, and its glow over it - see SubmitButtonDraw. */
+  #drawSubmitButton(state: RenderState): void {
+    const button = state.submitButton ?? null;
+    this.#submitButtonImage = button?.image ?? null;
     if (!button) return;
-    const { x, y, width, height } = this.#backButtonRect();
-    this.ctx.drawImage(button.image, x, y, width, height);
+    const { x, y } = this.#submitButtonCorner(button.image);
+    this.ctx.drawImage(button.image, x, y);
+    if (button.overlay) {
+      this.ctx.save();
+      this.ctx.globalAlpha = button.overlay.alpha;
+      this.ctx.drawImage(button.overlay.image, x, y);
+      this.ctx.restore();
+    }
+  }
+
+  /**
+   * Whether a canvas-pixel point is on Submit's plate (SUBMIT_PLATE), so
+   * bootstrap.ts can route the press there. Always false with no button
+   * drawn.
+   */
+  pixelOnSubmitButton(pixelX: number, pixelY: number): boolean {
+    const image = this.#submitButtonImage;
+    if (!image) return false;
+    const { x, y } = this.#submitButtonCorner(image);
+    return (
+      pixelX >= x + SUBMIT_PLATE.left &&
+      pixelX <= x + SUBMIT_PLATE.right &&
+      pixelY >= y + SUBMIT_PLATE.top &&
+      pixelY <= y + SUBMIT_PLATE.bottom
+    );
+  }
+
+  /** Draws Next Game in Submit's place, its label fitted over it - see NEXT_GAME_FONT. */
+  #drawNextGameButton(state: RenderState): void {
+    const button = state.nextGameButton ?? null;
+    this.#nextGameButtonImage = button?.image ?? null;
+    if (!button) return;
+    const { x, y } = this.#submitButtonCorner(button.image);
+    this.ctx.drawImage(button.image, x, y);
+    this.#drawButtonLabel(
+      button.image,
+      { x, y },
+      button.label,
+      NEXT_GAME_LABEL_INSET_POINTS,
+    );
+  }
+
+  /**
+   * Fits `label` - its lines and all - over a button's art `image`, with
+   * its top-left corner at `corner`, less `inset` points each side and top
+   * and bottom: the button's CCLabelTTF, as NEXT_GAME_FONT says.
+   */
+  #drawButtonLabel(
+    image: HTMLImageElement,
+    corner: GridPos,
+    label: string,
+    inset: { x: number; y: number },
+  ): void {
+    const { ctx } = this;
+    const { x, y } = corner;
+    const box = {
+      w: image.naturalWidth - 2 * inset.x * HD_PX_PER_POINT,
+      h: image.naturalHeight - 2 * inset.y * HD_PX_PER_POINT,
+    };
+    const font = (size: number) => `${size}px "${NEXT_GAME_FONT}", sans-serif`;
+    const size = fitBioFontSize(
+      label,
+      NEXT_GAME_FONT_POINTS * HD_PX_PER_POINT,
+      NEXT_GAME_MIN_FONT_POINTS * HD_PX_PER_POINT,
+      box,
+      (s) => {
+        ctx.font = font(s);
+        const metrics = ctx.measureText(label);
+        return {
+          widthOf: (line) => ctx.measureText(line).width,
+          ascent: metrics.fontBoundingBoxAscent,
+          descent: metrics.fontBoundingBoxDescent,
+        };
+      },
+    );
+    ctx.save();
+    ctx.font = font(size);
+    ctx.fillStyle = NEXT_GAME_LABEL_COLOR;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    const metrics = ctx.measureText(label);
+    const ascent = metrics.fontBoundingBoxAscent;
+    const lineHeight = ascent + metrics.fontBoundingBoxDescent;
+    const lines = label.split("\n");
+    // Its lines together, centred on the plate's centre.
+    const top = y + image.naturalHeight / 2 - (lines.length * lineHeight) / 2;
+    lines.forEach((line, i) => {
+      ctx.fillText(
+        line,
+        x + image.naturalWidth / 2,
+        top + i * lineHeight + ascent,
+      );
+    });
+    ctx.restore();
+  }
+
+  /** `image`'s top-left corner centred on Rematch's spot (REMATCH_CENTER_POINTS), in canvas pixels. */
+  #rematchButtonCorner(image: HTMLImageElement): GridPos {
+    return {
+      x:
+        this.canvas.width -
+        REMATCH_CENTER_POINTS.fromRight * HD_PX_PER_POINT -
+        image.naturalWidth / 2,
+      y:
+        this.canvas.height -
+        REMATCH_CENTER_POINTS.fromBottom * HD_PX_PER_POINT -
+        image.naturalHeight / 2,
+    };
+  }
+
+  /** Draws Rematch over Submit, its label fitted over it, then its glow centred on it. */
+  #drawRematchButton(state: RenderState): void {
+    const button = state.rematchButton ?? null;
+    this.#rematchButtonImage = button?.image ?? null;
+    if (!button) return;
+    const corner = this.#rematchButtonCorner(button.image);
+    this.ctx.drawImage(button.image, corner.x, corner.y);
+    this.#drawButtonLabel(
+      button.image,
+      corner,
+      button.label,
+      REMATCH_LABEL_INSET_POINTS,
+    );
+    if (button.overlay) {
+      const glow = this.#rematchButtonCorner(button.overlay.image);
+      this.ctx.save();
+      this.ctx.globalAlpha = button.overlay.alpha;
+      this.ctx.drawImage(button.overlay.image, glow.x, glow.y);
+      this.ctx.restore();
+    }
+  }
+
+  /**
+   * Whether a canvas-pixel point is on Rematch's plate (REMATCH_PLATE), so
+   * bootstrap.ts can route the press there. Always false with no button
+   * drawn.
+   */
+  pixelOnRematchButton(pixelX: number, pixelY: number): boolean {
+    const image = this.#rematchButtonImage;
+    if (!image) return false;
+    const { x, y } = this.#rematchButtonCorner(image);
+    return (
+      pixelX >= x + REMATCH_PLATE.left &&
+      pixelX <= x + REMATCH_PLATE.right &&
+      pixelY >= y + REMATCH_PLATE.top &&
+      pixelY <= y + REMATCH_PLATE.bottom
+    );
+  }
+
+  /**
+   * Whether a canvas-pixel point is on Next Game's plate (NEXT_GAME_PLATE),
+   * so bootstrap.ts can route the press there. Always false with no button
+   * drawn.
+   */
+  pixelOnNextGameButton(pixelX: number, pixelY: number): boolean {
+    const image = this.#nextGameButtonImage;
+    if (!image) return false;
+    const { x, y } = this.#submitButtonCorner(image);
+    return (
+      pixelX >= x + NEXT_GAME_PLATE.left &&
+      pixelX <= x + NEXT_GAME_PLATE.right &&
+      pixelY >= y + NEXT_GAME_PLATE.top &&
+      pixelY <= y + NEXT_GAME_PLATE.bottom
+    );
+  }
+
+  /** `image`'s top-left corner with its centre at `center`, in cocos points from the screen's bottom left (doubled into -hd pixels). */
+  #cornerAtPoints(
+    image: HTMLImageElement,
+    center: { x: number; y: number },
+  ): GridPos {
+    return {
+      x: center.x * HD_PX_PER_POINT - image.naturalWidth / 2,
+      y:
+        this.canvas.height -
+        center.y * HD_PX_PER_POINT -
+        image.naturalHeight / 2,
+    };
+  }
+
+  /** Draws a replay's film strip, and fast-forward over it - see ReplayDraw. */
+  #drawReplay(state: RenderState): void {
+    const replay = state.replay ?? null;
+    this.#fastForwardImage = replay?.fastForward ?? null;
+    if (!replay) return;
+    for (const [image, center] of [
+      [replay.bar, REPLAY_BAR_CENTER_POINTS],
+      [replay.fastForward, FAST_FORWARD_CENTER_POINTS],
+    ] as const) {
+      if (!image) continue;
+      const { x, y } = this.#cornerAtPoints(image, center);
+      this.ctx.drawImage(image, x, y);
+    }
+  }
+
+  /**
+   * Whether a canvas-pixel point is on fast-forward's plate
+   * (FAST_FORWARD_PLATE), so bootstrap.ts can route the press there.
+   * Always false with no button drawn.
+   */
+  pixelOnFastForward(pixelX: number, pixelY: number): boolean {
+    const image = this.#fastForwardImage;
+    if (!image) return false;
+    const { x, y } = this.#cornerAtPoints(image, FAST_FORWARD_CENTER_POINTS);
+    return (
+      pixelX >= x + FAST_FORWARD_PLATE.left &&
+      pixelX <= x + FAST_FORWARD_PLATE.right &&
+      pixelY >= y + FAST_FORWARD_PLATE.top &&
+      pixelY <= y + FAST_FORWARD_PLATE.bottom
+    );
   }
 
   /** The wheel's activation flash, over everything - the original stretches this 16px white square 100x across the whole screen. */
@@ -1156,90 +2602,365 @@ export class Renderer {
         anchor.y -
         ts * (FLYOUT_HEIGHT_ABOVE_FEET + f.rise) +
         f.font.base * scale;
-      let penX = anchor.x - (measureBitmapText(f.font, f.text) * scale) / 2;
+      const left = anchor.x - (measureBitmapText(f.font, f.text) * scale) / 2;
 
       ctx.save();
       ctx.globalAlpha = f.alpha;
-      let prev = -1;
-      for (const ch of f.text) {
-        // for..of yields whole code points - never undefined.
-        const code = ch.codePointAt(0) as number;
-        const glyph = f.font.glyphs.get(code);
-        if (glyph) {
-          penX += (f.font.kernings.get(`${prev},${code}`) ?? 0) * scale;
-          if (glyph.width > 0 && glyph.height > 0) {
-            ctx.drawImage(
-              f.page,
-              glyph.x,
-              glyph.y,
-              glyph.width,
-              glyph.height,
-              penX + glyph.xoffset * scale,
-              baselineY - (f.font.base - glyph.yoffset) * scale,
-              glyph.width * scale,
-              glyph.height * scale,
-            );
-          }
-          penX += glyph.xadvance * scale;
-        }
-        prev = code;
-      }
+      this.#drawBitmapText(
+        f.font,
+        f.page,
+        f.text,
+        left,
+        baselineY - f.font.base * scale,
+        scale,
+      );
       ctx.restore();
     }
+  }
+
+  /**
+   * The plus signs floating off healed units (see HealCrossDraw), each
+   * centred on its point at its own pixel size times its scale. The
+   * original adds each to the board one z above its unit; these go over
+   * every unit, as the front smoke puffs do.
+   */
+  #drawHealCrosses(state: RenderState): void {
+    const image = state.healCrossImage;
+    if (!image) return;
+    const { ctx } = this;
+    for (const cross of state.healCrosses) {
+      const pxPerUnit =
+        this.#localTileSize(cross.x, cross.y) / PUPPET_UNITS_PER_TILE;
+      const point = this.#unitPoint(cross, cross.offsetPoints.y);
+      const x = point.x + cross.offsetPoints.x * HD_PX_PER_POINT * pxPerUnit;
+      const width = image.width * pxPerUnit * cross.scale;
+      const height = image.height * pxPerUnit * cross.scale;
+      ctx.save();
+      ctx.globalAlpha = cross.alpha;
+      ctx.drawImage(image, x - width / 2, point.y - height / 2, width, height);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * A big attack's name (see BannerDraw), over everything on the board like
+   * the damage numbers - the original adds it to the same layer, at z 1000.
+   * Centred on the attacker's position, `dropPoints` below it, as a
+   * CCLabelBMFont's default (0.5, 0.5) anchor centres it, at the font's own
+   * size (no setScale, unlike the numbers' 0.6), then kept
+   * BANNER_MARGIN_POINTS inside the screen the way FUN_00483570 clamps it.
+   */
+  #drawBanners(state: RenderState): void {
+    const { ctx } = this;
+    for (const b of state.banners) {
+      const pxPerUnit = this.#localTileSize(b.x, b.y) / PUPPET_UNITS_PER_TILE;
+      const center = this.#unitPoint({ x: b.x, y: b.y }, -b.dropPoints);
+      const width = measureBitmapText(b.font, b.text) * pxPerUnit;
+      const height = b.font.lineHeight * pxPerUnit;
+      const margin = BANNER_MARGIN_POINTS * HD_PX_PER_POINT * pxPerUnit;
+      const clamp = (v: number, half: number, size: number) =>
+        Math.min(Math.max(v, half + margin), size - half - margin);
+      const x = clamp(center.x, width / 2, ctx.canvas.width);
+      const y = clamp(center.y, height / 2, ctx.canvas.height);
+
+      ctx.save();
+      ctx.globalAlpha = b.alpha;
+      this.#drawBitmapText(
+        b.font,
+        b.page,
+        b.text,
+        x - width / 2,
+        y - height / 2,
+        pxPerUnit,
+      );
+      ctx.restore();
+    }
+  }
+
+  /**
+   * `text` in a BMFont, its line's top-left at (`left`, `top`), laid out the
+   * way CCLabelBMFont does: pen along the baseline, per-glyph x/yoffset,
+   * kerning pairs applied between neighbours. `scale` is canvas pixels per
+   * font pixel.
+   */
+  #drawBitmapText(
+    font: BitmapFont,
+    page: CanvasImageSource,
+    text: string,
+    left: number,
+    top: number,
+    scale: number,
+  ): void {
+    let penX = left;
+    let prev = -1;
+    for (const ch of text) {
+      // for..of yields whole code points - never undefined.
+      const code = ch.codePointAt(0) as number;
+      const glyph = font.glyphs.get(code);
+      if (glyph) {
+        penX += (font.kernings.get(`${prev},${code}`) ?? 0) * scale;
+        if (glyph.width > 0 && glyph.height > 0) {
+          this.ctx.drawImage(
+            page,
+            glyph.x,
+            glyph.y,
+            glyph.width,
+            glyph.height,
+            penX + glyph.xoffset * scale,
+            top + glyph.yoffset * scale,
+            glyph.width * scale,
+            glyph.height * scale,
+          );
+        }
+        penX += glyph.xadvance * scale;
+      }
+      prev = code;
+    }
+  }
+
+  /**
+   * Every train running this frame - see TrainDraw - at the scale of the
+   * tile it's over, as a projectile is (#drawProjectiles): the remake's
+   * own sizing for a puppet, which grows toward the camera. The original
+   * draws it at one -hd pixel per unit the whole way (see re/README.md
+   * "Where a unit stands on its tile").
+   */
+  #drawTrains(state: RenderState): void {
+    for (const train of state.trains) {
+      const from = this.#gridToCanvas(train.column + 0.5, TRAIN_FROM_ROW + 0.5);
+      const to = this.#gridToCanvas(train.column + 0.5, TRAIN_TO_ROW + 0.5);
+      // How far along it is, in lengths of the run from row 4 to row 0.
+      const along =
+        -TRAIN_LEAD_IN + (1 + TRAIN_LEAD_IN + TRAIN_RUN_OUT) * train.progress;
+      this.#drawPuppet(
+        train.pose,
+        from.x + (to.x - from.x) * along,
+        from.y + (to.y - from.y) * along,
+        train.facing,
+        this.#localTileSize(
+          train.column,
+          TRAIN_FROM_ROW + (TRAIN_TO_ROW - TRAIN_FROM_ROW) * along,
+        ),
+      );
+    }
+  }
+
+  /** A SendTrain square's switch - see SwitchDraw. */
+  #drawSwitch(sw: SwitchDraw): void {
+    const at = this.#unitPoint(sw, -SWITCH_DROP_POINTS);
+    this.#drawPuppet(sw.pose, at.x, at.y, 1, this.#localTileSize(sw.x, sw.y));
   }
 
   /** A power's `<DeployEffect>` puppet(s) exploding at their impact tile(s) - drawn after every unit so a blast reads as happening in front of the board, same as the target reticles. */
   #drawCastEffects(state: RenderState, layer: "back" | "front"): void {
     for (const effect of state.castEffects) {
       if (effect.layer !== layer || effect.pose.length === 0) continue;
+      if (effect.dock) continue; // see #drawDockEffects
       const ts = this.#localTileSize(effect.x, effect.y);
-      // Same feet-anchor convention as #drawUnit (see its own comment for
-      // why this is 1-0.85, not 0.85).
-      const anchor = this.#gridToCanvas(effect.x + 0.5, effect.y + (1 - 0.85));
-      this.#drawPuppet(effect.pose, anchor.x, anchor.y, 1, ts);
+      const at = this.#fromTileCentre(effect, effect.offsetUnits);
+      if (!effect.aimAt) {
+        this.#drawPuppet(
+          effect.pose,
+          at.x,
+          at.y,
+          effect.facing ?? 1,
+          ts * effect.scale,
+        );
+        continue;
+      }
+      const target = this.#gridToCanvas(effect.aimAt.x, effect.aimAt.y);
+      const origin = effect.aimOrigin ?? { x: 0, y: 0 };
+      const pxPerUnit = (ts * effect.scale) / PUPPET_UNITS_PER_TILE;
+      this.ctx.save();
+      this.ctx.translate(at.x, at.y);
+      // The pyro's flame is authored blowing from its CornerOffset (150, 0)
+      // back toward -x, so - as the original does (0x52c530 in
+      // FUN_00432a10) - it's turned half a turn past the aim, and shifted
+      // so that emitting point sits on the launch point.
+      this.ctx.rotate(Math.atan2(target.y - at.y, target.x - at.x) + Math.PI);
+      this.#drawPuppet(
+        effect.pose,
+        -origin.x * pxPerUnit,
+        origin.y * pxPerUnit,
+        1,
+        ts * effect.scale,
+      );
+      this.ctx.restore();
     }
+  }
+
+  /**
+   * `offset` puppet units from `tile`'s centre - the original's unit
+   * position (#unitPoint) - at that tile's scale: where a unit's art stands
+   * (#drawUnit), or one of its bones is.
+   */
+  #fromTileCentre(tile: GridPos, offset: { x: number; y: number }): GridPos {
+    const centre = this.#gridToCanvas(tile.x + 0.5, tile.y + 0.5);
+    const pxPerUnit =
+      this.#localTileSize(tile.x, tile.y) / PUPPET_UNITS_PER_TILE;
+    return {
+      x: centre.x + offset.x * pxPerUnit,
+      y: centre.y + offset.y * pxPerUnit,
+    };
   }
 
   /**
    * Ranged attacks' flying visuals mid-flight - drawn after cast effects so
    * one passing in front of an exploding power still reads on top of it.
-   * `p.x`/`p.y` are the projectile's current fractional tile position
-   * (game-controller.ts's #advanceProjectiles already interpolated it);
-   * `p.liftUnits` is an Arc projectile's current height above that, applied
-   * as a straight vertical pixel offset (screen Y decreases = up, same
-   * convention as an aura's `offsetY`). A flat `<Art>` sprite (`p.image`)
-   * draws centered on its own pivot - none of the shipped projectile
+   * Each is placed `p.fraction` of the way along the screen-space line from
+   * its launch point to its landing point (see ProjectileDraw),
+   * raised by `p.liftUnits` for an Arc one, and drawn centred on its own
+   * pivot at the local tile scale - none of the shipped projectile
    * textures ship a translation offset of their own the way a puppet
-   * attachment does, so centering is the only sane default; a `<Puppet>`-
-   * driven one (`p.pose`) instead goes through the normal per-part pose
-   * transform, same as a unit or cast effect. Either way `p.rotation` is
-   * applied as one outer rotation first, since neither texture nor pose
-   * carries the travel-direction/spin angle itself.
+   * attachment does.
    */
   #drawProjectiles(state: RenderState): void {
     const { ctx } = this;
     for (const p of state.projectiles) {
-      const ts = this.#localTileSize(p.x, p.y);
-      const scale = ts / PUPPET_UNITS_PER_TILE;
-      const anchor = this.#gridToCanvas(p.x, p.y);
+      const launch = this.#fromTileCentre(
+        p.from,
+        p.launchOffsetUnits ?? { x: 0, y: 0 },
+      );
+      const target = this.#unitPoint(p.to, SHOT_LANDING_LIFT_POINTS);
+      const f = p.fraction;
+      const scale =
+        this.#localTileSize(
+          p.from.x + 0.5 + (p.to.x - p.from.x) * f,
+          p.from.y + 0.5 + (p.to.y - p.from.y) * f,
+        ) / PUPPET_UNITS_PER_TILE;
       const rotation =
         p.orient === "spin"
           ? p.spinAngle
-          : (() => {
-              // The board's perspective homography isn't a simple axis
-              // flip, so "which way does `from -> to` point on screen" has
-              // to be answered with the actual projected points, not a
-              // tile-space atan2 - see ProjectileDraw's own comment.
-              const launch = this.#gridToCanvas(p.from.x, p.from.y);
-              const target = this.#gridToCanvas(p.to.x, p.to.y);
-              return Math.atan2(target.y - launch.y, target.x - launch.x);
-            })();
+          : Math.atan2(target.y - launch.y, target.x - launch.x);
 
       ctx.save();
-      ctx.translate(anchor.x, anchor.y - p.liftUnits * scale);
+      ctx.translate(
+        launch.x + (target.x - launch.x) * f,
+        launch.y + (target.y - launch.y) * f - p.liftUnits * scale,
+      );
       ctx.rotate(rotation);
       ctx.scale(scale, scale);
       ctx.drawImage(p.image, -p.image.width / 2, -p.image.height / 2);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * The original's position for `tile`'s unit, raised `liftPoints` cocos
+   * points - the point its hits, chain bolts and launch flashes are
+   * placed from. That's the tile's centre (FUN_00452880 adds half a tile
+   * on both axes - see re/README.md's "Board tile->screen positioning"),
+   * which the unit's art hangs from (#drawUnit).
+   */
+  #unitPoint(tile: GridPos, liftPoints: number): GridPos {
+    const node = this.#gridToCanvas(tile.x + 0.5, tile.y + 0.5);
+    const pxPerUnit =
+      this.#localTileSize(tile.x, tile.y) / PUPPET_UNITS_PER_TILE;
+    return { x: node.x, y: node.y - liftPoints * HD_PX_PER_POINT * pxPerUnit };
+  }
+
+  /**
+   * Link beams - see LinkBeamDraw - the way the original's beam node
+   * draws (FUN_00486470): a strip centred between the two ends and turned
+   * along them, LINK_BEAM_OVERHANG_POINTS longer at each end, as tall as
+   * the art; the art repeated along it at its own width and scrolled
+   * through it (a texture matrix of scaleX, with GL_REPEAT), times the mask
+   * stretched over the strip, at the beam's opacity. Every beam's first
+   * layer goes down before any second one, as their z says. Measured at
+   * the midpoint's tile scale, like the chain bolts.
+   */
+  #drawLinkBeams(state: RenderState): void {
+    const { ctx } = this;
+    for (const layer of [0, 1]) {
+      for (const beam of state.linkBeams) {
+        const art = beam.layers[layer];
+        if (!art) continue;
+        const a = this.#fromTileCentre(beam.from.tile, beam.from.offsetUnits);
+        const b = this.#fromTileCentre(beam.to.tile, beam.to.offsetUnits);
+        const pxPerUnit =
+          this.#localTileSize(
+            (beam.from.tile.x + beam.to.tile.x) / 2,
+            (beam.from.tile.y + beam.to.tile.y) / 2,
+          ) / PUPPET_UNITS_PER_TILE;
+        const length =
+          Math.hypot(b.x - a.x, b.y - a.y) +
+          2 * LINK_BEAM_OVERHANG_POINTS * HD_PX_PER_POINT * pxPerUnit;
+        const tileWidth = art.image.width * pxPerUnit;
+        const height = art.image.height * pxPerUnit;
+
+        const strip = this.#linkBeamCanvas;
+        strip.width = Math.ceil(length);
+        strip.height = Math.ceil(height);
+        const sctx = strip.getContext("2d")!;
+        const scroll = art.scroll - Math.floor(art.scroll);
+        for (let x = (scroll - 1) * tileWidth; x < length; x += tileWidth) {
+          sctx.drawImage(art.image, x, 0, tileWidth, height);
+        }
+        if (beam.mask) {
+          sctx.globalCompositeOperation = "destination-in";
+          sctx.drawImage(beam.mask, 0, 0, length, height);
+          sctx.globalCompositeOperation = "source-over";
+        }
+
+        ctx.save();
+        ctx.globalAlpha = beam.opacity;
+        ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
+        ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x));
+        ctx.drawImage(strip, -length / 2, -height / 2);
+        ctx.restore();
+      }
+    }
+  }
+
+  /** Chain attacks' bolts - see ChainBoltDraw. Stretched to CHAIN_LENGTH_SCALE_PER_POINT per point between its two ends, measured at the midpoint's tile scale. */
+  #drawChainBolts(state: RenderState): void {
+    const { ctx } = this;
+    for (const bolt of state.chainBolts) {
+      const a = this.#unitPoint(bolt.from, CHAIN_LIFT_POINTS);
+      const b = this.#unitPoint(bolt.to, CHAIN_LIFT_POINTS);
+      const pxPerUnit =
+        this.#localTileSize(
+          (bolt.from.x + bolt.to.x) / 2,
+          (bolt.from.y + bolt.to.y) / 2,
+        ) / PUPPET_UNITS_PER_TILE;
+      const points =
+        Math.hypot(b.x - a.x, b.y - a.y) / (HD_PX_PER_POINT * pxPerUnit);
+      ctx.save();
+      ctx.globalAlpha = bolt.opacity;
+      ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
+      ctx.rotate(
+        Math.atan2(b.y - a.y, b.x - a.x) + (bolt.flipped ? Math.PI : 0),
+      );
+      ctx.scale(
+        pxPerUnit * points * CHAIN_LENGTH_SCALE_PER_POINT,
+        pxPerUnit * bolt.thickness,
+      );
+      ctx.drawImage(bolt.image, -bolt.image.width / 2, -bolt.image.height / 2);
+      ctx.restore();
+    }
+  }
+
+  /** Chain bursts and sprite launch flashes - see EffectFlashDraw. */
+  #drawEffectFlashes(state: RenderState): void {
+    const { ctx } = this;
+    for (const flash of state.effectFlashes) {
+      const center = flash.anchor === "center";
+      const at = this.#unitPoint(flash.at, center ? CHAIN_LIFT_POINTS : 0);
+      const pxPerUnit =
+        this.#localTileSize(flash.at.x, flash.at.y) / PUPPET_UNITS_PER_TILE;
+      const aim = flash.aimAt ? this.#unitPoint(flash.aimAt, 0) : null;
+      ctx.save();
+      ctx.globalAlpha = flash.opacity;
+      ctx.translate(at.x, at.y);
+      if (aim) {
+        ctx.rotate(
+          Math.atan2(aim.y - at.y, aim.x - at.x) +
+            (LAUNCH_SPRITE_ROTATION_DEG * Math.PI) / 180,
+        );
+      }
+      ctx.scale(pxPerUnit * flash.scale, pxPerUnit * flash.scale);
+      const { width: w, height: h } = flash.image;
+      ctx.drawImage(flash.image, center ? -w / 2 : 0, center ? -h / 2 : -h);
       ctx.restore();
     }
   }
@@ -1270,6 +2991,35 @@ export class Renderer {
     for (const target of state.healTargets) {
       this.#drawTargetRing(state, target, state.healTargetRingImage);
     }
+    for (const target of state.allyAbilityTargets) {
+      this.#drawTargetRing(state, target, state.allyTargetRingImage);
+    }
+    for (const target of state.raiseTargets) {
+      this.#drawTargetRing(state, target, state.raiseTargetRingImage);
+    }
+    for (const target of [...state.bodyDeployTargets, ...state.lungeTargets]) {
+      this.#drawTargetRing(state, target, state.allyTargetRingImage);
+    }
+  }
+
+  /** One half of a TeleportSwap smoke puff - see SmokePuffDraw, and SMOKE_PUFF_DROP_POINTS for where it sits. Drawn at its -hd art's own size (a pixel per puppet unit, same as a unit's textures) times `scale`. */
+  #drawSmokePuff(puff: SmokePuffDraw): void {
+    const ts = this.#localTileSize(puff.x, puff.y);
+    const pxPerUnit = ts / PUPPET_UNITS_PER_TILE;
+    const at = this.#unitPoint(puff, -SMOKE_PUFF_DROP_POINTS);
+    const w = puff.image.naturalWidth * pxPerUnit * puff.scale;
+    const h = puff.image.naturalHeight * pxPerUnit * puff.scale;
+    const { ctx } = this;
+    ctx.save();
+    ctx.globalAlpha = puff.opacity;
+    ctx.drawImage(
+      puff.image,
+      at.x - w / 2,
+      at.y - h * (1 - SMOKE_PUFF_ANCHOR_Y),
+      w,
+      h,
+    );
+    ctx.restore();
   }
 
   /** A unit's draw position - its own x/y, unless a mid-animation override (e.g. walking) is in effect. */
@@ -1311,6 +3061,7 @@ export class Renderer {
         { length: TILE_RACK_SLOT_COUNT },
         (_, slot) => state.hand[slot] != null,
       ),
+      isUnit: state.handIsUnit,
     };
     this.#drawHandTiles(state, x, y, w, h);
   }
@@ -1339,11 +3090,35 @@ export class Renderer {
   }
 
   /**
+   * The canvas pixel dock slot `slot`'s piece stands on, by the rect
+   * #drawTileRack cached on the last frame: `art` (see puppet-loader.ts's
+   * artOffset), at the size the rack draws it, back from where #drawHandTiles
+   * puts its art. Null with no rack drawn.
+   */
+  handSlotPoint(slot: number, art: { x: number; y: number }): GridPos | null {
+    const dock = this.#dockLayout;
+    if (!dock) return null;
+    const slotWidth = dock.w / TILE_RACK_SLOT_COUNT;
+    const ts = slotWidth * HAND_TILE_SIZE_FRACTION;
+    const scale = ts / PUPPET_UNITS_PER_TILE;
+    const feetY =
+      dock.y + dock.h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
+    const anchorY =
+      dock.isUnit[slot] === false
+        ? feetY - ts * HAND_NON_UNIT_LIFT_FRACTION
+        : feetY;
+    return {
+      x: dock.x + slotWidth * (slot + 0.5) - art.x * scale,
+      y: anchorY - art.y * scale,
+    };
+  }
+
+  /**
    * The dock's canvas-pixel rect: the art at its native pixel size,
    * horizontally centered, with its bottom row of pixels flush against the
    * board's own bottom row (y = canvas.height - h, no fudge). Not
    * resampled: the board art shares this same pixel scale and the whole
-   * canvas is CSS-fit to the window (see challenge.html), so drawing 1:1
+   * canvas is CSS-fit to the window (see index.html), so drawing 1:1
    * keeps the dock's stonework at the same on-screen density as the
    * board's, letting the browser handle all the window scaling. The art's
    * ~609px width is the settings.xml <tileRackWidth>6</tileRackWidth> tiles
@@ -1378,16 +3153,41 @@ export class Renderer {
     w: number,
     h: number,
   ): void {
-    const { ctx } = this;
     const slotWidth = w / TILE_RACK_SLOT_COUNT;
     const ts = slotWidth * HAND_TILE_SIZE_FRACTION;
     const feetY = y + h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
+    this.#drawDockEffects(state, "back");
     for (let i = 0; i < TILE_RACK_SLOT_COUNT; i++) {
       const pose = state.handPoses.get(i);
       if (!pose || pose.length === 0) continue;
       const isUnit = state.handIsUnit[i] ?? true;
       const anchorY = isUnit ? feetY : feetY - ts * HAND_NON_UNIT_LIFT_FRACTION;
       this.#drawPuppet(pose, x + slotWidth * (i + 0.5), anchorY, 1, ts);
+    }
+    this.#drawDockEffects(state, "front");
+  }
+
+  /**
+   * The effects on dock tiles (CastEffectDraw.dock): each from its slot's
+   * piece's point (handSlotPoint), `offsetUnits` puppet units off it, at
+   * the dock's tile size - the same place on the tile as on a board unit.
+   * Called while the dock is drawn, so its layout is cached.
+   */
+  #drawDockEffects(state: RenderState, layer: "back" | "front"): void {
+    const dock = this.#dockLayout!;
+    const ts = (dock.w / TILE_RACK_SLOT_COUNT) * HAND_TILE_SIZE_FRACTION;
+    const pxPerUnit = ts / PUPPET_UNITS_PER_TILE;
+    for (const effect of state.castEffects) {
+      if (!effect.dock || effect.layer !== layer) continue;
+      const at = this.handSlotPoint(effect.dock.slot, effect.dock.art)!;
+      this.#drawPuppet(
+        effect.pose,
+        at.x + effect.offsetUnits.x * pxPerUnit,
+        at.y + effect.offsetUnits.y * pxPerUnit,
+        // A dock tile faces right, as player 0's units do.
+        1,
+        ts * effect.scale,
+      );
     }
   }
 
@@ -1472,15 +3272,25 @@ export class Renderer {
   #drawHighlights(state: RenderState): void {
     const { ctx } = this;
     const glow = state.moveHighlightImage;
-    for (const key of state.moveRange) {
-      const [x, y] = key.split(",").map(Number) as [number, number];
-      const quad = this.#tileQuad(x, y);
-      if (glow) this.#drawImageInQuad(glow, quad);
-      else {
+    if (!glow) {
+      for (const key of state.moveRange) {
+        const [x, y] = key.split(",").map(Number) as [number, number];
         ctx.fillStyle = MOVE_HIGHLIGHT_COLOR;
-        this.#fillQuad(quad);
+        this.#fillQuad(this.#tileQuad(x, y));
       }
+      return;
     }
+    // Every glowing tile at its fade's opacity: the move range, and every
+    // tile a readied hand tile can go on wherever it is - the whole board
+    // for a spell, the units' own tiles for gear, a buff or the Pulverizer
+    // (the glow sits under the unit standing there), the empty deploy-zone
+    // tiles for a unit.
+    for (const [key, alpha] of state.tileGlow) {
+      const [x, y] = key.split(",").map(Number) as [number, number];
+      ctx.globalAlpha = alpha;
+      this.#drawImageInQuad(glow, this.#tileQuad(x, y));
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** Board-tile keys ("x,y") a live unit is currently standing on - for markers that hide under a unit (premium squares, deploy chevrons). */
@@ -1502,8 +3312,8 @@ export class Renderer {
    * highlights and units - and NOT hidden when a unit stands on it: the
    * square stays a permanent part of the board, the unit just occludes its
    * middle. No-op for a puzzle with none / a type whose art didn't load.
-   * The 2x2 stub texture some unused types ship (SendTrain) is skipped
-   * rather than drawn as a speck.
+   * The 2x2 stub texture SendTrain ships is skipped rather than drawn as a
+   * speck: its square shows its switch instead (see SwitchDraw).
    */
   #drawPremiumTiles(state: RenderState): void {
     for (const { type, x, y } of state.premiumTiles) {
@@ -1519,24 +3329,19 @@ export class Renderer {
 
   /**
    * The deploy-zone markers: the DeployZone01 chevron on every deploy tile
-   * that's currently empty, plus the move-range glow under the ones that
-   * are valid to place on right now (state.deployTargets - set only while a
-   * hand tile is readied). A `player` 1 tile's chevron is mirrored to face
-   * the opposite way, reading as the far side's zone. Ground-plane, drawn
-   * with the highlights and before any unit. No-op for a puzzle with no
-   * deploy zone.
+   * that's currently empty (the glow under the ones valid to place on right
+   * now is drawn with the other highlights - see #drawHighlights). A
+   * `player` 1 tile's chevron is mirrored to face the opposite way, reading
+   * as the far side's zone. Ground-plane, drawn with the highlights and
+   * before any unit. No-op for a puzzle with no deploy zone.
    */
   #drawDeployZone(state: RenderState): void {
     if (state.deployZone.length === 0) return;
     const occupied = this.#occupiedTileKeys(state);
-    const glow = state.moveHighlightImage;
     for (const { x, y, player } of state.deployZone) {
       const key = `${x},${y}`;
       if (occupied.has(key)) continue;
       const quad = this.#tileQuad(x, y);
-      if (glow && state.deployTargets.has(key)) {
-        this.#drawImageInQuad(glow, quad);
-      }
       if (state.deployZoneImage) {
         this.#drawCenteredInQuad(
           state.deployZoneImage,
@@ -1578,12 +3383,12 @@ export class Renderer {
   }
 
   /**
-   * A slowly-spinning target reticle centered on `target`'s body (see
-   * TARGET_ICON_HEIGHT_ABOVE_FEET), so it reads as encircling the unit
-   * standing in it - see ATTACK_TARGET_RING_SCALE/_SPIN_SPEED. `image` is
-   * the red AttackReticle.png for an attack target and the green
-   * HealReticle.png for a heal/revive one - identical shape and size, only
-   * the colour differs. Deliberately draws NOTHING when `image` is null:
+   * A slowly-spinning target reticle centred TARGET_ICON_LIFT_POINTS above
+   * `target`'s position - see ATTACK_TARGET_RING_SCALE/_SPIN_SPEED. `image` is
+   * the red AttackReticle.png for an attack target, the green
+   * HealReticle.png for a heal/revive one (identical shape and size, only
+   * the colour differs), and the gold AllyReticle01_OutsideRing.png for an
+   * ally-ability one. Deliberately draws NOTHING when `image` is null:
    * the art is shipped with the game, so a null here means it genuinely
    * failed to load and that should be visible (and fixed), not papered over
    * with a stand-in shape.
@@ -1596,14 +3401,22 @@ export class Renderer {
     if (!image) return;
     const pos = this.#visualPos(state, target);
     const ts = this.#localTileSize(pos.x, pos.y);
-    // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
-    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
-    const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
-    const size = ts * ATTACK_TARGET_RING_SCALE;
+    const { x: centerX, y: centerY } = this.#unitPoint(
+      pos,
+      TARGET_ICON_LIFT_POINTS,
+    );
+    // The original shows every reticle through one sprite, swapping its
+    // frame (FUN_0043f210), so each draws at its own art's size - the gold
+    // ally ring comes out a little wider than the attack/heal pair.
+    const reference = state.attackTargetRingImage ?? image;
+    const size =
+      ts *
+      ATTACK_TARGET_RING_SCALE *
+      (image.naturalWidth / reference.naturalWidth);
     const { ctx } = this;
 
     ctx.save();
-    ctx.translate(anchor.x, centerY);
+    ctx.translate(centerX, centerY);
     ctx.rotate((state.animMs / 1000) * ATTACK_TARGET_RING_SPIN_SPEED);
     ctx.drawImage(image, -size / 2, -size / 2, size, size);
     ctx.restore();
@@ -1613,9 +3426,10 @@ export class Renderer {
   #drawBlockedTargetIcon(state: RenderState, target: Unit): void {
     const pos = this.#visualPos(state, target);
     const ts = this.#localTileSize(pos.x, pos.y);
-    // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
-    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
-    const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
+    const { x: centerX, y: centerY } = this.#unitPoint(
+      pos,
+      TARGET_ICON_LIFT_POINTS,
+    );
     const pulse =
       1 +
       BLOCKED_TARGET_PULSE_AMPLITUDE *
@@ -1626,7 +3440,7 @@ export class Renderer {
     if (state.blockedTargetImage) {
       ctx.drawImage(
         state.blockedTargetImage,
-        anchor.x - size / 2,
+        centerX - size / 2,
         centerY - size / 2,
         size,
         size,
@@ -1636,9 +3450,9 @@ export class Renderer {
       ctx.strokeStyle = "#e2493d";
       ctx.lineWidth = Math.max(2, ts * 0.04);
       ctx.beginPath();
-      ctx.arc(anchor.x, centerY, size / 2, 0, Math.PI * 2);
-      ctx.moveTo(anchor.x - size / 2, centerY + size / 2);
-      ctx.lineTo(anchor.x + size / 2, centerY - size / 2);
+      ctx.arc(centerX, centerY, size / 2, 0, Math.PI * 2);
+      ctx.moveTo(centerX - size / 2, centerY + size / 2);
+      ctx.lineTo(centerX + size / 2, centerY - size / 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -1672,58 +3486,122 @@ export class Renderer {
     auraDraws: AuraDraw[],
     pos: GridPos,
     facing: 1 | -1,
-    showHealthBar: boolean,
+    /** Where the art stands from the tile's centre - see RenderState.artOffsets. */
+    art: { x: number; y: number },
+    /** See RenderState.unitScales. */
+    size: number,
+    /** See RenderState.unitHops. */
+    hop: { lift: number; spin: number } | undefined,
+    /** The health bar's opacity: 0 draws none. */
+    healthBarOpacity: number,
     hp: number,
     effectHp: number,
+    /** See RenderState.healthBarLoss. */
+    healthBarLoss: number,
     healthBarImages: HealthBarImages,
+    /** 0..1 - below 1 only while teleporting (see RenderState.unitOpacity); the health bar waits until it's solid again. */
+    opacity: number,
+    helperIcons: HelperIconDraw[],
+    helperIconOpacity: number,
   ): void {
+    if (opacity <= 0) return;
     const ts = this.#localTileSize(pos.x, pos.y);
-    // Feet anchor: horizontally centered on the tile, vertically near its
-    // near/bottom edge (0.85 of the way down) - nudged up from the old
-    // uniform-grid version's 0.92 so units sit higher on the tile instead
-    // of crowding its front edge; expressed in continuous grid coordinates
-    // so it still works mid-move and inside a perspective-warped tile.
-    // Passed as 1-0.85 (not 0.85) because #gridToCanvas mirrors its gy
+    // The art stands `art` from the tile's centre, the original's unit
+    // position - see puppet-loader.ts's artOffset - and each aura its own
+    // `at`. All of it is sized about that centre, the point the original's
+    // node scales about.
+    const origin = this.#fromTileCentre(pos, {
+      x: art.x * size,
+      y: art.y * size,
+    });
+    const artTs = ts * size;
+    // The health bar still floats off the feet anchor the art used to
+    // stand on: horizontally centered on the tile, vertically near its
+    // near/bottom edge (0.85 of the way down); expressed in continuous grid
+    // coordinates so it still works mid-move and inside a perspective-warped
+    // tile. Passed as 1-0.85 (not 0.85) because #gridToCanvas mirrors its gy
     // argument (see that method's own comment) - mirroring a point 0.85
     // of the way through a row lands it 0.15 of the way through the
     // (correctly row-swapped) tile that now renders there, not 0.85.
-    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
+    const feet = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
 
-    const scale = ts / PUPPET_UNITS_PER_TILE;
     const drawAura = (aura: AuraDraw) => {
       if (aura.pose.length === 0) return;
-      this.#drawPuppet(
-        aura.pose,
-        anchor.x,
-        anchor.y - (aura.offsetY + AURA_EXTRA_LIFT) * scale,
-        facing,
-        ts,
-      );
+      const at = this.#fromTileCentre(pos, {
+        x: aura.at.x * size,
+        y: aura.at.y * size,
+      });
+      const { ctx } = this;
+      ctx.save();
+      if (aura.squash) {
+        const toPx = artTs / PUPPET_UNITS_PER_TILE;
+        const cx = at.x + aura.squash.about.x * toPx;
+        const cy = at.y + aura.squash.about.y * toPx;
+        ctx.translate(cx, cy);
+        ctx.scale(aura.squash.x, aura.squash.y);
+        ctx.translate(-cx, -cy);
+      }
+      this.#drawPuppet(aura.pose, at.x, at.y, facing, artTs);
+      ctx.restore();
     };
     // Painter's order within the unit: negative-zOrder auras behind the
     // sprite, then the sprite, then the rest on top - each group by
-    // ascending zOrder.
+    // ascending zOrder. A fading unit takes its auras with it.
     const byZ = [...auraDraws].sort((a, b) => a.zOrder - b.zOrder);
+    // Mid-hop, the whole unit - its auras and health bar too, all children
+    // of its node in the original - is lifted and turned about its position.
+    this.ctx.save();
+    if (hop) {
+      const centre = this.#fromTileCentre(pos, { x: 0, y: 0 });
+      this.ctx.translate(
+        centre.x,
+        centre.y - (hop.lift * ts) / PUPPET_UNITS_PER_TILE,
+      );
+      this.ctx.rotate(hop.spin);
+      this.ctx.translate(-centre.x, -centre.y);
+    }
+    this.ctx.save();
+    this.ctx.globalAlpha = opacity;
     for (const aura of byZ) if (aura.zOrder < 0) drawAura(aura);
 
     if (pose && pose.length > 0) {
-      this.#drawPuppet(pose, anchor.x, anchor.y, facing, ts);
-    } else {
-      this.#drawPlaceholder(unit, anchor.x, anchor.y, ts);
+      this.#drawPuppet(pose, origin.x, origin.y, facing, artTs);
     }
 
     for (const aura of byZ) if (aura.zOrder >= 0) drawAura(aura);
+    this.ctx.restore();
 
-    if (showHealthBar)
+    if (healthBarOpacity > 0 && opacity >= 1) {
+      this.ctx.save();
+      this.ctx.globalAlpha = healthBarOpacity;
       this.#drawHealthBar(
         unit,
-        anchor.x,
-        anchor.y,
+        feet.x,
+        feet.y,
         ts,
         hp,
         effectHp,
+        healthBarLoss,
         healthBarImages,
       );
+      this.ctx.restore();
+    }
+
+    // Children of the unit's node like the bar, above it: z 2000 (0x43fe76)
+    // to its 1000 (0x43e8bc). Their art isn't mirrored (see helperIconOffset).
+    if (helperIcons.length > 0 && opacity >= 1) {
+      this.ctx.save();
+      this.ctx.globalAlpha = helperIconOpacity;
+      for (const icon of helperIcons) {
+        const at = this.#fromTileCentre(pos, {
+          x: icon.at.x * size,
+          y: icon.at.y * size,
+        });
+        this.#drawPuppet(icon.pose, at.x, at.y, 1, artTs * icon.scale);
+      }
+      this.ctx.restore();
+    }
+    this.ctx.restore();
   }
 
   /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. `facing` mirrors the whole puppet left/right around its own anchor - the art is authored facing right (+x), so -1 flips it. `ts` is this unit's local tile size in pixels (see #localTileSize) - nearer tiles draw bigger, matching the board's own perspective. */
@@ -1739,7 +3617,9 @@ export class Renderer {
 
     for (const part of pose) {
       ctx.save();
-      if (part.alpha < 1) ctx.globalAlpha = part.alpha;
+      // Multiplied in, not assigned: a whole unit can be fading too (a
+      // teleport - see #drawUnit).
+      if (part.alpha < 1) ctx.globalAlpha *= part.alpha;
       ctx.translate(anchorX, anchorY);
       ctx.scale(facing * scale, scale);
       for (const op of part.ops) {
@@ -1752,33 +3632,7 @@ export class Renderer {
     }
   }
 
-  /** Fallback for a unit type with no puppet loaded yet (or a fetch failure) - a colored circle with a 2-letter label, same as before puppet art existed. `anchorX`/`anchorY` is the unit's feet point (see #drawUnit) and `ts` its local tile size - both already account for the board's perspective. */
-  #drawPlaceholder(
-    unit: Unit,
-    anchorX: number,
-    anchorY: number,
-    ts: number,
-  ): void {
-    const { ctx } = this;
-    const centerY = anchorY - ts * 0.42;
-    const radius = ts * 0.32;
-
-    ctx.beginPath();
-    ctx.arc(anchorX, centerY, radius, 0, Math.PI * 2);
-    ctx.fillStyle = PLAYER_FILL_COLOR[unit.player] ?? "#888";
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = PLAYER_BORDER_COLOR[unit.player] ?? "#555";
-    ctx.stroke();
-
-    ctx.fillStyle = "#fff";
-    ctx.font = `bold ${Math.round(ts * 0.22)}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(unit.typeName.slice(0, 2).toUpperCase(), anchorX, centerY + 1);
-  }
-
-  /** Draws `img` clipped to its own left `fraction` (both source-sampled and destination-sized by that same fraction, so a gradient/highlight in the art keeps its proportions instead of a partial sample getting stretched back out to full width) - the shared draw used for both the main fill and the effect trail below. */
+  /** Draws `img` clipped to its own left `fraction` - or its right, `fromRight`, for a bar that fills right to left (a CCProgressTimer of type 3) - both source-sampled and destination-sized by that same fraction, so a gradient/highlight in the art keeps its proportions instead of a partial sample getting stretched back out to full width. The shared draw for every bar's fill and trail. */
   #drawBarFraction(
     img: HTMLImageElement,
     x: number,
@@ -1786,16 +3640,18 @@ export class Renderer {
     w: number,
     h: number,
     fraction: number,
+    fromRight = false,
   ): void {
     const f = Math.max(0, Math.min(1, fraction));
     if (f <= 0) return;
+    const sourceWidth = img.naturalWidth * f;
     this.ctx.drawImage(
       img,
+      fromRight ? img.naturalWidth - sourceWidth : 0,
       0,
-      0,
-      img.naturalWidth * f,
+      sourceWidth,
       img.naturalHeight,
-      x,
+      fromRight ? x + w - w * f : x,
       y,
       w * f,
       h,
@@ -1809,6 +3665,7 @@ export class Renderer {
     ts: number,
     hp: number,
     effectHp: number,
+    loss: number,
     images: HealthBarImages,
   ): void {
     const { ctx } = this;
@@ -1817,8 +3674,14 @@ export class Renderer {
     const barX = anchorX - barWidth / 2;
     const barY = anchorY - ts * HEALTH_BAR_HEIGHT_ABOVE_FEET;
 
-    const healthFraction = Math.max(0, hp / unit.maxHp);
-    const effectFraction = Math.max(0, effectHp / unit.maxHp);
+    // Against the max HP with only what raises it: the original's fill is
+    // the HP fraction times the max HP over that (FUN_00486eb0's
+    // maxPercent, stored by FUN_0042a050 at 0x42a0ef and its three twins),
+    // so the Monk's debuff doesn't stretch it - its share shows at the
+    // end instead.
+    const maxHp = maxHpOf(unit, true);
+    const healthFraction = Math.max(0, hp / maxHp);
+    const effectFraction = Math.max(0, effectHp / maxHp);
 
     if (images.background) {
       ctx.drawImage(images.background, barX, barY, barWidth, barHeight);
@@ -1869,6 +3732,22 @@ export class Renderer {
           ? "#5cd65c"
           : "#e0c23c";
       ctx.fillRect(barX, barY, barWidth * healthFraction, barHeight);
+    }
+
+    // The share a lowered max took, over the fill from the bar's far end:
+    // the HP_Debuff progress timer, stretched to the main bar's size and
+    // filling the other way (FUN_004868a0 at 0x486d4c-0x486e81, set to
+    // 100 - maxPercent at 0x487098-0x4870c0).
+    if (loss > 0 && images.debuff) {
+      this.#drawBarFraction(
+        images.debuff,
+        barX,
+        barY,
+        barWidth,
+        barHeight,
+        loss,
+        true,
+      );
     }
   }
 }

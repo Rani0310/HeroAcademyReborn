@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Barbed Crystal test sandbox - not a real puzzle. See deck-sandbox.html
+     (?board=sandbox-crystals). The board, its deploy zone, premium squares
+     and six Barbed Crystals are the orcs' multiplayer board from
+     gameboards.xml, as it is there. Three enemy warriors stand where the
+     player's crystals can reach them: (3,1) from the crystals at (1,0) and
+     (2,2), (3,3) from (1,4) and (2,2), and (4,2) from (2,2). Each crystal
+     throws once, loses its thorns, and grows them back when the rig's End
+     turn ends the player's turn. The rack is dealt from the page's ?civ=
+     deck, like the bare board's. -->
+<puzzle>
+   <includeTeam>orcs</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">OrcGameBoard.pvr</Art>
+      <deployZone>
+         <tile x="0" y="1"/>
+         <tile x="0" y="3"/>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="Power" x="1" y="2"/>
+         <premiumTile type="Power" x="7" y="2"/>
+         <premiumTile type="Resist" x="3" y="0"/>
+         <premiumTile type="Resist" x="5" y="4"/>
+         <premiumTile type="VictoryDamageAdd" x="3" y="4"/>
+         <premiumTile type="VictoryDamageAdd" x="5" y="0"/>
+      </premiumTiles>
+      <preplace name="SpikyMediumCrystal" x="1" y="0" player="0" victoryHealthPool="true"/>
+      <preplace name="SpikyMediumCrystal" x="1" y="4" player="0" victoryHealthPool="true"/>
+      <preplace name="SpikyMediumCrystal" x="2" y="2" player="0" victoryHealthPool="true"/>
+      <preplace name="SpikyMediumCrystal" x="7" y="0" player="1" victoryHealthPool="true"/>
+      <preplace name="SpikyMediumCrystal" x="7" y="4" player="1" victoryHealthPool="true"/>
+      <preplace name="SpikyMediumCrystal" x="6" y="2" player="1" victoryHealthPool="true"/>
+      <preplace name="warrior" x="3" y="1" player="1"/>
+      <preplace name="warrior" x="3" y="3" player="1"/>
+      <preplace name="warrior" x="4" y="2" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

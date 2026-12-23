@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hero Academy</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #3b2e27;
+        color: #f4ece4;
+        font: 16px/1.4 system-ui, sans-serif;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Where the sign-in server sends the player back to. It hands the
+         result to the game's window and closes itself (signed-in.ts); the
+         text is for a browser that won't let a page close itself. -->
+    <p>You can close this window and go back to Hero Academy.</p>
+    <script type="module">
+      import { relaySignIn } from "./client/dist/signed-in.js";
+      relaySignIn();
+    </script>
+  </body>
+</html>

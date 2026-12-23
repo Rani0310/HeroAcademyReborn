@@ -4,15 +4,26 @@ import { equal, deepEqual, ok, rejects } from "node:assert/strict";
 
 import {
   loadTexture,
+  loadTextureManifest,
   loadAnimatedPuppet,
   loadEffect,
   loadBitmapFont,
   poseAt,
+  bonePointAt,
+  cornerPoint,
+  artOffset,
+  boxCorner,
+  reviveSplashPoint,
+  auraOffset,
+  crossedTags,
   clipDuration,
+  tagsByClip,
   crossedSoundTags,
   type AnimatedPuppet,
+  type ClipCache,
+  helperIconOffset,
 } from "../puppet-loader.js";
-import { measureBitmapText } from "@heroacademy/assets";
+import { attachmentTransformOps, measureBitmapText } from "@heroacademy/assets";
 import { mockFetch, mockImages } from "./test-utils.js";
 
 let restoreFetch: (() => void) | undefined;
@@ -60,6 +71,7 @@ const overrideTag = (part: string, attachment: string, time: number): Tag => ({
   attachment,
   bone: "",
   filename: "",
+  loop: false,
   replacements: [],
 });
 const soundTag = (filename: string, time: number): Tag => ({
@@ -69,11 +81,15 @@ const soundTag = (filename: string, time: number): Tag => ({
   attachment: "",
   bone: "",
   filename,
+  loop: false,
   replacements: [],
 });
 
 function puppet(): AnimatedPuppet {
   return {
+    cornerOffset: { x: -50, y: 0 },
+    size: { x: 100, y: 120 },
+    scale: { x: 1, y: 1 },
     parts: [
       {
         type: "Head",
@@ -144,9 +160,112 @@ function puppet(): AnimatedPuppet {
     },
     soundTags: {},
     spawnEffectTags: {},
-    attackImpactTimes: { Attack: 0.6 },
+    attackHitTimes: { Attack: [0.6] },
+    abilityTagTimes: {},
+    puppets: new Map(),
   };
 }
+
+/** An image with its size, for the poses that place one by it. */
+const sized = (w: number, h: number) =>
+  ({
+    width: w,
+    height: h,
+    naturalWidth: w,
+    naturalHeight: h,
+  }) as HTMLImageElement;
+
+test("poseAt: a part showing a whole puppet draws that puppet running its Idle loop on the clock it's handed - carried by the part as a sprite would be, from the attachment's point, at the part's alpha - and only while its category's on", () => {
+  const glow = sized(6, 6);
+  const glint = sized(4, 2);
+  const glowAttachment = { ...att(), name: "glow", tx: 1, ty: 2 };
+  const glintAttachment = { ...att(), name: "glint", rotation: 90 };
+  const muzzle = {
+    ...att(),
+    name: "muzzle",
+    texturePath: "",
+    tx: 3,
+    ty: 4,
+    puppetName: "fx/muzzle",
+  };
+  const sub: AnimatedPuppet = {
+    ...puppet(),
+    scale: { x: 2, y: 2 },
+    parts: [
+      { type: "Glow", bone: "B1", defaultAttachment: "glow", replacements: [] },
+      {
+        type: "Glint",
+        bone: "B2",
+        defaultAttachment: "glint",
+        replacements: [],
+      },
+    ],
+    images: new Map([
+      ["glow", { attachment: glowAttachment, image: glow, colorMask: null }],
+      ["glint", { attachment: glintAttachment, image: glint, colorMask: null }],
+    ]),
+    // A 2s Idle sliding the glow 20 along.
+    clips: {
+      Idle: clip(
+        { B1: [k({ time: 0, tx: 0 }), k({ time: 2, tx: 20 })], B2: [k()] },
+        2,
+      ),
+    },
+  };
+  const p = puppet();
+  p.parts = [
+    {
+      type: "Muzzle",
+      bone: "BoneMuzzle",
+      defaultAttachment: "",
+      replacements: [{ category: "link", attachment: "muzzle" }],
+    },
+  ];
+  p.puppets.set("muzzle", { attachment: muzzle, puppet: sub });
+  const key = k({ tx: 10, ty: 20, rot: 30, sx: 1.5, alpha: 128 });
+  p.clips = { Idle: clip({ BoneMuzzle: [key] }) };
+  const link = new Set(["link"]);
+  const place = attachmentTransformOps(key, muzzle, 0, 0);
+  const expected = (glowTx: number) => [
+    {
+      image: glow,
+      ops: [
+        ...place,
+        { op: "scale", sx: 2, sy: 2 },
+        ...attachmentTransformOps(k({ tx: glowTx }), glowAttachment, 6, 6),
+      ],
+      alpha: 0.5,
+    },
+    {
+      image: glint,
+      ops: [
+        ...place,
+        { op: "scale", sx: 2, sy: 2 },
+        ...attachmentTransformOps(k(), glintAttachment, 4, 2),
+      ],
+      alpha: 0.5,
+    },
+  ];
+
+  deepEqual(poseAt(p, "Idle", 0), [], "off without its category");
+  // Half a second on from a quarter of the way in: 1s into its Idle.
+  const pose = poseAt(p, "Idle", 0, link, null, { seconds: 0.5, phase: 0.25 });
+  deepEqual(pose, expected(10));
+  // Round the loop: 2.5s on from the top is 0.5s in.
+  deepEqual(
+    poseAt(p, "Idle", 0, link, null, { seconds: 2.5, phase: 0 }),
+    expected(5),
+  );
+  // Handed no clock, it stands at the top.
+  deepEqual(poseAt(p, "Idle", 0, link), expected(0));
+
+  // One with a zero-length Idle holds its one frame.
+  sub.clips = { Idle: clip({ B1: [k({ tx: 7 })], B2: [k()] }, 0) };
+  deepEqual(
+    poseAt(p, "Idle", 0, link, null, { seconds: 3, phase: 0.5 }),
+    expected(7),
+  );
+});
 
 test("poseAt: Idle pose drops hidden parts and parts whose attachment never loaded", () => {
   const p = puppet();
@@ -155,6 +274,48 @@ test("poseAt: Idle pose drops hidden parts and parts whose attachment never load
   ok(pose[0].ops.length > 0);
   equal(pose[0].image, p.images.get("face")!.image);
   equal(pose[1].image, p.images.get("torso")!.image);
+});
+
+test("poseAt: BoneRoot is just another bone - it moves, scales and fades only the parts on it", () => {
+  const p = {
+    ...puppet(),
+    parts: [
+      {
+        type: "Head",
+        bone: "BoneHead",
+        defaultAttachment: "face",
+        replacements: [],
+      },
+      {
+        type: "Base",
+        bone: "BoneRoot",
+        defaultAttachment: "torso",
+        replacements: [],
+      },
+    ],
+    clips: {
+      Idle: clip({
+        // The authoring tool bakes the root into every bone's keys, so the
+        // head is keyed at the root's scale and alpha already.
+        BoneRoot: [k({ tx: 10, sx: 2, sy: 2, alpha: 128 })],
+        BoneHead: [k({ tx: 3, sx: 2, sy: 2, alpha: 128 })],
+      }),
+    },
+  };
+  const [head, base] = poseAt(p, "Idle", 0);
+  deepEqual(head!.ops.slice(0, 3), [
+    { op: "translate", x: 3, y: -0 },
+    { op: "rotate", radians: 0 },
+    { op: "scale", sx: 2, sy: 2 },
+  ]);
+  equal(head!.ops.length, 6, "nothing of the root's ahead of its own");
+  equal(head!.alpha, 0.5, "not halved twice");
+  deepEqual(base!.ops.slice(0, 3), [
+    { op: "translate", x: 10, y: -0 },
+    { op: "rotate", radians: 0 },
+    { op: "scale", sx: 2, sy: 2 },
+  ]);
+  equal(base!.alpha, 0.5);
 });
 
 test("poseAt: falls back to the Idle clip when the requested clip is missing", () => {
@@ -180,15 +341,16 @@ test("poseAt: an OverrideAttachment tag applies once its time has passed, not be
   );
 
   // t = 0.5: Head override active -> "wince"; Body override -> "grimace" is not
-  // loaded, so it falls back to the default "torso"
+  // loaded, so Body shows nothing - not its default "torso", which would
+  // hide the missing picture behind a look that's nearly right
   const late = poseAt(p, "Attack", 0.5);
   equal(late[0].image, p.images.get("wince")!.image);
-  // Body only has a BoneBody track in Idle, not Attack -> identity key, still drawn
-  ok(late.some((part) => part.image === p.images.get("torso")!.image));
+  ok(!late.some((part) => part.image === p.images.get("torso")!.image));
 });
 
 test("poseAt: a bone with no track in the clip uses the identity key (part still drawn)", () => {
   const p = puppet();
+  p.overrideTags.Attack = [overrideTag("Head", "wince", 0.2)];
   // Body has no BoneBody track in the Attack clip
   const pose = poseAt(p, "Attack", 0);
   ok(pose.some((part) => part.image === p.images.get("torso")!.image));
@@ -222,12 +384,43 @@ test("poseAt: an equipped trinket category makes an otherwise-invisible part (em
 
 test("poseAt: an OverrideAttachment tag beats an active equip category", () => {
   const p = puppet();
-  // Body's Attack override ("grimace") isn't loaded, so it falls back to
-  // resolvePart - armor active would normally swap it to armoredTorso, but
-  // this proves the override is even *checked* first (still ends up at the
-  // default only because "grimace" itself has no image).
+  // Body's Attack override ("grimace") wins over armor's armoredTorso -
+  // and as "grimace" has no picture, Body shows nothing at all.
   const pose = poseAt(p, "Attack", 0, new Set(["armor"]));
   ok(!pose.some((part) => part.image === p.images.get("armoredTorso")!.image));
+  ok(!pose.some((part) => part.image === p.images.get("torso")!.image));
+});
+
+test("poseAt: an OverrideAttachment tag takes its own Replacement for a category the unit has on, as V3 does - the knight's wince is his helm's", () => {
+  const p = puppet();
+  p.images.set("visor", { attachment: att(), image: image(), colorMask: null });
+  p.overrideTags.Attack = [
+    {
+      ...overrideTag("Head", "wince", 0.2),
+      replacements: [{ category: "trinket", attachment: "visor" }],
+    },
+  ];
+  const head = (categories?: Set<string>) =>
+    poseAt(p, "Attack", 0.5, categories)[0]!.image;
+  equal(head(), p.images.get("wince")!.image);
+  equal(head(new Set(["trinket"])), p.images.get("visor")!.image);
+  equal(head(new Set(["armor"])), p.images.get("wince")!.image);
+});
+
+test("poseAt: a part a category swaps to an empty name shows nothing - the knight's open helmet under his resistHelm", () => {
+  const p = puppet();
+  p.parts.push({
+    type: "Cap",
+    bone: "BoneHead",
+    defaultAttachment: "face",
+    replacements: [{ category: "trinket", attachment: "" }],
+  });
+  const faces = (categories?: Set<string>) =>
+    poseAt(p, "Idle", 0.5, categories).filter(
+      (part) => part.image === p.images.get("face")!.image,
+    ).length;
+  equal(faces(), 2, "Head and Cap");
+  equal(faces(new Set(["trinket"])), 1, "the Cap's gone");
 });
 
 test("poseAt: a part with a uniform mask draws a tinted copy right behind itself", () => {
@@ -289,10 +482,304 @@ test("poseAt: a page with no 2D context draws the part untinted rather than noth
   }
 });
 
+test("poseAt: a puppet's own ScaleX/ScaleY sizes every part, tint included, about its origin", () => {
+  const plain = puppet();
+  const small = { ...puppet(), scale: { x: 0.85, y: 0.9 } };
+  const color = { name: "Blue", r: 45, g: 130, b: 200 };
+  const before = poseAt(plain, "Idle", 0, undefined, color);
+  const after = poseAt(small, "Idle", 0, undefined, color);
+  equal(after.length, before.length);
+  after.forEach((part, i) => {
+    deepEqual(part.ops, [{ op: "scale", sx: 0.85, sy: 0.9 }, ...before[i].ops]);
+  });
+});
+
+/** The test puppet with just its head, on BoneHead, and these clips. */
+const headOnly = (clips: AnimatedPuppet["clips"]): AnimatedPuppet => ({
+  ...puppet(),
+  parts: [
+    {
+      type: "Head",
+      bone: "BoneHead",
+      defaultAttachment: "face",
+      replacements: [],
+    },
+  ],
+  clips,
+});
+
+test("poseAt: a clip it's fading out of mixes into each bone's key as current x (1 - weight) + previous x weight - rotation straight across, not the short way round, and a part hidden in the clip shown fading in with it", () => {
+  const p = headOnly({
+    Idle: clip({
+      BoneHead: [k({ rot: 170, tx: 10, ty: 20, sx: 2, sy: 4, alpha: 256 })],
+    }),
+    Attack: clip({
+      BoneHead: [k({ rot: -170, tx: 30, ty: 40, sx: 1, sy: 1, alpha: 0 })],
+    }),
+  });
+  const mixed = headOnly({
+    Idle: clip({
+      BoneHead: [
+        k({ rot: -85, tx: 25, ty: 35, sx: 1.25, sy: 1.75, alpha: 64 }),
+      ],
+    }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Idle",
+      t: 0,
+      weight: 0.25,
+    }),
+    poseAt(mixed, "Idle", 0),
+  );
+});
+
+test("poseAt: the clip it's fading out of is sampled at the fade's own time, and falls back to Idle when it wasn't loaded, as the clip shown does", () => {
+  const p = headOnly({
+    Idle: clip({ BoneHead: [k({ tx: 0 }), k({ time: 1, tx: 100 })] }),
+    Attack: clip({ BoneHead: [k({ tx: 300 })] }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Move",
+      t: 0.5,
+      weight: 1,
+    }),
+    poseAt(p, "Idle", 0.5),
+  );
+});
+
+test("poseAt: a bone the clip it's fading out of has no track for mixes in the identity key", () => {
+  const p = headOnly({
+    Idle: clip({ BoneRoot: [k()] }),
+    Attack: clip({ BoneHead: [k({ tx: 8, sx: 3, sy: 3 })] }),
+  });
+  const mixed = headOnly({
+    Idle: clip({ BoneHead: [k({ tx: 4, sx: 2, sy: 2 })] }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Idle",
+      t: 0,
+      weight: 0.5,
+    }),
+    poseAt(mixed, "Idle", 0),
+  );
+});
+
 test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
   const p = puppet();
   equal(clipDuration(p, "Idle"), 2);
   equal(clipDuration(p, "Move"), 0);
+});
+
+test("tagsByClip: each clip in a tag table with its tags, and none for an empty table", () => {
+  const swing = soundTag("sound/Swing.mp3", 0.5);
+  const thud = soundTag("sound/Thud.mp3", 0.1);
+  const grunt = soundTag("sound/Grunt.mp3", 0.2);
+  deepEqual(tagsByClip({ Attack: [swing, thud], Damaged: [grunt] }), [
+    ["Attack", [swing, thud]],
+    ["Damaged", [grunt]],
+  ]);
+  deepEqual(tagsByClip({}), []);
+});
+
+// --- bonePointAt ---------------------------------------------------------
+
+test("bonePointAt: a bone's own offset alone - BoneRoot moves no other bone", () => {
+  const p = {
+    ...puppet(),
+    clips: {
+      Idle: clip({
+        // Doubled along x, turned a quarter turn clockwise, moved (10, 5) up.
+        BoneRoot: [k({ tx: 10, ty: 5, rot: 90, sx: 2 })],
+        BoneLaunchpoint: [k({ tx: 3, ty: 4 })],
+      }),
+    },
+  };
+  deepEqual(bonePointAt(p, "Idle", 0, "BoneLaunchpoint"), { x: 3, y: -4 });
+  deepEqual(bonePointAt(p, "Idle", 0, "BoneRoot"), { x: 10, y: -5 });
+});
+
+test("bonePointAt: a missing clip falls back to Idle", () => {
+  const p = {
+    ...puppet(),
+    clips: { Idle: clip({ BoneLaunchpoint: [k({ tx: 72, ty: 74 })] }) },
+  };
+  deepEqual(bonePointAt(p, "Attack", 0.5, "BoneLaunchpoint"), {
+    x: 72,
+    y: -74,
+  });
+});
+
+test("bonePointAt/cornerPoint: sized by the puppet's own scale, like what's drawn", () => {
+  const p = {
+    ...puppet(),
+    scale: { x: 2, y: 0.5 },
+    cornerOffset: { x: 10, y: 20 },
+    clips: { Idle: clip({ BoneLaunchpoint: [k({ tx: 72, ty: 74 })] }) },
+  };
+  deepEqual(bonePointAt(p, "Idle", 0, "BoneLaunchpoint"), { x: 144, y: -37 });
+  deepEqual(cornerPoint(p), { x: 20, y: -10 });
+});
+
+test("bonePointAt: null for a bone the clip doesn't track, or a puppet with no clip at all", () => {
+  equal(bonePointAt(puppet(), "Idle", 0, "BoneLaunchpoint"), null);
+  equal(bonePointAt({ ...puppet(), clips: {} }, "Idle", 0, "BoneRoot"), null);
+});
+
+// --- cornerPoint -------------------------------------------------------
+
+test("cornerPoint: the puppet's CornerOffset as authored, whatever its clips' BoneRoot does", () => {
+  const p = {
+    ...puppet(),
+    // The challenge celebration's: 130 below its origin, its clips keying
+    // BoneRoot at 2 and somewhere else.
+    cornerOffset: { x: 0, y: -130 },
+    clips: {
+      Idle: clip({ BoneRoot: [k({ sx: 2, sy: 2 })] }),
+      Play: clip({ BoneRoot: [k({ tx: 10, ty: 5, sx: 2, sy: 2 })] }),
+    },
+  };
+  // 130 down, +y down here.
+  deepEqual(cornerPoint(p), { x: 0, y: 130 });
+});
+
+// --- artOffset ---------------------------------------------------------------
+
+function near(actual: number, expected: number, label = ""): void {
+  ok(Math.abs(actual - expected) < 1e-9, `${label} ${actual} != ${expected}`);
+}
+
+test("artOffset: the anchor's share of the box sits on the tile's centre, the art its corner offset in from the box", () => {
+  // The board crystal's: a 100x120 box whose corner is 50 left of and 20
+  // below the art, hung 0.22 of the way up.
+  const crystal = {
+    ...puppet(),
+    size: { x: 100, y: 120 },
+    cornerOffset: { x: -50, y: -20 },
+  };
+  const anchor = { x: 0.5, y: 0.22 };
+  const { x, y } = artOffset(crystal, anchor, 1);
+  near(x, 0);
+  // 26.4 of the box below the centre, the art 20 above the box's bottom.
+  near(y, 6.4);
+  near(
+    artOffset(crystal, anchor, -1).x,
+    0,
+    "centred, so facing changes nothing",
+  );
+});
+
+test("artOffset: facing left mirrors the art about the tile's centre, not within its box", () => {
+  // The engineer's: the box 35 left of the centre to 65 right of it, and
+  // the art 30 in from its left edge - 5 left of the centre.
+  const engineer = {
+    ...puppet(),
+    size: { x: 100, y: 120 },
+    cornerOffset: { x: -30, y: 0 },
+  };
+  const anchor = { x: 0.35, y: 0.22 };
+  deepEqual(artOffset(engineer, anchor, 1), { x: -5, y: 26.4 });
+  // 5 right of it, as the mirrored art is - not 35, where mirroring within
+  // the box (a flat sprite's flip) would put it.
+  deepEqual(artOffset(engineer, anchor, -1), { x: 5, y: 26.4 });
+});
+
+test("boxCorner: the anchor's share of the box back from the tile's centre, mirrored facing left, whatever the corner offset", () => {
+  const engineer = {
+    ...puppet(),
+    size: { x: 100, y: 120 },
+    cornerOffset: { x: -30, y: 7 },
+  };
+  const anchor = { x: 0.35, y: 0.22 };
+  const corner = boxCorner(engineer, anchor, 1);
+  near(corner.x, -35);
+  near(corner.y, 26.4);
+  near(boxCorner(engineer, anchor, -1).x, 35);
+});
+
+test("reviveSplashPoint: (anchor - 0.5) of the box from the tile's centre, the same either way the unit faces", () => {
+  const chieftain = {
+    ...puppet(),
+    size: { x: 100, y: 120 },
+    cornerOffset: { x: -30, y: 0 },
+  };
+  const point = reviveSplashPoint(chieftain, { x: 0.3, y: 0.22 });
+  near(point.x, -20);
+  // 0.28 of the box below the centre (+y down).
+  near(point.y, 33.6);
+});
+
+// --- auraOffset --------------------------------------------------------------
+
+test("helperIconOffset: from the middle of the unit's box by points, then the item's art at the icon's scale", () => {
+  // A knight's box, hung 0.22 up: its bottom-left corner 50 left of and 26.4
+  // below the tile's centre, its middle 33.6 above it.
+  const unit = { ...puppet(), size: { x: 100, y: 120 } };
+  const anchor = { x: 0.5, y: 0.22 };
+  // The weapon's: a 37x36 sword hung 0.5, 0.2 - its art 13.5 left of and 37.8
+  // above its own position.
+  const sword = {
+    ...puppet(),
+    size: { x: 37, y: 36 },
+    cornerOffset: { x: -5, y: -45 },
+  };
+  const swordAnchor = { x: 0.5, y: 0.2 };
+  const icon = { offsetX: -22, offsetY: 2, scale: 0.5 };
+  const { x, y } = helperIconOffset(unit, anchor, sword, swordAnchor, icon, 1);
+  // 44 left of the box's middle, half of the art's 13.5.
+  near(x, -44 - 6.75);
+  // 33.6 + 4 above the centre, half of the art's 37.8 above that.
+  near(y, -37.6 - 18.9);
+});
+
+test("helperIconOffset: facing left mirrors the icon's place about the tile's centre, but not its art's own offset", () => {
+  // Hung off-centre, so the box's middle is 15 right of the tile's centre,
+  // and 15 left of it when mirrored.
+  const unit = { ...puppet(), size: { x: 100, y: 120 } };
+  const anchor = { x: 0.35, y: 0.5 };
+  const sword = {
+    ...puppet(),
+    size: { x: 40, y: 40 },
+    cornerOffset: { x: -5, y: 0 },
+  };
+  const swordAnchor = { x: 0.5, y: 0.5 };
+  const icon = { offsetX: 22, offsetY: 0, scale: 0.5 };
+  // Its art 15 left of its position, wherever that is: half is 7.5.
+  const right = helperIconOffset(unit, anchor, sword, swordAnchor, icon, 1);
+  near(right.x, 15 + 44 - 7.5);
+  const left = helperIconOffset(unit, anchor, sword, swordAnchor, icon, -1);
+  near(left.x, -15 - 44 - 7.5);
+  near(left.y, right.y);
+});
+
+test("auraOffset: an aura hangs from the bottom edge of the unit's box under its position, raised OffsetY points, its art its own corner offset in", () => {
+  // The paladin's box: 120 high, hung 0.22 of the way up - its bottom
+  // edge 26.4 below the tile's centre. Her art's own corner offset plays
+  // no part.
+  const paladin = {
+    ...puppet(),
+    size: { x: 100, y: 120 },
+    cornerOffset: { x: -30, y: 0 },
+  };
+  // PaladinAura01's: its art 5 left of and 15 below its node.
+  const defiance = { ...puppet(), cornerOffset: { x: 5, y: 15 } };
+  const anchor = { x: 0.35, y: 0.22 };
+  // Raised 10 points - 20 puppet units: 26.4 - 20 + 15.
+  const { x, y } = auraOffset(paladin, anchor, defiance, 10, 1);
+  near(x, -5);
+  near(y, 21.4);
+  // Facing left, it turns with her.
+  near(auraOffset(paladin, anchor, defiance, 10, -1).x, 5);
+});
+
+// --- crossedTags ---------------------------------------------------------
+
+test("crossedTags: the crossed tags themselves, bone and all", () => {
+  const flash = { ...soundTag("FX-Muzzle", 0.2), bone: "BoneLaunchpoint" };
+  deepEqual(crossedTags([flash], 0, 0.3), [flash]);
+  deepEqual(crossedTags(undefined, 0, 0.3), []);
 });
 
 // --- crossedSoundTags ----------------------------------------------------
@@ -347,6 +834,23 @@ test("loadTexture: prefers -hd, falls back to the base texture, else null", asyn
   equal(await loadTexture("missing.png"), null);
 });
 
+test("loadTexture: an image is decoded before it's handed over, not on the frame it's first drawn", async () => {
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/hero-hd.png": { w: 2, h: 2 },
+  });
+  const image = await loadTexture("hero.png");
+  equal((image as unknown as { decoded: boolean }).decoded, true);
+});
+
+test("loadTexture: an image that won't decode ahead is still handed over, to decode as it's drawn", async () => {
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/hero-hd.png": { w: 2, h: 2 },
+  });
+  (Image.prototype as { decode(): Promise<void> }).decode = () =>
+    Promise.reject(new Error("EncodingError"));
+  equal((await loadTexture("hero.png"))?.naturalWidth, 2);
+});
+
 // --- loadAnimatedPuppet -----------------------------------------------
 
 const PUPPET_XML = `<Puppet>
@@ -355,6 +859,7 @@ const PUPPET_XML = `<Puppet>
   <Attachment name="empty" textureName=""/>
   <Attachment name="brokentex" textureName="broken.png"/>
   <Attachment name="helmet" textureName="helmet.png"/>
+  <Attachment name="visor" textureName="visor.png"/>
   <Part type="Head" bone="BoneHead" defaultAttachment="face"/>
   <Part type="Body" bone="BoneBody" defaultAttachment="brokentex"/>
   <Part type="Acc" bone="BoneAcc" defaultAttachment="empty"/>
@@ -365,14 +870,19 @@ const PUPPET_XML = `<Puppet>
   <Anim type="Idle" name="a/Idle"/>
   <Anim type="Attack" name="a/Attack">
     <Tag Type="Attack" Time="0.6"/>
-    <Tag Type="OverrideAttachment" Time="0.2" Part="Head" Attachment="wince"/>
+    <Tag Type="OverrideAttachment" Time="0.2" Part="Head" Attachment="wince">
+      <Replacement category="trinket" attachment="visor"/>
+    </Tag>
     <Tag Type="PlaySound" Time="0.6" Filename="sound/Attack.mp3"/>
     <Tag Type="PlaySound" Time="0.7" Filename="Mx_Stinger_Random"/>
     <Tag Type="SpawnEffectGroup" Time="0.1" Filename="Effects/FX-Glow"/>
     <Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneLaunchpoint" Filename="Effects/FX-Beam"/>
+    <Tag Type="Ability" Time="1.0"/>
+    <Tag Type="Ability" Time="1.2"/>
   </Anim>
   <Anim type="AttackMelee" name="a/AttackMelee">
     <Tag Type="Attack" Time="0.53"/>
+    <Tag Type="Attack" Time="0.9"/>
   </Anim>
   <Anim type="Move" name="a/Move"/>
 </Puppet>`;
@@ -386,6 +896,7 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
     "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
     "HeroAcademySteam/data/wince-hd.png": { w: 8, h: 8 },
     "HeroAcademySteam/data/helmet-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/visor-hd.png": { w: 8, h: 8 },
     // broken.png resolves to nothing (neither -hd nor base) -> warn + skip
   });
   restoreFetch = mockFetch({
@@ -408,10 +919,15 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   deepEqual(hat.replacements, [{ category: "trinket", attachment: "helmet" }]);
   // Captured per clip - the archer-style split between a plain Attack and a
   // distinct AttackMelee's own impact timing (see game-controller.ts's
-  // #attack() picking between them).
-  equal(p.attackImpactTimes.Attack, 0.6);
-  equal(p.attackImpactTimes.AttackMelee, 0.53);
-  // Real "sound/" cue kept; the mixer-stinger placeholder name is dropped.
+  // #attack() picking between them) - and every tag of a multi-hit clip,
+  // in clip order.
+  deepEqual(p.attackHitTimes.Attack, [0.6]);
+  deepEqual(p.attackHitTimes.AttackMelee, [0.53, 0.9]);
+  // The first Ability tag of a clip that has any - the impaler's yank -
+  // and none for a clip without one.
+  deepEqual(p.abilityTagTimes, { Attack: 1.0 });
+  // Every PlaySound tag is kept: a file path, and a cue name (a
+  // SoundSets.xml set, or a file named as-is - see sound.ts's playSound).
   deepEqual(p.soundTags.Attack, [
     {
       time: 0.6,
@@ -420,10 +936,21 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
       attachment: "",
       bone: "",
       filename: "sound/Attack.mp3",
+      loop: false,
+      replacements: [],
+    },
+    {
+      time: 0.7,
+      type: "PlaySound",
+      part: "",
+      attachment: "",
+      bone: "",
+      filename: "Mx_Stinger_Random",
+      loop: false,
       replacements: [],
     },
   ]);
-  // A spawn tag at the unit's own tile is kept; one pinned to a bone isn't.
+  // Spawn tags are kept whether at the unit's feet or pinned to a bone.
   deepEqual(p.spawnEffectTags.Attack, [
     {
       time: 0.1,
@@ -432,14 +959,67 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
       attachment: "",
       bone: "",
       filename: "Effects/FX-Glow",
+      loop: false,
+      replacements: [],
+    },
+    {
+      time: 0.2,
+      type: "SpawnEffectGroup",
+      part: "",
+      attachment: "",
+      bone: "BoneLaunchpoint",
+      filename: "Effects/FX-Beam",
+      loop: false,
       replacements: [],
     },
   ]);
   equal(p.overrideTags.Attack?.length, 1);
   ok(p.clips.Idle && p.clips.Attack);
+  // No <CornerOffsetX>/<CornerOffsetY> or <SizeX>/<SizeY> in this puppet:
+  // the format's defaults, all 0.
+  deepEqual(p.cornerOffset, { x: 0, y: 0 });
+  deepEqual(p.size, { x: 0, y: 0 });
   ok(!p.clips.Move); // the 404 was swallowed
   ok(p.images.has("face") && p.images.has("wince") && p.images.has("helmet"));
+  // An override's look under a category loads with the rest: the knight's
+  // wince under his resistHelm is the helm's.
+  ok(p.images.has("visor"));
   ok(!p.images.has("brokentex"));
+});
+
+test("loadAnimatedPuppet: the puppet's box - its size, and its corner from the art's origin", async () => {
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/crystal.Puppet": `<Puppet>
+      <SizeX>90</SizeX><SizeY>130</SizeY>
+      <CornerOffsetX>-45</CornerOffsetX><CornerOffsetY>-20</CornerOffsetY>
+      <Anim type="Idle" name="c/Idle"/>
+    </Puppet>`,
+    "HeroAcademySteam/data/c/Idle.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadAnimatedPuppet("crystal");
+  deepEqual(p.size, { x: 90, y: 130 });
+  deepEqual(p.cornerOffset, { x: -45, y: -20 });
+});
+
+test("loadAnimatedPuppet: puppets sharing a clip cache fetch a clip they share once", async () => {
+  const tier = `<Puppet><Anim type="Idle" name="w/Idle"/></Puppet>`;
+  const routes: Record<string, string> = {
+    "HeroAcademySteam/data/w1.Puppet": tier,
+    "HeroAcademySteam/data/w2.Puppet": tier,
+    "HeroAcademySteam/data/w/Idle.PuppetAnim": CLIP_XML,
+  };
+  const fetched: string[] = [];
+  restoreFetch = mockFetch((url) => {
+    fetched.push(url);
+    return routes[url];
+  });
+  const clips: ClipCache = new Map();
+  const [a, b] = await Promise.all([
+    loadAnimatedPuppet("w1", clips),
+    loadAnimatedPuppet("w2", clips),
+  ]);
+  equal(a.clips.Idle, b.clips.Idle);
+  equal(fetched.filter((u) => u.endsWith("w/Idle.PuppetAnim")).length, 1);
 });
 
 test("loadAnimatedPuppet: an attachment's _Color companion is loaded when the art ships one", async () => {
@@ -489,6 +1069,111 @@ test("loadAnimatedPuppet: an SD-only sprite looks for the SD mask, not the -hd o
   equal(p.images.get("face")!.colorMask?.naturalWidth, 4);
 });
 
+// --- the texture manifest (serve.py's /api/textures) --------------------
+
+/** Loads `body` as the texture manifest - or none, for null. Module state, so every test that sets one clears it again in a finally: the rest of this file probes. */
+async function setManifest(
+  body: { sdOnly: string[]; colorMasks: string[] } | null,
+): Promise<void> {
+  mock.method(console, "warn", () => {});
+  const restore = mockFetch({
+    "api/textures": body ? JSON.stringify(body) : { status: 404 },
+  });
+  try {
+    await loadTextureManifest();
+  } finally {
+    restore();
+  }
+}
+
+/** mockImages over `table`, also recording every URL asked for. */
+function recordImages(table: Record<string, { w: number; h: number }>) {
+  const requested: string[] = [];
+  restoreImg = mockImages((url) => {
+    requested.push(url);
+    return table[url];
+  });
+  return requested;
+}
+
+test("loadTexture: with the manifest, one request, for the variant that exists", async () => {
+  try {
+    // Listed in a different case than it's asked for: the puppet XML's
+    // names don't always match the files' (Hum-Wiz_Headtaunt01).
+    await setManifest({ sdOnly: ["SDonly.png"], colorMasks: [] });
+    const requested = recordImages({
+      "HeroAcademySteam/data/hero-hd.png": { w: 2, h: 2 },
+      "HeroAcademySteam/data/sdonly.png": { w: 4, h: 4 },
+    });
+    equal((await loadTexture("hero.png"))?.naturalWidth, 2);
+    equal((await loadTexture("sdonly.png"))?.naturalWidth, 4);
+    equal(await loadTexture("missing.png"), null);
+    deepEqual(requested, [
+      "HeroAcademySteam/data/hero-hd.png",
+      "HeroAcademySteam/data/sdonly.png",
+      "HeroAcademySteam/data/missing-hd.png",
+    ]);
+  } finally {
+    await setManifest(null);
+  }
+});
+
+test("loadAnimatedPuppet: with the manifest, a _Color mask is only asked for where one ships", async () => {
+  try {
+    await setManifest({
+      sdOnly: ["helmet.png"],
+      colorMasks: ["FACE_Color-hd.png", "helmet_Color.png"],
+    });
+    const requested = recordImages({
+      "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
+      "HeroAcademySteam/data/face_Color-hd.png": { w: 7, h: 8 },
+      "HeroAcademySteam/data/wince-hd.png": { w: 8, h: 8 },
+      // SD-only, so its mask is the SD one too.
+      "HeroAcademySteam/data/helmet.png": { w: 4, h: 4 },
+      "HeroAcademySteam/data/helmet_Color.png": { w: 3, h: 4 },
+    });
+    restoreFetch = mockFetch({
+      "HeroAcademySteam/data/u.Puppet": PUPPET_XML,
+      "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+      "HeroAcademySteam/data/a/Attack.PuppetAnim": CLIP_XML,
+      "HeroAcademySteam/data/a/AttackMelee.PuppetAnim": CLIP_XML,
+      "HeroAcademySteam/data/a/Move.PuppetAnim": { status: 404 },
+    });
+
+    const p = await loadAnimatedPuppet("u");
+    equal(p.images.get("face")!.colorMask?.naturalWidth, 7);
+    equal(p.images.get("helmet")!.colorMask?.naturalWidth, 3);
+    equal(p.images.get("wince")!.colorMask, null);
+    deepEqual(
+      requested.filter((url) => url.includes("_Color")),
+      [
+        "HeroAcademySteam/data/face_Color-hd.png",
+        "HeroAcademySteam/data/helmet_Color.png",
+      ],
+    );
+  } finally {
+    await setManifest(null);
+  }
+});
+
+test("loadTextureManifest: a server without the endpoint leaves the loader probing", async () => {
+  await setManifest(null);
+  equal(
+    (
+      console.warn as unknown as { mock: { callCount(): number } }
+    ).mock.callCount(),
+    1,
+  );
+  const requested = recordImages({
+    "HeroAcademySteam/data/sdonly.png": { w: 4, h: 4 },
+  });
+  equal((await loadTexture("sdonly.png"))?.naturalWidth, 4);
+  deepEqual(requested, [
+    "HeroAcademySteam/data/sdonly-hd.png",
+    "HeroAcademySteam/data/sdonly.png",
+  ]);
+});
+
 // The shape of the shipped banner puppets (Effects/VictoryText*), whose
 // picture is a line of text rather than a file - see text-attachment.ts.
 const TEXT_PUPPET_XML = `<Puppet>
@@ -505,6 +1190,50 @@ const TEXT_PUPPET_XML = `<Puppet>
   <Part type="Blank" bone="BoneBlank" defaultAttachment="blank"/>
   <Anim type="Idle" name="a/Idle"/>
 </Puppet>`;
+
+test("loadAnimatedPuppet: an attachment that's a whole puppet is loaded as one, and keeps a part that shows only it; one that won't load warns and is left out", async () => {
+  const warnings: string[] = [];
+  mock.method(console, "warn", (message: unknown) => {
+    warnings.push(String(message));
+  });
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/glow-hd.png": { w: 6, h: 6 },
+  });
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/medic.Puppet": `<Puppet>
+      <Attachment name="face" textureName="face.png"/>
+      <Attachment name="muzzle" puppetName="fx/muzzle"/>
+      <Attachment name="haze" puppetName="fx/missing"/>
+      <Part type="Head" bone="BoneHead" defaultAttachment="face"/>
+      <Part type="01" bone="BoneLaunchpoint" defaultAttachment="">
+        <Replacement category="link" attachment="muzzle"/>
+      </Part>
+      <Part type="02" bone="BoneHaze" defaultAttachment="haze"/>
+      <Anim type="Idle" name="a/Idle"/>
+    </Puppet>`,
+    "HeroAcademySteam/data/fx/muzzle.Puppet": `<Puppet>
+      <Attachment name="glow" textureName="glow.png"/>
+      <Part type="Glow" bone="BoneGlow" defaultAttachment="glow"/>
+      <Anim type="Idle" name="fx/Muzzle"/>
+    </Puppet>`,
+    "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/fx/Muzzle.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadAnimatedPuppet("medic");
+  deepEqual(
+    p.parts.map((part) => part.type),
+    ["Head", "01"],
+  );
+  deepEqual([...p.puppets.keys()], ["muzzle"]);
+  const muzzle = p.puppets.get("muzzle")!;
+  equal(muzzle.attachment.puppetName, "fx/muzzle");
+  deepEqual(
+    muzzle.puppet.parts.map((part) => part.type),
+    ["Glow"],
+  );
+  ok(warnings.some((w) => w.includes('attachment "haze" (fx/missing)')));
+});
 
 test("loadAnimatedPuppet: a text attachment is typed out instead of fetched", async () => {
   mock.method(console, "warn", () => {});
@@ -549,6 +1278,24 @@ test("loadAnimatedPuppet: a Play-only puppet (no Idle at all) loads fine - a pur
   ok(!p.clips.Idle);
 });
 
+test("loadAnimatedPuppet: loads the second set of clips, Play2, Idle2 and Death2 (the crystal debuff's)", async () => {
+  restoreImg = mockImages({});
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/debuff.Puppet": `<Puppet>
+      <Anim type="Idle" name="d/Idle"/>
+      <Anim type="Play2" name="d/Play2"/>
+      <Anim type="Idle2" name="d/Idle2"/>
+      <Anim type="Death2" name="d/Death2"/>
+    </Puppet>`,
+    "HeroAcademySteam/data/d/Idle.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/d/Play2.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/d/Idle2.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/d/Death2.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadAnimatedPuppet("debuff");
+  ok(p.clips.Play2 && p.clips.Idle2 && p.clips.Death2);
+});
+
 // --- loadEffect ----------------------------------------------------------
 
 test("loadEffect: follows an .EffectGroup wrapper's <Puppet Filename> to the real puppet", async () => {
@@ -576,7 +1323,7 @@ test("loadEffect: no .EffectGroup at that path - treats it as a direct .Puppet p
   ok(p.clips.Idle);
 });
 
-test("loadAnimatedPuppet: attackImpactTimes.Attack is undefined when the Attack clip has no Attack tag", async () => {
+test("loadAnimatedPuppet: attackHitTimes.Attack is undefined when the Attack clip has no Attack tag", async () => {
   mock.method(console, "warn", () => {});
   restoreImg = mockImages({ "HeroAcademySteam/data/f-hd.png": { w: 1, h: 1 } });
   restoreFetch = mockFetch({
@@ -592,7 +1339,7 @@ test("loadAnimatedPuppet: attackImpactTimes.Attack is undefined when the Attack 
     "HeroAcademySteam/data/a/Attack.PuppetAnim": CLIP_XML,
   });
   const p = await loadAnimatedPuppet("y");
-  equal(p.attackImpactTimes.Attack, undefined);
+  equal(p.attackHitTimes.Attack, undefined);
 });
 
 // --- bitmap fonts (the floating damage/heal numbers) -----------------------

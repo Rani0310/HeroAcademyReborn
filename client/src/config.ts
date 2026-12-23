@@ -33,8 +33,24 @@ export const PATHS = {
   // The five home and five away uniform colours a player's units can be
   // drawn in - see player-colors.ts.
   playerColors: `${ASSET_ROOT}/PlayerColors.xml`,
+  // The named, randomised sounds a puppet tag or the game can ask for by
+  // name ("Game_Damage_Opponent", "Damage_Crystal", ...) - see sound.ts.
+  soundSets: `${ASSET_ROOT}/sound/SoundSets.xml`,
+  // The hourglass the Steam build fills its window with while a game loads
+  // (the exe loads it at 0x4db841) - from its html/ UI folder, not data/.
+  // Only the dev rigs show it now; the app's board loads behind the iPad's
+  // indicator instead (loading-hud.ts). See bootstrap.ts's
+  // showLoadingScreen.
+  loadingScreen: "HeroAcademySteam/html/UI/LoadingScreen_Full.png",
   strings: `${STRINGS_ROOT}/Localizable.strings`,
   puzzle: (name: string) => `${ASSET_ROOT}/Puzzles/${name}.xml`,
+  // The boards a two-player match is played on - see data-loader.ts's
+  // loadGameBoards. The Steam copy: the iOS one is a symlink into a data/
+  // folder the extraction doesn't have.
+  gameboards: `${ASSET_ROOT}/gameboards.xml`,
+  // Any other file under data/ a data file names by its path there (a
+  // team's emblem, from civs.xml).
+  data: (path: string) => `${ASSET_ROOT}/${path}`,
   // Which challenges belong to which pack ("Meet the Dark Elves", ...) and
   // in what order - the challenge menu's whole structure, see challenges.ts.
   // The iOS copy, for the reason IOS_PUZZLE_ROOT gives.
@@ -46,16 +62,17 @@ export const PATHS = {
   tutorialCategories: `${ASSET_ROOT}/Puzzles/tutorialsCategories.xml`,
 };
 
-// Which puzzle challenge.html plays when its URL has no `?id=`
-// (bookmarks/links predating multi-challenge support, and the "Challenge
-// Collection" row in challenges.html, which still links bare). See
-// activePuzzleId() below and challenge-list.html for picking a specific one.
+// Which puzzle a board opens when its address has no `id` - a bare
+// challenge.html link predating multi-challenge support (which now forwards
+// to the board screen, see routes.ts), or a dev rig's page opened with no
+// `?id=`. See challenge-list.html for picking a specific one.
 export const DEFAULT_PUZZLE = "challenge000";
 
 /**
- * The puzzle challenge.html should load: challenge.html?id=challenge042's
- * "challenge042", or DEFAULT_PUZZLE for a bare link. This is the one place
- * that reads the URL - everything downstream (data-loader.ts's loadPuzzle,
+ * The puzzle a dev rig's page should load: sandbox.html?id=sandbox-humans's
+ * "sandbox-humans", or DEFAULT_PUZZLE for a bare link (the app's board gets
+ * its puzzle from its route instead - see routes.ts). This is the one place
+ * a rig reads the URL - everything downstream (data-loader.ts's loadPuzzle,
  * progress.ts's completion key) just takes the resulting id as a plain
  * string, the same as when only challenge000 existed.
  */
@@ -67,3 +84,25 @@ export function activePuzzleId(): string {
 // the dark elf side as player 0 - see re/README.md for the DSL this
 // comes from).
 export const HUMAN_PLAYER = 0;
+
+// The sign-in server (server/ in this repo), and the page it sends players
+// back to, next to index.html. Each server only accepts return addresses
+// listed in its GAME_REDIRECT_URIS.
+export const LOCAL_ACCOUNTS_SERVER = "http://localhost:8430";
+export const LIVE_ACCOUNTS_SERVER = "https://heroacademy-server.onrender.com";
+export const SIGN_IN_RETURN_PAGE = "signed-in.html";
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The sign-in server for a game served from `hostname` (the page's own
+ * `location.hostname`): the one running on this machine (`npm start -w
+ * server`) for a game opened from this machine, the live one otherwise.
+ * Only ever the page's own host decides, never anything a link can put in
+ * the address, so no link can send a player's sign-in somewhere else.
+ */
+export function accountsServer(hostname: string): string {
+  return LOCAL_HOSTS.has(hostname)
+    ? LOCAL_ACCOUNTS_SERVER
+    : LIVE_ACCOUNTS_SERVER;
+}

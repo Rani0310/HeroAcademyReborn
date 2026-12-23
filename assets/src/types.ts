@@ -13,6 +13,12 @@ export interface Attachment {
   ty: number;
   /** A label the game types out itself instead of showing a texture - see TextSpec. Absent on every ordinary attachment. */
   text?: TextSpec;
+  /**
+   * `puppetName`: a whole puppet drawn in this attachment's place instead
+   * of a texture - the TF2 medic's and pyro's muzzle glows, the spy's
+   * haze. Absent on every ordinary attachment.
+   */
+  puppetName?: string;
 }
 
 /** One of the puppets' `<fillColor>`/`<outline>`/gradient-entry colours, 0-255 per channel. */
@@ -89,6 +95,8 @@ export interface Tag {
   attachment: string;
   bone: string;
   filename: string;
+  /** A PlaySound tag's `loop` attribute: the sound repeats until its puppet goes away (only the win/lose themes set it). */
+  loop: boolean;
   replacements: Replacement[];
 }
 
@@ -115,14 +123,29 @@ export interface Puppet {
   sizeY: number;
   cornerOffsetX: number;
   cornerOffsetY: number;
+  /**
+   * `<ScaleX>`/`<ScaleY>`: the whole puppet's size, 1 when absent. The
+   * original's pose composer multiplies every part's position and scale by
+   * them (0x499ed6), so they scale the puppet about its own origin - the
+   * wraith growing 0.85 -> 1.0 across its four tiers, the small crystal at
+   * 0.6.
+   */
+  scaleX: number;
+  scaleY: number;
   attachments: Map<string, Attachment>;
   /** file order == draw order */
   parts: Part[];
   anims: AnimRef[];
 }
 
+/**
+ * `puppet`'s clip of animation type `type`. The type is matched ignoring
+ * case, as the original's type table does (`_stricmp`, FUN_00404120): the
+ * Shaolin combo wisps name their exit `death`, every other puppet `Death`.
+ */
 export function findAnim(puppet: Puppet, type: string): AnimRef | null {
-  return puppet.anims.find((a) => a.type === type) ?? null;
+  const wanted = type.toLowerCase();
+  return puppet.anims.find((a) => a.type.toLowerCase() === wanted) ?? null;
 }
 
 /** One keyframe of one bone. Values are as authored: +Y up, degrees, CCW. */

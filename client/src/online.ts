@@ -1,0 +1,406 @@
+// The games server (server/src/games-api.ts) as the game calls it: every
+// request carries the signed-in player's access token (account.ts), and
+// every way one can go wrong comes back as what the original's own alert
+// said for it: the server's words for a refusal, or the game's own (out of
+// the string table, so they follow its language) where it words the
+// refusal's code itself.
+import type { Rack } from "@heroacademy/rules";
+import { accessToken, type SignInDeps } from "./account.js";
+import {
+  failedToQueueText,
+  opponentJoinedText,
+  opponentTooManyGamesText,
+  tooManyGamesText,
+} from "./games.js";
+
+/** What talking to the server needs: fetch, its address, and the time (for renewing the token). */
+export type ServerDeps = Pick<SignInDeps, "fetch" | "server" | "now">;
+
+export type Answer<T> =
+  | { ok: true; value: T }
+  | {
+      ok: false;
+      message: string;
+      /** Whether it's because the player isn't signed in any more: only signing in again helps. */
+      signedOut: boolean;
+    };
+
+/** The original's notLoggedIn alert: no tokens, or the server no longer takes them. */
+export const NOT_LOGGED_IN = "Not logged in.";
+/** The original's failedRequest alert: the server can't be reached, or failed. */
+export const FAILED_TO_CONNECT =
+  "Failed to connect to the server.\nPlease try again later.";
+
+/**
+ * Looks up the player called `nickname` before a game is started with
+ * them, as the original's Create Game does (Game/getUserRecordByNickname):
+ * their nickname as they spell it, or why not ("Invalid player name.",
+ * "You can't start a game with yourself.", or that they've the most games
+ * going).
+ */
+export function lookUpPlayer(
+  deps: ServerDeps,
+  nickname: string,
+): Promise<Answer<string>> {
+  return call(
+    deps,
+    `/players/${encodeURIComponent(nickname)}`,
+    {},
+    (body) => (body as { player: { nickname: string } }).player.nickname,
+    nickname,
+  );
+}
+
+/** A game on the server, as the player asking sees it (server/src/games.ts's Game). */
+export interface OnlineGame {
+  id: string;
+  /** Which of gameboards.xml's boards it's on. */
+  board: number;
+  /** "custom" for a game against a named opponent, "matchmade" for a random one. */
+  method: "custom" | "matchmade";
+  createdAt: string;
+  /** The seat whose turn it is. */
+  turn: number;
+  turnCount: number;
+  lastTurnAt: string | null;
+  complete: boolean;
+  /**
+   * How a finished game ended: "declined" when the invited player turned
+   * it down, "won" when a turn won it, "timed-out" when the player whose
+   * turn it was didn't take it in time (the server gives a week); null
+   * while it's going.
+   */
+  outcome: "declined" | "won" | "timed-out" | null;
+  /**
+   * The seat that won it, once it's won, or timed out after a turn was
+   * taken (the other seat's); null otherwise - a game timed out before
+   * anyone took a turn has none.
+   */
+  winner: number | null;
+  /** The asking player's own seat. */
+  you: number;
+  /** Both players - or only the player asking, while the game's waiting for a random opponent. */
+  players: { seat: number; nickname: string; team: string | null }[];
+}
+
+/** The player's games, the latest turn (or newest game) first. */
+export function listOnlineGames(
+  deps: ServerDeps,
+): Promise<Answer<OnlineGame[]>> {
+  return call(
+    deps,
+    "/games",
+    {},
+    (body) => (body as { games: OnlineGame[] }).games,
+  );
+}
+
+/** The player's own tiles in a game: their rack (null in an empty slot) and what's left of their deck. */
+export interface Tiles {
+  rack: Rack;
+  deck: string[];
+}
+
+/**
+ * The last turn: whose it was (their seat), and - as their game described
+ * them (GameController's endTurnToSend) - the board as it left it, the
+ * board as it began (null on the game's first turn, which began on the
+ * fresh board), and what was done on it, in order.
+ */
+export interface BoardState {
+  seat: number;
+  board: Record<string, unknown>;
+  start: Record<string, unknown> | null;
+  actions: Record<string, unknown>[];
+}
+
+/** A game opened: it, the player's own tiles in it (null until they've picked a team), and the board as the last turn left it (null before the first). */
+export interface OpenedGame {
+  game: OnlineGame;
+  tiles: Tiles | null;
+  board: BoardState | null;
+  /**
+   * Whether the opponent still holds a unit that keeps them in the game in
+   * their rack or chest, which only the server knows: for telling whether
+   * a turn wins (GameController.wins).
+   */
+  opponentHolding: boolean;
+}
+
+/** A turn, as the board sends it (GameController's endTurnToSend). */
+export interface Turn {
+  /** The rack as the turn left it (null in an empty slot). */
+  rack: Rack;
+  /** The tiles put back into the chest through the door. */
+  returned: string[];
+  /** The board as the turn left it. */
+  board: Record<string, unknown>;
+  /** What the turn did, in order. */
+  actions: Record<string, unknown>[];
+}
+
+/** A turn taken: the game, now the opponent's turn, and the player's rack topped back up. */
+export interface TurnTaken {
+  game: OnlineGame;
+  tiles: Tiles;
+}
+
+/**
+ * Sends the player's turn in game `id`: the original's Submit, once
+ * confirmed. The server tops their rack back up from their deck and makes
+ * it the opponent's turn.
+ */
+export function sendOnlineTurn(
+  deps: ServerDeps,
+  id: string,
+  turn: Turn,
+): Promise<Answer<TurnTaken>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}/turn`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(turn),
+    },
+    (body) => body as TurnTaken,
+  );
+}
+
+/**
+ * Fetches the game `id` to play it, as the original's loadGameButtonPressed
+ * does (fetchGameWorker): the game and the player's own tiles.
+ */
+export function openOnlineGame(
+  deps: ServerDeps,
+  id: string,
+): Promise<Answer<OpenedGame>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}`,
+    {},
+    (body) => body as OpenedGame,
+  );
+}
+
+/** The player's games, and where they stand: a number that goes up as any of them changes. */
+export interface GamesAt {
+  games: OnlineGame[];
+  version: number;
+}
+
+/**
+ * The player's games and where they stand, once they've moved past
+ * `after` (any of them started, accepted, declined or had a turn) - at
+ * once for 0, before any game, if the player has any: null if the
+ * server's wait ran out with none (ask again). `signal` gives up waiting -
+ * the answer is then a failure, to be ignored.
+ */
+export function waitForGames(
+  deps: ServerDeps,
+  after: number,
+  signal: AbortSignal,
+): Promise<Answer<GamesAt | null>> {
+  return call(
+    deps,
+    `/games?after=${after}`,
+    { signal },
+    (body) => body as GamesAt | null,
+  );
+}
+
+/**
+ * How many of `games` the player has going with `opponent` (any case): the
+ * team picker's "You have one active game with ..." line.
+ */
+export function activeGamesWith(games: OnlineGame[], opponent: string): number {
+  const name = opponent.toLowerCase();
+  return games.filter(
+    (game) =>
+      !game.complete &&
+      game.players.some(
+        (player) =>
+          player.seat !== game.you && player.nickname.toLowerCase() === name,
+      ),
+  ).length;
+}
+
+/**
+ * Starts a game against `opponent` with the player fielding `team` (a
+ * civs.xml name): the original's Create! (createGameWorker). With
+ * `rematchOf`, it's a rematch of that finished game with them, and the
+ * server's told so, as the original's rematch request tells it
+ * (createGameRematch: wasRematch and rematchGameID).
+ */
+export function startOnlineGame(
+  deps: ServerDeps,
+  opponent: string,
+  team: string,
+  rematchOf?: string,
+): Promise<Answer<OnlineGame>> {
+  return call(
+    deps,
+    "/games",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ opponent, team, rematchOf }),
+    },
+    (body) => (body as { game: OnlineGame }).game,
+    opponent,
+  );
+}
+
+/**
+ * How asking for a random opponent went: matched with one, in a game
+ * that's now going; or waiting for one, in a game with no opponent yet.
+ */
+export interface OpponentSearch {
+  status: "matched" | "queued";
+  game: OnlineGame;
+}
+
+/**
+ * Asks for a random opponent, the player fielding `team` (a civs.xml
+ * name): the original's Search! (matchmakeWorker). The server being out of
+ * reach, or failing, has its own words here (matchmakeFailed).
+ */
+export async function findRandomOpponent(
+  deps: ServerDeps,
+  team: string,
+): Promise<Answer<OpponentSearch>> {
+  const answer = await call(
+    deps,
+    "/matchmaking",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ team }),
+    },
+    (body) => body as OpponentSearch,
+  );
+  return !answer.ok && answer.message === FAILED_TO_CONNECT
+    ? { ...answer, message: failedToQueueText() }
+    : answer;
+}
+
+/**
+ * Accepts the invitation to game `id`, playing `team` (a civs.xml name):
+ * the original's Accept! (acceptGameWorker). The server deals the
+ * player's rack from that team's deck.
+ */
+export function acceptOnlineGame(
+  deps: ServerDeps,
+  id: string,
+  team: string,
+): Promise<Answer<OnlineGame>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}/accept`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ team }),
+    },
+    (body) => (body as { game: OnlineGame }).game,
+  );
+}
+
+/** Declines the invitation to game `id`: the original's Decline (declineGameWorker). */
+export function declineOnlineGame(
+  deps: ServerDeps,
+  id: string,
+): Promise<Answer<OnlineGame>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}/decline`,
+    { method: "POST" },
+    (body) => (body as { game: OnlineGame }).game,
+  );
+}
+
+/**
+ * Stops waiting in game `id` for a random opponent: ours, as the original
+ * couldn't. It's gone from the player's games - unless someone's joined it
+ * in time.
+ */
+export function cancelOnlineGame(
+  deps: ServerDeps,
+  id: string,
+): Promise<Answer<unknown>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}/cancel`,
+    { method: "POST" },
+    (body) => body,
+  );
+}
+
+/**
+ * One request to the server, with the token, its answer read by `read`.
+ * `opponent` is the player a request about one asked for, by the name it
+ * used, for the words of a refusal that names them.
+ */
+async function call<T>(
+  deps: ServerDeps,
+  path: string,
+  init: RequestInit,
+  read: (body: unknown) => T,
+  opponent?: string,
+): Promise<Answer<T>> {
+  const token = await accessToken(deps);
+  if (!token.ok) {
+    return token.reason === "signed-out"
+      ? signedOut()
+      : { ok: false, message: FAILED_TO_CONNECT, signedOut: false };
+  }
+  let response: Response;
+  try {
+    response = await deps.fetch(`${deps.server}${path}`, {
+      ...init,
+      headers: {
+        ...(init.headers as Record<string, string>),
+        authorization: `Bearer ${token.token}`,
+      },
+    });
+  } catch {
+    return { ok: false, message: FAILED_TO_CONNECT, signedOut: false };
+  }
+  // No content: an answer with nothing to say (a wait that saw nothing).
+  if (response.status === 204) return { ok: true, value: read(null) };
+  if (response.ok) return { ok: true, value: read(await response.json()) };
+  if (response.status === 401) return signedOut();
+  // A refusal carries the server's words for it, or a code the game words
+  // itself; anything else (a server error, or a page that isn't the API's)
+  // is the server failing.
+  const body = (await response.json().catch(() => null)) as {
+    error?: unknown;
+    message?: unknown;
+  } | null;
+  if (body?.error === "too-many-games") {
+    return { ok: false, message: tooManyGamesText(), signedOut: false };
+  }
+  if (body?.error === "not-waiting") {
+    return { ok: false, message: opponentJoinedText(), signedOut: false };
+  }
+  if (body?.error === "opponent-too-many-games" && opponent !== undefined) {
+    return {
+      ok: false,
+      message: opponentTooManyGamesText(opponent),
+      signedOut: false,
+    };
+  }
+  return {
+    ok: false,
+    message:
+      response.status < 500 && typeof body?.message === "string"
+        ? body.message
+        : FAILED_TO_CONNECT,
+    signedOut: false,
+  };
+}
+
+/** The original's notLoggedIn: the player isn't signed in any more. */
+function signedOut(): { ok: false; message: string; signedOut: true } {
+  return { ok: false, message: NOT_LOGGED_IN, signedOut: true };
+}

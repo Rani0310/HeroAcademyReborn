@@ -85,6 +85,24 @@ declare module "node:assert/strict" {
     message?: string,
   ): Promise<void>;
   export function match(value: string, regexp: RegExp, message?: string): void;
+  export function doesNotMatch(
+    value: string,
+    regexp: RegExp,
+    message?: string,
+  ): void;
+}
+
+// The one hash a test takes: pages.test.ts's check that LICENSE is still
+// the license's own text, byte for byte.
+declare module "node:crypto" {
+  export function createHash(algorithm: "sha256"): {
+    update(data: string): { digest(encoding: "hex"): string };
+  };
+}
+
+// pages.test.ts unpacks the home buttons' PNG art to find their plates.
+declare module "node:zlib" {
+  export function inflateSync(data: Uint8Array): Uint8Array;
 }
 
 // Node global used by tests to yield a real event-loop turn while
