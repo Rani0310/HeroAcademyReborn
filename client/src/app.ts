@@ -30,6 +30,7 @@ import { createCreateGameScreen } from "./create-game.js";
 import {
   acceptOnlineGame,
   cancelOnlineGame,
+  seenOnlineGame,
   activeGamesWith,
   declineOnlineGame,
   findRandomOpponent,
@@ -320,7 +321,9 @@ export function startApp(
 
   /**
    * Next Game, from game `id`'s board on the opponent's turn: the player's
-   * first other game on their own turn, as the original takes the first
+   * first other game on their own turn - one won on their opponent's turn
+   * that they've still to see end (its notify) among them, as the list
+   * has it (sectionOf) - as the original takes the first
    * in its list (0x419cf0), from the games watchGames last had - an
    * invitation to answer among them - or null if there's none (or none
    * had yet: the board asks again as they come in). Going there fetches it
@@ -331,7 +334,9 @@ export function startApp(
   const nextGameFrom =
     (id: string) => async (): Promise<(() => void) | null> => {
       const next = latestGames?.find(
-        (game) => game.id !== id && !game.complete && game.turn === game.you,
+        (game) =>
+          game.id !== id &&
+          (game.notify || (!game.complete && game.turn === game.you)),
       );
       if (!next) return null;
       return () =>
@@ -484,6 +489,16 @@ export function startApp(
         // games list in its place.
         const game = await gameFor(route);
         if (!game) return createGames(signedIn);
+        // Opened, a game won on the opponent's turn has been seen to end:
+        // the server's told, so the list has it with the finished games.
+        // Nothing waits on it; if it fails, it's told again next time.
+        if (game.game.notify) {
+          void seenOnlineGame(browserSignInDeps(), route.id).then(
+            (answer) => {
+              if (!answer.ok) signOutIf(answer);
+            },
+          );
+        }
         const { players, you } = game.game;
         const me = players.find((p) => p.seat === you)!;
         const opponent = players.find((p) => p.seat !== you)!;

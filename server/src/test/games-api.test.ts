@@ -217,6 +217,7 @@ describe("the games API", () => {
       outcome: null,
       winner: null,
       you: 0,
+      notify: false,
       players: [
         { seat: 0, nickname: "Ada_99", team: "orcs" },
         { seat: 1, nickname: "Bob-the-Brave", team: null },
@@ -657,6 +658,7 @@ describe("the games API", () => {
       ["/games/some-game/decline", "PUT", "POST"],
       ["/games/some-game/cancel", "GET", "POST"],
       ["/games/some-game/turn", "GET", "POST"],
+      ["/games/some-game/seen", "GET", "POST"],
       ["/matchmaking", "GET", "POST"],
     ]) {
       const response = await call(path, ada, { method });
@@ -1492,6 +1494,42 @@ describe("the games API", () => {
     });
     assert.equal(claimed.body.game.complete, false);
     assert.equal(claimed.body.game.winner, null);
+  });
+
+  it("leaves the loser of a winning turn to see how it ended, till they say they've seen it (204), their lists hearing at once; not in someone else's game, nor for no one signed in", async () => {
+    const { id, rack } = await acceptedByBob();
+    const sent = await sendTurn(id, bob, {
+      rack,
+      returned: [],
+      board: { units: [CRYSTALS[1]!, unit(1, "axe", 2, 0)] },
+      actions: [],
+    });
+    assert.equal(sent.body.game.notify, false, "Bob sent it");
+    const notify = async (account: Account) =>
+      (await call("/games", account)).body.games[0].notify;
+    assert.equal(await notify(ada), true);
+    assert.equal((await call(`/games/${id}`, ada)).body.game.notify, true);
+
+    const seen = (account: Account | null, gameId = id) =>
+      call(`/games/${gameId}/seen`, account, { method: "POST" });
+    assert.equal((await seen(null)).status, 401);
+    const cys = await seen(cy);
+    assert.equal(cys.status, 404);
+    assert.equal(cys.body.error, "no-such-game");
+    assert.equal((await seen(ada, "no-such-game")).status, 404);
+    assert.equal(await notify(ada), true);
+
+    const heard = call(`/games?after=${await versionOf(ada)}`, ada);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const asked = Date.now();
+    const done = await seen(ada);
+    assert.equal(done.status, 204);
+    assert.equal(done.body, undefined);
+    assert.equal(done.headers.get("cache-control"), "no-store");
+    assert.equal(done.headers.get("access-control-allow-origin"), GAME_SITE);
+    assert.equal((await heard).body.games[0].notify, false);
+    assert.ok(Date.now() - asked < 1000, "as soon as it's seen");
+    assert.equal((await seen(ada)).status, 204, "as often as they like");
   });
 
   it("takes a turn's body up to its own, larger limit", async () => {

@@ -77,6 +77,13 @@ export interface OnlineGame {
    * anyone took a turn has none.
    */
   winner: number | null;
+  /**
+   * Whether the asking player has still to open it to see how it ended:
+   * their opponent's turn won it, and they haven't opened it since
+   * (seenOnlineGame). The list keeps it with the games on their turn till
+   * then.
+   */
+  notify: boolean;
   /** The asking player's own seat. */
   you: number;
   /** Both players - or only the player asking, while the game's waiting for a random opponent. */
@@ -331,6 +338,22 @@ export function cancelOnlineGame(
   return call(
     deps,
     `/games/${encodeURIComponent(id)}/cancel`,
+    { method: "POST" },
+    (body) => body,
+  );
+}
+
+/**
+ * Says the player has opened game `id` and seen how it ended (its
+ * notify), so it goes in with their finished games.
+ */
+export function seenOnlineGame(
+  deps: ServerDeps,
+  id: string,
+): Promise<Answer<unknown>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}/seen`,
     { method: "POST" },
     (body) => body,
   );
