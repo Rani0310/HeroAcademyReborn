@@ -151,7 +151,7 @@ test("createHomeScreen: the buttons with nothing behind them yet say so, and the
   screen.dispose!(); // nothing left pending to fire later
 });
 
-test("createHomeScreen: the title theme plays while it's the screen showing, and only then", () => {
+test("createHomeScreen: the title theme starts as it's shown, and stops as it's left", () => {
   const { screen, music } = home();
   deepEqual(music, []); // not until the stack shows it
   screen.onShow!();
@@ -160,50 +160,102 @@ test("createHomeScreen: the title theme plays while it's the screen showing, and
   deepEqual(music, ["start", "stop", "start"]);
 });
 
-/** An <audio> for the theme, and a play() that resolves or refuses as asked. */
-function theme(refuse: boolean) {
-  setBody(`<audio id="music"></audio>`);
-  const audio = document.getElementById("music") as HTMLAudioElement;
-  const play = mock.fn(() =>
-    refuse ? Promise.reject(new Error("autoplay blocked")) : Promise.resolve(),
-  );
-  mock.method(HTMLMediaElement.prototype, "play", play);
-  const pause = mock.fn();
-  mock.method(HTMLMediaElement.prototype, "pause", pause);
-  return { audio, play, pause };
+test("createHomeScreen: left for settings, the theme plays on - as the original's, whose Play and Challenges stop it but not its settings button", () => {
+  const { screen, music, click } = home();
+  screen.onShow!();
+  click("settings");
+  screen.onHide!();
+  deepEqual(music, ["start"]);
+  screen.onShow!(); // back from settings
+  click("challenges");
+  screen.onHide!();
+  screen.onShow!();
+  click("play");
+  screen.onHide!();
+  deepEqual(music, ["start", "start", "stop", "start", "stop"]);
+});
+
+test("createHomeScreen: a press on the way to settings doesn't carry over - left later some other way, the theme stops", () => {
+  const { screen, music, click } = home();
+  screen.onShow!();
+  click("settings");
+  screen.onHide!();
+  screen.onShow!();
+  screen.onHide!(); // the browser's forward, say: no press this time
+  deepEqual(music, ["start", "start", "stop"]);
+});
+
+/**
+ * A stand-in for sound.ts's playSound: the theme plays (a handle that
+ * records being stopped) once `pressed` says so, and before that nothing
+ * does. Records every call, by name and options.
+ */
+function player() {
+  const calls: string[] = [];
+  const stops: number[] = [];
+  const state = { pressed: false };
+  const play = (name: string, options: object) => {
+    calls.push(`${name} ${JSON.stringify(options)}`);
+    if (!state.pressed) return null;
+    const n = calls.length;
+    return { stop: () => void stops.push(n), fadeOut: () => {} };
+  };
+  return { play, calls, stops, state };
 }
 
-test("menuMusic: start plays the theme from the beginning; stop silences it", async () => {
-  const { audio, play, pause } = theme(false);
-  const music = menuMusic(audio);
-  audio.currentTime = 12;
+const THEME_CALL = `sound/Mx_Title_Theme_v4.mp3 {"loop":true}`;
+
+test("menuMusic: start loops the theme through the sound player from the beginning; stop silences it", () => {
+  const { play, calls, stops, state } = player();
+  state.pressed = true;
+  const music = menuMusic(play);
   music.start();
-  equal(audio.currentTime, 0);
-  equal(play.mock.callCount(), 1);
-  await flush();
+  deepEqual(calls, [THEME_CALL]);
   document.dispatchEvent(new Event("pointerdown")); // no retry was needed
-  equal(play.mock.callCount(), 1);
+  deepEqual(calls, [THEME_CALL]);
   music.stop();
-  equal(pause.mock.callCount(), 1);
+  deepEqual(stops, [1]);
+  music.stop(); // already silent: nothing more to stop
+  deepEqual(stops, [1]);
 });
 
-test("menuMusic: refused, it tries again on the first press or keypress, once", async () => {
-  // Refused every time - the retry can be refused too, without complaint.
-  const { audio, play } = theme(true);
-  menuMusic(audio).start();
-  await flush();
-  document.dispatchEvent(new Event("keydown"));
-  document.dispatchEvent(new Event("pointerdown")); // already retried: no-op
-  await flush();
-  equal(play.mock.callCount(), 2);
-});
-
-test("menuMusic: refused, then left before any press - the press doesn't start it after all", async () => {
-  const { audio, play } = theme(true);
-  const music = menuMusic(audio);
+test("menuMusic: started again while it's playing, the theme plays on - neither starting over nor doubling up", () => {
+  const { play, calls, stops, state } = player();
+  state.pressed = true;
+  const music = menuMusic(play);
   music.start();
-  await flush();
+  music.start();
+  deepEqual(calls, [THEME_CALL]);
+  deepEqual(stops, []);
   music.stop();
+  deepEqual(stops, [1]);
+  music.start(); // stopped, it starts again from the beginning
+  deepEqual(calls, [THEME_CALL, THEME_CALL]);
+  music.stop();
+});
+
+test("menuMusic: before any press, it tries again on each press or keypress until it plays, then stops trying", () => {
+  const { play, calls, state } = player();
+  const music = menuMusic(play);
+  music.start();
+  document.dispatchEvent(new Event("keydown")); // still nothing plays
+  equal(calls.length, 2);
+  state.pressed = true;
   document.dispatchEvent(new Event("pointerdown"));
-  equal(play.mock.callCount(), 1);
+  equal(calls.length, 3);
+  document.dispatchEvent(new Event("pointerdown")); // playing: no-op
+  document.dispatchEvent(new Event("keydown"));
+  deepEqual(calls, [THEME_CALL, THEME_CALL, THEME_CALL]);
+  music.stop();
+});
+
+test("menuMusic: before any press, then left - the press doesn't start it after all", () => {
+  const { play, calls, state } = player();
+  const music = menuMusic(play);
+  music.start();
+  music.stop();
+  state.pressed = true;
+  document.dispatchEvent(new Event("pointerdown"));
+  document.dispatchEvent(new Event("keydown"));
+  equal(calls.length, 1);
 });

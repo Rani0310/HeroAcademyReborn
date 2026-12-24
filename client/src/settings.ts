@@ -5,18 +5,25 @@
 // The layout is index.html's (#settings-template, .settings-* styles).
 import type { Player, SignInStart } from "./account.js";
 import type { Screen } from "./screen-stack.js";
+import { lookupString } from "./strings.js";
 import { toaster } from "./toast.js";
 
+/**
+ * The original's press sounds here. Its own buttons are Button215s, whose
+ * setup keeps the home menu's press as theirs (0x26f77a) - the screen never
+ * gives them another. Back and News are its NavBar's (re/README.md "iOS
+ * challenge-list press sounds"): BackButton2's, and newsButtonPressed's.
+ */
 const SOUNDS = {
   back: "sound/UI_Front_End_Back_Option.mp3",
-  press: "sound/Generic_Push_Button.mp3",
+  news: "sound/Generic_Push_Button.mp3",
+  press: "sound/UI_Front_End_Select.mp3",
 };
 
 /** What the buttons with nothing behind them yet say. */
 export const NOT_BUILT = new Map([
   ["news", "News isn't built yet."],
   ["set-password", "Changing your password isn't built yet."],
-  ["sound", "Turning the sound off isn't built yet."],
   ["partial-undo", "Partial Undo isn't built yet."],
   ["first-turn-ap", "First Turn AP isn't built yet."],
   ["credits", "Credits aren't built yet."],
@@ -36,6 +43,10 @@ export interface SettingsActions {
   signIn(start: SignInStart): Promise<string | undefined>;
   /** Log Out: this browser forgets who was signed in. */
   logOut(): void;
+  /** Whether sound is on (asked each time the screen shows). */
+  soundOn(): boolean;
+  /** The Sound button: turns sound on or off. */
+  setSoundOn(on: boolean): void;
 }
 
 /** Builds the settings screen from index.html's #settings-template. */
@@ -64,6 +75,15 @@ export function createSettingsScreen(
   };
   showAccount();
 
+  // As the original's updateSoundButton (0x25be4d): the Sound button says
+  // whether sound is on, in the string table's words.
+  const soundButton = find('[data-action="sound"]');
+  const showSound = () => {
+    const label = actions.soundOn() ? "Sound: ON" : "Sound: OFF";
+    soundButton.textContent = lookupString(label, label);
+  };
+  showSound();
+
   find(".settings-back").addEventListener("click", () => {
     pressSound(SOUNDS.back);
     actions.back();
@@ -72,7 +92,18 @@ export function createSettingsScreen(
     // Matched on [data-action], so it's always there.
     const action = button.dataset.action as string;
     button.addEventListener("click", () => {
-      pressSound(SOUNDS.press);
+      if (action === "sound") {
+        // Turned over before its press sound, as the original's: its
+        // buttons (Button215) play theirs after the nib's action has run
+        // (playPressedSound, added in awakeFromNib, 0x26fb36), through the
+        // player the sound setting gates. So turning sound off is silent,
+        // and turning it on is heard.
+        actions.setSoundOn(!actions.soundOn());
+        showSound();
+        pressSound(SOUNDS.press);
+        return;
+      }
+      pressSound(action === "news" ? SOUNDS.news : SOUNDS.press);
       if (action === "create-account" || action === "login") {
         const start = action === "create-account" ? "sign-up" : "sign-in";
         void actions.signIn(start).then((message) => {
@@ -91,8 +122,11 @@ export function createSettingsScreen(
   return {
     element,
     // A covered settings screen is reused: someone may have signed in or
-    // out on the screens above it.
-    onShow: showAccount,
+    // out on the screens above it, or turned sound off in another tab.
+    onShow: () => {
+      showAccount();
+      showSound();
+    },
     dispose: () => toast.dispose(),
   };
 }

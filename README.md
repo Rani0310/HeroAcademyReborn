@@ -193,8 +193,9 @@ the other way, bringing back the screen underneath just as it was left.
 The slide stays inside the 1024x768 box.
 The iPad app never defines its own animation - the look is iOS's, so its
 timing (`SLIDE_SECONDS`, 0.5s) is matched by eye. The title theme plays
-while the home screen is showing, stops as it's left, and starts from the
-beginning again on coming back. Each screen has its
+while the home screen is showing and on through settings, stops as home is
+left for anywhere else, and starts from the beginning again on coming
+back - or straight away, when settings' Sound is turned back on. Each screen has its
 own address (`routes.ts`): `index.html`, `index.html?screen=games`,
 `index.html?screen=settings`,
 `index.html?screen=challenges`, `index.html?screen=challenges&pack=<slug>`,
@@ -214,7 +215,8 @@ screen. The board is a screen of the stack too - see below.
   in between, and opens your games once you've signed in. The gear in the
   bottom-left corner opens settings: Create Account and Login (the
   sign-in server's page, opening on signing up and signing in), or Log
-  Out once signed in. "Customize"/"Training"
+  Out once signed in, and Sound: ON/OFF, which silences everything at
+  once and is kept on the browser. "Customize"/"Training"
   show a "not built yet" toast. Signed out, your games' address opens the
   home screen instead (the sign-in window can only open for a press).
 - The games screen (`games.ts`) - the original's GamesViewController at

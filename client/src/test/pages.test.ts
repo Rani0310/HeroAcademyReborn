@@ -104,10 +104,12 @@ test("the home screen's Legal link opens legal.html, which serve.py serves", () 
 });
 
 /**
- * A property's value in one of index.html's style rules, whitespace
- * collapsed (in the selector too, for a grouped one), or "" when the rule
- * doesn't set it. jsdom parses a <style> only in a live document, so the
- * page's styles are put in this one's long enough to read.
+ * A property's value in index.html's style rules for a selector, whitespace
+ * collapsed (in the selector too, for a grouped one), or "" when none of
+ * them sets it. Where several rules have the selector, it's the last one
+ * that sets the property, as the cascade takes it. jsdom parses a <style>
+ * only in a live document, so the page's styles are put in this one's long
+ * enough to read.
  */
 function indexCss(): (selector: string, property: string) => string {
   const style = document.createElement("style");
@@ -118,13 +120,44 @@ function indexCss(): (selector: string, property: string) => string {
   const rules = [...style.sheet!.cssRules] as CSSStyleRule[];
   style.remove();
   return (selector, property) => {
-    const rule = rules.find(
+    const matching = rules.filter(
       (rule) => rule.selectorText?.replace(/\s+/g, " ") === selector,
     );
-    if (!rule) throw new Error(`index.html has no ${selector} rule`);
-    return rule.style.getPropertyValue(property).replace(/\s+/g, " ");
+    if (matching.length === 0) {
+      throw new Error(`index.html has no ${selector} rule`);
+    }
+    const values = matching.map((rule) =>
+      rule.style.getPropertyValue(property).replace(/\s+/g, " "),
+    );
+    return values.filter((value) => value !== "").pop() ?? "";
   };
 }
+
+test("nothing on index.html can be highlighted - by the cursor, Ctrl+A or a phone's long press - but the text box a player types into", () => {
+  const css = indexCss();
+  for (const property of ["user-select", "-webkit-user-select"]) {
+    equal(css("html", property), "none", property);
+    equal(css("input", property), "text", property);
+  }
+  // jsdom drops -webkit-touch-callout, iOS's long-press menu, so it's read
+  // from the page's own text, inside the html rule that turns selection off.
+  match(
+    readRoot("index.html"),
+    /html \{[^}]*user-select: none;[^}]*-webkit-touch-callout: none;[^}]*\}/,
+  );
+  // The exception covers every field a player can type in: there's no
+  // other kind on the page.
+  // The screens are <template>s, so their contents are searched too.
+  const page = parseRoot("index.html");
+  const parts = [
+    page,
+    ...[...page.querySelectorAll("template")].map((t) => t.content),
+  ];
+  const all = (selector: string) =>
+    parts.flatMap((part) => [...part.querySelectorAll(selector)]);
+  ok(all("input").length > 0);
+  deepEqual(all("textarea, [contenteditable]"), []);
+});
 
 test("index.html declares the player banners' two fonts, by the names render.ts draws them in, from files serve.py serves", () => {
   const css = [...parseRoot("index.html").querySelectorAll("style")]
