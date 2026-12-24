@@ -225,6 +225,7 @@ const DB = `<database>
     <DeployInfo>GameBoard</DeployInfo>
     <DeployEffect>Effects/FX-Inferno</DeployEffect>
     <AttackInfo knockback="2"><AttachProto>poison</AttachProto></AttackInfo>
+    <Vaporize/>
   </entity>
 
   <entity name="dragonlike">
@@ -788,6 +789,11 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   );
   deepEqual([inferno.deployCost, inferno.respawn], [1, false]);
   equal(powerups.get("harvestlike")!.respawn, false);
+  // <Vaporize/>: the inferno's blast stomps the bodies in it; the dragon's doesn't.
+  deepEqual(
+    [inferno.vaporize, powerups.get("dragonlike")!.vaporize],
+    [true, false],
+  );
   const stackable = powerups.get("stackable")!;
   equal(stackable.deployTargetState, "any");
   equal(stackable.equipsOverExisting, true);

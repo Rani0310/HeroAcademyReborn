@@ -634,6 +634,7 @@ export async function loadPowerups(
         entityEl
           .querySelector(":scope > CanRevive")
           ?.hasAttribute("RespawnRevive") ?? false,
+      vaporize: hasChild(entityEl, "Vaporize"),
       // The very one loadBuffs made of this entity: a buff is the same
       // object wherever it came from (a unit's attack, the dock), so a
       // saved board's buffs, kept by name, are looked up as themselves.
