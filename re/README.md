@@ -2826,6 +2826,65 @@ the opponent's turn asks again whether Next Game has somewhere to go. Not
 ported: the main menu opening the games list by itself when one of them
 changes, pull-to-refresh, and the fetch on coming back to the app.
 
+### The opening rack, and what a refill skips (Steam build, traced 2026-12-20/21)
+
+A match's first rack holds at least `<initialUnitWeighting>` units (settings.xml, 3),
+in random slots. Every refill skips the tiles swapped away that turn.
+
+- **The setting**: read at `0x4a8e88` into `0x5a098c`, default 3 (`0x4a87f6`).
+- **The fill** (`FUN_004592c0(player, initial, _)`, board in `edx`): the
+  six game-setup calls (`0x4b2633` .. `0x4b601e`) pass `initial` 1, the
+  end-of-turn refill (`0x45a0fb`) 0. With `initial` set and the game not a
+  challenge (`Game+0xa8c < 0`), the forced count starts at `0x5a098c`.
+- **Each draw**, while the rack has an empty slot: the deck's vtable
+  `+0xd4` (`0x4aefe0`, deck vtable `0x5259a4`) with filter 0 while the
+  forced count lasts (decremented every draw), -1 after. It walks the
+  shuffled deck from the top and takes the first tile whose definition's
+  `+0x8` matches the filter (-1 any), skipping ids on a skip list. `+0x8`
+  is `<Type>`: unit 0, gear 1, buff 2, power 3 (parser `0x490b70`).
+- **Where it goes**: the rack's free-slot finder (`0x452a40` ->
+  `0x452aa0`) scans from slot 0, so the forced units go in slots 0-2 first.
+- **Then the rack is shuffled**: with `initial` set and not a challenge,
+  the fill ends by shuffling the player's rack (`0x4596a8` ->
+  `FUN_00454910`): a Fisher-Yates over its slots, from the last down, each
+  swapped (container vtable `+0xa0`) with a slot picked uniformly from 0
+  to itself (`0x4a5880`, the game's Mersenne Twister). So the forced units
+  end up in random slots.
+- **A failed draw**: forced, it just uses up that forced draw. Free, the
+  skip list is cleared and the draw tried again, if the list held
+  anything; else the fill stops.
+- **The skip list** (`0x5a1f38`), rebuilt at every fill (`0x459392`):
+  - **Swapped tiles, every fill** (`0x4593b8`): each action in `Game+0x50`
+    (the turn's actions, see "The replay") of type 10, Swap
+    (`FUN_004517a0`'s numbering), puts its `+0x1c` on the list: the tile's
+    id, as the action setter `0x42ace0` records it (`+0x1c` the entity,
+    `+0x20` the type; the Swap command is built at `0x44441e`). The list
+    is emptied by a game reset (`0x455999`) and by the first action of a
+    turn (`0x456d3b`, while "acted this turn" is clear), so at the
+    end-of-turn refill (`0x45a0fb`) it holds that turn's own actions. A
+    turn with no action leaves the replayed opponent's turn in it, whose
+    swapped tiles aren't in this deck.
+  - **Bamboo, opening deal only**: every deck tile whose type is the one
+    named "bamboo" (`0x51f76c`), though bamboo is a `<Type>unit</Type>`.
+  - So a tile swapped away doesn't come back out in that turn's refill,
+    and no bamboo is in an opening rack, unless a free draw finds nothing
+    else (then the list is cleared and the draw tried again).
+- **The swap itself** (resolver `FUN_0042bb40`, jump table `0x42d248`,
+  Swap's case `0x42cb47`): the tile goes from the rack into the deck's
+  first empty slot (the player's `+0x3c` when `0x5a09e7`, else
+  `Game+0x98`), and the whole deck is shuffled (`0x42cb86` ->
+  `FUN_00454910`). The deck's fill shuffles it the same way (`0x4aee1f`,
+  when its setup's `+0x24` bit 0 is set). So the deck is always in random
+  order, and a uniform pick among the tiles a draw may take matches it.
+- **Remake**: rules' `dealOpeningRack` (deck.ts), used by the client's
+  `dealOpeningHand` and the server's `dealOpening`. It makes one uniform
+  pick among the tiles a draw may take, then shuffles the rack
+  (`shuffleRack`, the same Fisher-Yates). Rules' `refillHand` takes the
+  turn's swapped tiles (`swapped`) and leaves one copy of each out of
+  every draw, with the same fallback; the client's `endTurn` works them
+  out from the chest as the turn began (`returnedTiles`), and the server's
+  `takeTurn` passes the turn's `returned`.
+
 ### Winning a match (Steam build, traced 2026-11-17)
 
 How a two-player game decides who's won, from the Steam exe, with the

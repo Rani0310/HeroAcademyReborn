@@ -895,6 +895,9 @@ export async function loadSettings(url: string): Promise<GameSettings> {
     // The original's bool parser (0x41d1c0) takes "true" and "false" and
     // leaves anything else at the default, which is on (0x4a87e9).
     useVictoryHealthPool: childText(root, "useVictoryHealthPool") !== "false",
+    // The units forced into an opening rack; the original's default for a
+    // missing tag is 3 too (0x4a87f6).
+    initialUnitWeighting: childInt(root, "initialUnitWeighting", 3),
   };
 }
 
