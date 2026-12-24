@@ -15,6 +15,7 @@ import {
   gamesVersion,
   listGames,
   openGame,
+  seenEnding,
   startGame,
   sweepGames,
   takeTurn,
@@ -145,6 +146,8 @@ describe("games", () => {
           outcome: null,
           winner: null,
           you: 0,
+          // Nothing to see of a game going.
+          notify: false,
           players: [
             { seat: 0, nickname: "Ada_99", team: "darkelves" },
             { seat: 1, nickname: "Bob-the-Brave", team: null },
@@ -436,6 +439,7 @@ describe("games", () => {
         outcome: null,
         winner: null,
         you: 0,
+        notify: false,
         players: [adasSeat],
       };
       assert.deepEqual(waiting, game);
@@ -1632,6 +1636,159 @@ describe("games", () => {
         ).ok,
       );
       assert.ok(justNow((await stored(won.id))!.ended_at));
+    });
+  });
+
+  describe("seeing how a game ended (notify, seenEnding)", () => {
+    const BOBS: Tiles = {
+      rack: ["orc", "axe", null],
+      deck: ["witch", "spear"],
+    };
+    /** Each side's crystal, Ada's knight and Bob's axe: both sides still in. */
+    const BOTH_IN = [
+      unit(1, 0, "MediumCrystal", 2, 0),
+      unit(3, 1, "MediumCrystal", 6, 0),
+      unit(5, 0, "knight", 3, 2),
+      unit(6, 1, "axe", 5, 2),
+    ];
+    const without = (id: number) => BOTH_IN.filter((one) => one.id !== id);
+
+    /** Ada's game with Bob, which Bob has accepted: his turn first. */
+    async function accepted(): Promise<Game> {
+      const game = await started(ada, "Bob-the-Brave");
+      assert.ok((await acceptGame(db, bob.id, game.id, "orcs", BOBS)).ok);
+      return game;
+    }
+    /** `who` takes their turn in `game`, leaving the board with `units`. */
+    const turn = (who: Account, game: Game, units = BOTH_IN) =>
+      takeTurn(
+        db,
+        who.id,
+        game.id,
+        {
+          rack: who === bob ? BOBS.rack : TILES.rack,
+          returned: [],
+          board: { units, ap: 0 },
+          actions: [],
+        },
+        DATA,
+        () => 0,
+      );
+    /** Whether Ada and Bob each have still to see how `game` ended, as each sees it. */
+    const toSee = async (game: Game) =>
+      Promise.all(
+        [ada, bob].map(
+          async (who) => (await findGame(db, who.id, game.id))!.notify,
+        ),
+      );
+
+    it("leaves the other player to see a turn that wins the game, whoever it's won by - not the one who sent it, who saw it end", async () => {
+      const bobWins = await accepted();
+      const won = await turn(bob, bobWins, without(1));
+      assert.ok(won.ok);
+      assert.equal(won.game.winner, 1);
+      assert.equal(won.game.notify, false, "Bob sent it");
+      assert.deepEqual(await toSee(bobWins), [true, false]);
+      assert.equal(
+        (await listGames(db, ada.id)).find((one) => one.id === bobWins.id)!
+          .notify,
+        true,
+      );
+      assert.equal(
+        (await openGame(db, ada.id, bobWins.id, KEEPS))!.game.notify,
+        true,
+      );
+
+      // Bob's turn leaves his own crystal gone: Ada won, and she's to see it.
+      const bobLoses = await accepted();
+      const lost = await turn(bob, bobLoses, without(3));
+      assert.ok(lost.ok);
+      assert.equal(lost.game.winner, 0);
+      assert.deepEqual(await toSee(bobLoses), [true, false]);
+
+      // And Ada's winning turn leaves Bob to see it.
+      const adaWins = await accepted();
+      assert.ok((await turn(bob, adaWins)).ok);
+      assert.ok((await turn(ada, adaWins, without(3))).ok);
+      assert.deepEqual(await toSee(adaWins), [false, true]);
+    });
+
+    it("leaves nothing to see of a game going, a turn that doesn't win it, one declined or one timed out", async () => {
+      const game = await accepted();
+      assert.deepEqual(await toSee(game), [false, false]);
+      assert.ok((await turn(bob, game)).ok);
+      assert.ok((await turn(ada, game)).ok);
+      assert.deepEqual(await toSee(game), [false, false]);
+
+      const declined = await started(ada, "Bob-the-Brave");
+      assert.ok((await declineGame(db, bob.id, declined.id)).ok);
+      assert.deepEqual(await toSee(declined), [false, false]);
+
+      const timedOut = await accepted();
+      assert.ok((await turn(bob, timedOut)).ok);
+      await db.query(
+        "UPDATE games SET last_turn_at = now() - '8 days'::interval WHERE id = $1",
+        [timedOut.id],
+      );
+      assert.deepEqual(await sweepGames(db), [timedOut.id]);
+      assert.equal((await findGame(db, ada.id, timedOut.id))!.winner, 1);
+      assert.deepEqual(await toSee(timedOut), [false, false]);
+    });
+
+    it("notes once a player's seen it: only them, as often as they say so - a change to the game the first time, for their lists to hear it's moved, and none after", async () => {
+      const game = await accepted();
+      assert.ok((await turn(bob, game, without(1))).ok);
+      const versions = async () =>
+        Promise.all([ada, bob].map((who) => gamesVersion(db, who.id)));
+      const before = await versions();
+
+      assert.deepEqual(await seenEnding(db, ada.id, game.id), { ok: true });
+      assert.deepEqual(await toSee(game), [false, false]);
+      const after = await versions();
+      assert.ok(after[0]! > before[0]!, "Ada's games moved on");
+      assert.deepEqual(await seenEnding(db, ada.id, game.id), { ok: true });
+      assert.deepEqual(await versions(), after);
+
+      // One with nothing to see is fine too, and stays so, with no change.
+      const going = await accepted();
+      const at = await gamesVersion(db, bob.id);
+      assert.deepEqual(await seenEnding(db, bob.id, going.id), { ok: true });
+      assert.deepEqual(await toSee(going), [false, false]);
+      assert.equal(await gamesVersion(db, bob.id), at);
+    });
+
+    it("clears only the player's own: their opponent's still to see theirs", async () => {
+      const game = await accepted();
+      assert.ok((await turn(bob, game, without(1))).ok);
+      // Both left to see it, as nothing else does.
+      await db.query("UPDATE game_players SET notify = true WHERE game_id = $1", [
+        game.id,
+      ]);
+      assert.deepEqual(await seenEnding(db, bob.id, game.id), { ok: true });
+      assert.deepEqual(await toSee(game), [true, false]);
+    });
+
+    it("refuses a game that isn't the player's: someone else's, one that isn't a game, or one they cancelled - changing nothing", async () => {
+      const game = await accepted();
+      assert.ok((await turn(bob, game, without(1))).ok);
+      for (const [who, id] of [
+        [cy, game.id],
+        [ada, "no-such-game"],
+      ] as const) {
+        assert.deepEqual(await seenEnding(db, who.id, id), {
+          ok: false,
+          problem: "no-such-game",
+        });
+      }
+      assert.deepEqual(await toSee(game), [true, false]);
+
+      const found = await findOpponent(db, cy.id, "humans", 1, TILES);
+      assert.ok(found.ok);
+      assert.ok((await cancelGame(db, cy.id, found.game.id)).ok);
+      assert.deepEqual(await seenEnding(db, cy.id, found.game.id), {
+        ok: false,
+        problem: "no-such-game",
+      });
     });
   });
 

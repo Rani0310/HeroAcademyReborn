@@ -95,6 +95,7 @@ function game(changes: Partial<OnlineGame> = {}): OnlineGame {
     complete: false,
     outcome: null,
     winner: null,
+    notify: false,
     you: 0,
     players: [
       { seat: 0, nickname: "Ada_99", team: "orcs" },
@@ -180,6 +181,20 @@ test("sectionOf: the player's turn first, then waiting on the opponent, then fin
   equal(sectionOf(game({ you: 1, turn: 1 })), 0);
   equal(sectionOf(game({ complete: true })), 2);
   equal(sectionOf(game({ complete: true, turn: 1 })), 2);
+});
+
+test("sectionOf: a game won on the opponent's turn stays with the player's turn till they've opened it to see it end, whoever's turn it was - lost or won", () => {
+  const won = (winner: number) =>
+    game({ complete: true, outcome: "won", winner, turn: 1, notify: true });
+  equal(sectionOf(won(1)), 0);
+  equal(sectionOf(won(0)), 0);
+  equal(sectionOf({ ...won(1), notify: false }), 2);
+  deepEqual(
+    listRows([won(1), { ...won(1), id: "g-2", notify: false }]).map((rows) =>
+      rows.flatMap((row) => (row.kind === "game" ? [row.game.id] : [])),
+    ),
+    [["g-1"], [], ["g-2"]],
+  );
 });
 
 test("listRows: a new player's list is Create Your First Game and Start a Game!", () => {
