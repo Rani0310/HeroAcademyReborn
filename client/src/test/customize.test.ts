@@ -6,9 +6,10 @@ import {
   createCustomizeScreen,
   loadUniformColors,
   type CustomizeLevel,
+  type UniformColors,
 } from "../customize.js";
+import type { Colors } from "../online.js";
 import { loadStrings } from "../strings.js";
-import type { Route } from "../routes.js";
 import { TOAST_MS } from "../toast.js";
 
 const STRINGS_URL = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
@@ -90,23 +91,42 @@ afterEach(() => {
   clearStorage();
 });
 
-/** What loadUniformColors loads, from the files above - the swatch fill only if `fill`. */
-async function loaded(fill = true): Promise<HTMLImageElement> {
+const NO_PICKS: Colors = { home: null, away: null };
+
+/** What loadUniformColors loads, from the files above and the server's `picks` - the swatch fill only if `fill`. */
+async function loaded(
+  picks: Colors = NO_PICKS,
+  fill = true,
+): Promise<UniformColors> {
   restoreFetch = mockFetch({ [COLORS_URL]: COLORS });
   restoreImg = mockImages(fill ? { [SWATCH_URL]: { w: 50, h: 50 } } : {});
-  return loadUniformColors();
+  return loadUniformColors(async () => picks);
 }
 
-/** A Customize screen showing `level`, every route it opened, its backs, and the press sounds it asked for. */
-function screenFor(level: CustomizeLevel) {
+/**
+ * A Customize screen showing `level`: how many times Uniform Color asked to
+ * open (answering `openAnswer`), each set of picks it asked to save (each
+ * answered by calling its `answer`), its backs, and the press sounds it
+ * asked for.
+ */
+function screenFor(level: CustomizeLevel, openAnswer?: string) {
   setBody(TEMPLATE);
   const played: string[] = [];
-  const opened: Route[] = [];
+  let opens = 0;
+  const saves: { picks: Colors; answer: (problem?: string) => void }[] = [];
   let backs = 0;
   const screen = createCustomizeScreen(
     document.getElementById("customize-template") as HTMLTemplateElement,
     level,
-    { open: (route) => opened.push(route), back: () => backs++ },
+    {
+      openColors: async () => {
+        opens++;
+        return openAnswer;
+      },
+      saveColors: (picks) =>
+        new Promise((answer) => saves.push({ picks, answer })),
+      back: () => backs++,
+    },
     (name) => played.push(name),
   );
   const find = (selector: string) =>
@@ -133,7 +153,8 @@ function screenFor(level: CustomizeLevel) {
   return {
     screen,
     played,
-    opened,
+    opens: () => opens,
+    saves,
     backs: () => backs,
     find,
     sections,
@@ -142,10 +163,13 @@ function screenFor(level: CustomizeLevel) {
   };
 }
 
-/** The Uniform Colors screen, drawn with what loadUniformColors loaded. */
-async function colors() {
-  return screenFor({ section: "color", swatchFill: await loaded() });
+/** The Uniform Colors screen, drawn with what loadUniformColors loaded for the server's `picks`. */
+async function colors(picks?: Colors) {
+  return screenFor({ section: "color", loaded: await loaded(picks) });
 }
+
+/** Lets a save's answer run. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // --- the section menu ----------------------------------------------------
 
@@ -165,13 +189,13 @@ test("the sections: the original's four, labelled from its own strings, over the
 
 test("the sections: Uniform Color opens Uniform Colors; the unbuilt three say so instead, and the message fades - every press sounds", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
-  const { screen, played, opened, find, sections } = screenFor({
+  const { screen, played, opens, find, sections } = screenFor({
     section: null,
   });
   const [teams, avatars, color, taunts] = sections();
 
   color!.click();
-  deepEqual(opened, [{ screen: "customize", section: "color" }]);
+  equal(opens(), 1);
 
   const toast = find(".toast");
   ok(!toast.classList.contains("visible"));
@@ -188,12 +212,20 @@ test("the sections: Uniform Color opens Uniform Colors; the unbuilt three say so
   taunts!.click();
   equal(toast.textContent, "Taunts aren't built yet.");
   ok(toast.classList.contains("visible"));
-  equal(opened.length, 1);
+  equal(opens(), 1);
   deepEqual(played, Array(4).fill(SELECT_SOUND));
 
   mock.timers.tick(TOAST_MS);
   ok(!toast.classList.contains("visible"));
   screen.dispose!();
+});
+
+test("the sections: Uniform Color says what the app says about opening it - a sign-in that didn't work out", async () => {
+  const { find, sections } = screenFor({ section: null }, "Sign-in cancelled.");
+  sections()[2]!.click();
+  await settle();
+  equal(find(".toast").textContent, "Sign-in cancelled.");
+  ok(find(".toast").classList.contains("visible"));
 });
 
 test("the sections: back goes back, help explains what the screen does, each with the press sound", () => {
@@ -219,12 +251,23 @@ test("dispose stops a toast's pending fade", () => {
 
 // --- the Uniform Colors screen -------------------------------------------
 
-test("loadUniformColors: PlayerColors.xml's palettes and the swatch fill; a fill that won't load fails it - a missing asset is surfaced, not papered over", async () => {
-  const fill = await loaded();
+test("loadUniformColors: PlayerColors.xml's palettes, the swatch fill and the player's picks; a fill that won't load fails it - a missing asset is surfaced, not papered over - as do picks that can't be fetched", async () => {
+  const { fill, picks } = await loaded({ home: "Cyan", away: null });
   equal(fill.src, SWATCH_URL);
+  deepEqual(picks, { home: "Cyan", away: null });
   restoreFetch!();
   restoreImg!();
-  await rejects(loaded(false), /swatch art not found/);
+  await rejects(loaded(NO_PICKS, false), /swatch art not found/);
+  restoreFetch!();
+  restoreImg!();
+  restoreFetch = mockFetch({ [COLORS_URL]: COLORS });
+  restoreImg = mockImages({ [SWATCH_URL]: { w: 50, h: 50 } });
+  await rejects(
+    loadUniformColors(async () => {
+      throw new Error("Not logged in.");
+    }),
+    /Not logged in/,
+  );
 });
 
 test("colors: a row per side, the palette's first color free and the rest boxed, over the color-selector art", async () => {
@@ -269,8 +312,21 @@ test("colors: the card shows the game's own always-unlocked default avatar", asy
   equal(find(".customize-avatar-caption").textContent, "Current Avatar");
 });
 
-test("colors: picking a swatch lights it, unlights the old one, and remembers it, with the press sound", async () => {
-  const { played, swatches, swatchNamed } = await colors();
+test("colors: lit from the player's picks as the server has them", async () => {
+  const { swatches } = await colors({ home: "Purple", away: "Green" });
+  deepEqual(swatches(0), [
+    ["Blue", false, false],
+    ["Purple", true, true],
+    ["Cyan", true, false],
+  ]);
+  deepEqual(swatches(1), [
+    ["Red", false, false],
+    ["Green", true, true],
+  ]);
+});
+
+test("colors: picking a swatch lights it at once, unlights the old one, and keeps it on the player's account, both sides at once, with the press sound - nothing in the browser", async () => {
+  const { played, saves, swatches, swatchNamed } = await colors();
 
   swatchNamed(0, "Cyan").click();
 
@@ -285,38 +341,44 @@ test("colors: picking a swatch lights it, unlights the old one, and remembers it
     ["Green", true, false],
   ]);
   deepEqual(played, [SELECT_SOUND]);
+  deepEqual(
+    saves.map((save) => save.picks),
+    [{ home: "Cyan", away: null }],
+  );
+  saves[0]!.answer();
+  await settle();
+  equal(swatches(0)[2]![2], true, "still lit, kept");
 
-  // Remembered: a fresh screen comes up on Cyan.
-  const again = screenFor({ section: "color", swatchFill: await loaded() });
-  equal(again.swatches(0)[2]![2], true);
-});
-
-test("colors: each side is picked independently", async () => {
-  const { swatches, swatchNamed } = await colors();
-
+  // The next pick sends both sides, the earlier one kept.
   swatchNamed(1, "Green").click();
-  deepEqual(swatches(1), [
-    ["Red", false, false],
-    ["Green", true, true],
-  ]);
-  equal(swatches(0)[0]![2], true); // home still on its default
+  deepEqual(saves[1]!.picks, { home: "Cyan", away: "Green" });
+  equal(localStorage.length, 0);
 });
 
-test("colors: shown again, the rows catch up with picks changed while it was covered - another tab's, say", async () => {
-  const { screen, swatches } = await colors();
-  localStorage.setItem("heroacademy:color:0", "Purple");
-  localStorage.setItem("heroacademy:color:1", "Green");
-  equal(swatches(0)[1]![2], false); // not until it's shown
-  screen.onShow!();
-  deepEqual(swatches(0), [
-    ["Blue", false, false],
-    ["Purple", true, true],
-    ["Cyan", true, false],
-  ]);
-  deepEqual(swatches(1), [
-    ["Red", false, false],
-    ["Green", true, true],
-  ]);
+test("colors: a pick the server won't keep says why, and both rows go back to the last picks it kept", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { saves, find, swatches, swatchNamed } = await colors({
+    home: "Purple",
+    away: null,
+  });
+  swatchNamed(0, "Cyan").click();
+  saves[0]!.answer();
+  await Promise.resolve();
+  swatchNamed(1, "Green").click();
+  swatchNamed(0, "Blue").click();
+  deepEqual(saves[2]!.picks, { home: "Blue", away: "Green" });
+  saves[2]!.answer("Failed to connect to the server.");
+  await Promise.resolve();
+  equal(find(".toast").textContent, "Failed to connect to the server.");
+  // Back to Cyan and Red, as last kept.
+  deepEqual(
+    swatches(0).map(([, , lit]) => lit),
+    [false, false, true],
+  );
+  deepEqual(
+    swatches(1).map(([, , lit]) => lit),
+    [true, false],
+  );
 });
 
 test("colors: back goes back, help explains the screen, each with the press sound", async () => {
@@ -349,7 +411,7 @@ test("colors: a page with no 2D context still draws pickable swatches", async ()
 test("colors: a load that failed says why, and draws no swatches; back still goes back", () => {
   const { screen, backs, find } = screenFor({
     section: "color",
-    swatchFill: new Error("swatch art not found: x.png"),
+    loaded: new Error("swatch art not found: x.png"),
   });
   equal(
     find(".toast").textContent,

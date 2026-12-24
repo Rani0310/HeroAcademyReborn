@@ -26,6 +26,13 @@ export type GamePlayer = {
   nickname: string;
   /** Their civs.xml team, or null until they've accepted and picked one. */
   team: string | null;
+  /**
+   * The uniform colour they wear in it, by its PlayerColors.xml name: their
+   * home pick in seat 0, their away pick in seat 1 - as they have it now,
+   * so a pick changed mid-game shows at once. Null is that side's first
+   * colour, the one every player starts with.
+   */
+  color: string | null;
 };
 
 /** A game, as one of its players sees it. */
@@ -779,8 +786,11 @@ async function gamesOf(
     [accountId, id],
   );
   const { rows: players } = await db.query<PlayerRow>(
-    `SELECT p.game_id, p.seat, a.nickname, p.team
+    `SELECT p.game_id, p.seat, a.nickname, p.team,
+            CASE p.seat WHEN 0 THEN c.home_color ELSE c.away_color END
+              AS color
      FROM game_players p JOIN accounts a ON a.id = p.account_id
+       LEFT JOIN player_customization c ON c.account_id = p.account_id
      WHERE p.game_id = ANY($1) ORDER BY p.seat`,
     [games.map((game) => game.id)],
   );
@@ -798,6 +808,11 @@ async function gamesOf(
     you: game.you,
     players: players
       .filter((player) => player.game_id === game.id)
-      .map(({ seat, nickname, team }) => ({ seat, nickname, team })),
+      .map(({ seat, nickname, team, color }) => ({
+        seat,
+        nickname,
+        team,
+        color,
+      })),
   }));
 }

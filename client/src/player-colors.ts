@@ -16,10 +16,11 @@
 // puppet-loader.ts, which loads the masks and puts the tinted copy into
 // the pose right behind the part it belongs to.
 //
-// Which colour a player gets is a per-browser choice for now (localStorage,
-// same as progress.ts), defaulting to the palette's first entry. That is
-// the seam a real account is meant to replace: once players log in,
-// setPlayerColorName() becomes a write to the profile instead.
+// Which colour each side wears is the board's to say (ColorPicks): an
+// online game's players' own picks, kept on their accounts by the games
+// server (the Customize screen sets them), or the signed-in player's home
+// pick for a challenge. A side with no pick wears its palette's first
+// entry. Nothing is kept in the browser.
 
 import {
   attrInt,
@@ -42,8 +43,6 @@ export interface PlayerColor {
 // loadPlayerColors() runs, which leaves units untinted rather than
 // guessing at a colour.
 const palettes: PlayerColor[][] = [[], []];
-
-const STORAGE_PREFIX = "heroacademy:color:";
 
 function readPalette(root: Element, side: string): PlayerColor[] {
   return children(requiredChild(root, side), "color").map((el) => ({
@@ -70,34 +69,27 @@ export function colorChoices(player: number): PlayerColor[] {
   return palettes[player] ?? [];
 }
 
-/** The colour `player` has picked, or the palette's default (its first entry). Null when there is no palette for that player - poseAt() then draws the art untinted. */
-export function playerColor(player: number): PlayerColor | null {
-  const palette = colorChoices(player);
-  if (palette.length === 0) return null;
-  const chosen = storedName(player);
-  return palette.find((c) => c.name === chosen) ?? palette[0];
-}
+/**
+ * Each side's uniform pick on a board, by its PlayerColors.xml name
+ * ("Cyan"), indexed by side; null, or nothing at all, for the palette's
+ * first.
+ */
+export type ColorPicks = readonly (string | null)[];
 
 /**
- * Remembers `player`'s pick by its PlayerColors.xml name ("Cyan"). A name
- * that isn't in that player's palette is simply never matched by
- * playerColor(), which falls back to the default - no validation here, so
- * a palette that gains entries later still resolves an old pick.
+ * The colour `player`'s side wears: its pick in `picks`, or the palette's
+ * default (its first entry) for none - or for a name the palette doesn't
+ * have, so a palette that loses entries later still draws an old pick.
+ * Null when there is no palette for that side - poseAt() then draws the
+ * art untinted.
  */
-export function setPlayerColorName(player: number, name: string): void {
-  try {
-    localStorage.setItem(STORAGE_PREFIX + player, name);
-  } catch {
-    // no persistence available - the pick just won't outlive the page
-  }
-}
-
-function storedName(player: number): string | null {
-  try {
-    return localStorage.getItem(STORAGE_PREFIX + player);
-  } catch {
-    return null; // private browsing etc. can throw on storage access
-  }
+export function playerColor(
+  player: number,
+  picks: ColorPicks = [],
+): PlayerColor | null {
+  const palette = colorChoices(player);
+  if (palette.length === 0) return null;
+  return palette.find((c) => c.name === picks[player]) ?? palette[0];
 }
 
 /**

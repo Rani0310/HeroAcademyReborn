@@ -24,7 +24,7 @@ import {
   loadUnitSounds,
 } from "./data-loader.js";
 import { loadStrings } from "./strings.js";
-import { loadPlayerColors } from "./player-colors.js";
+import { loadPlayerColors, type ColorPicks } from "./player-colors.js";
 import { loadTexture, loadTextureManifest } from "./puppet-loader.js";
 import type {
   BoardObserver,
@@ -238,6 +238,8 @@ export interface GameOptions {
   player?: number;
   /** The other side's civ, for an online game (see GameController). */
   opponentCivName?: string;
+  /** Each side's uniform colour, for its units and banner (see GameController's options.colors). */
+  colors?: ColorPicks;
   /** The two players' nicknames, for an online game's banners (see GameController). */
   playerName?: string;
   opponentName?: string;
@@ -420,6 +422,7 @@ export async function startGame(
             : "ready",
       player: options.player,
       opponentCivName: options.opponentCivName,
+      colors: options.colors,
       playerName: options.playerName,
       opponentName: options.opponentName,
       challenge: matchBoard === undefined,

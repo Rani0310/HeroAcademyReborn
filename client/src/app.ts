@@ -32,14 +32,17 @@ import {
   cancelOnlineGame,
   activeGamesWith,
   declineOnlineGame,
+  fetchColors,
   findRandomOpponent,
   listOnlineGames,
   lookUpPlayer,
   openOnlineGame,
+  saveColors,
   sendOnlineTurn,
   startOnlineGame,
   waitForGames,
   type Answer,
+  type Colors,
   type OnlineGame,
   type OpenedGame,
 } from "./online.js";
@@ -53,7 +56,11 @@ import { lookupString } from "./strings.js";
 import { PATHS } from "./config.js";
 import { createSettingsScreen } from "./settings.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
-import { createCustomizeScreen, loadUniformColors } from "./customize.js";
+import {
+  createCustomizeScreen,
+  loadUniformColors,
+  type CustomizeLevel,
+} from "./customize.js";
 import { createBoardScreen } from "./board-screen.js";
 import type { LastTurn } from "./game-controller.js";
 import type { StartGame } from "./board-screen.js";
@@ -121,7 +128,26 @@ export function startApp(
     rememberPlayer(result.player);
     rememberTokens(result.tokens);
     watchGames();
+    learnColors();
     return undefined;
+  };
+
+  /**
+   * The signed-in player's uniform colours as the server last gave them,
+   * for a challenge's board to dress their side in: null until it has,
+   * and once they've signed out. Asked for as they sign in (learnColors)
+   * and kept up to date by Uniform Colors, so no board ever waits on the
+   * server for them - a challenge plays on with the defaults until then.
+   */
+  let knownColors: Colors | null = null;
+
+  /** Asks the server for the signed-in player's colours, for knownColors. */
+  const learnColors = () => {
+    void fetchColors(browserSignInDeps()).then((answer) => {
+      if (!answer.ok) signOutIf(answer);
+      // Not if they've signed out while it asked.
+      else if (player) knownColors = answer.value;
+    });
   };
 
   /**
@@ -243,6 +269,7 @@ export function startApp(
       player = null;
       forgetPlayer();
       stopWatchingGames();
+      knownColors = null;
     }
   };
 
@@ -462,6 +489,7 @@ export function startApp(
               player = null;
               forgetPlayer();
               stopWatchingGames();
+              knownColors = null;
             },
             soundOn,
             // As the original's soundButtonPressed (0x25bd30): off, the
@@ -513,6 +541,11 @@ export function startApp(
               // The banners name the two players.
               playerName: me.nickname,
               opponentName: opponent.nickname,
+              // Each in the uniform they picked: home's in seat 0, away's
+              // in seat 1.
+              colors: [0, 1].map(
+                (seat) => players.find((p) => p.seat === seat)!.color,
+              ),
               tiles: game.tiles!,
               lastTurn: game.board as unknown as LastTurn | null,
               // A finished game is nobody's turn (the original's turn
@@ -703,26 +736,56 @@ export function startApp(
           },
           playPressSound,
         );
-      case "customize":
+      case "customize": {
         // Its labels come out of the string table, which loads with the
         // menu.
         await menu;
-        return createCustomizeScreen(
-          template("customize-template"),
-          route.section === null
+        // The picks are kept on the player's account, so Uniform Colors
+        // is theirs: fetched behind "Loading...". Signed out, its address
+        // shows the sections in its place, whose Uniform Color signs in.
+        const level: CustomizeLevel =
+          route.section === null || !player
             ? { section: null }
             : {
                 section: "color",
-                swatchFill: await loadUniformColors().catch(
-                  (error: Error) => error,
-                ),
-              },
+                loaded: await hud
+                  .during(
+                    loadUniformColors(async () => {
+                      const answer = await fetchColors(browserSignInDeps());
+                      if (answer.ok) return (knownColors = answer.value);
+                      signOutIf(answer);
+                      throw new Error(answer.message);
+                    }),
+                    "Loading...",
+                  )
+                  .catch((error: Error) => error),
+              };
+        return createCustomizeScreen(
+          template("customize-template"),
+          level,
           {
-            open: (next) => void stack.push(next),
+            // Signed out, signing in comes first, as for Play.
+            openColors: async () => {
+              const problem = player ? undefined : await signInHere("sign-in");
+              if (player) {
+                void stack.push({ screen: "customize", section: "color" });
+              }
+              return problem;
+            },
+            saveColors: async (picks) => {
+              const answer = await saveColors(browserSignInDeps(), picks);
+              if (answer.ok) {
+                knownColors = answer.value;
+                return undefined;
+              }
+              signOutIf(answer);
+              return answer.message;
+            },
             back: () => void stack.back(),
           },
           playPressSound,
         );
+      }
       case "board":
       case "match":
         // The indicator's label comes out of the string table, which loads
@@ -736,7 +799,11 @@ export function startApp(
           createBoardScreen(
             template("board-template"),
             route.screen === "board"
-              ? { puzzleId: route.puzzle }
+              ? // The player's side in their home uniform, if it's in.
+                {
+                  puzzleId: route.puzzle,
+                  colors: [knownColors?.home ?? null, null],
+                }
               : { matchBoard: route.board, civName: route.team },
             boardActions,
             startBoard,
@@ -756,7 +823,10 @@ export function startApp(
     (event) => void stack.popState(event.state),
   );
   // Signed in from before, the player's games are watched from the start.
-  if (player) watchGames();
+  if (player) {
+    watchGames();
+    learnColors();
+  }
   const first = routeFromSearch(location.search);
   // Signed out, your games' address opens the home screen, whose Play
   // signs in: the sign-in window can only open for a press.

@@ -79,8 +79,55 @@ export interface OnlineGame {
   winner: number | null;
   /** The asking player's own seat. */
   you: number;
-  /** Both players - or only the player asking, while the game's waiting for a random opponent. */
-  players: { seat: number; nickname: string; team: string | null }[];
+  /**
+   * Both players - or only the player asking, while the game's waiting for
+   * a random opponent - each with the uniform colour they wear in it: by
+   * its PlayerColors.xml name, their home pick in seat 0 and their away
+   * pick in seat 1, or null for that side's first.
+   */
+  players: {
+    seat: number;
+    nickname: string;
+    team: string | null;
+    color: string | null;
+  }[];
+}
+
+/**
+ * A player's uniform colours, as the server keeps them on their account:
+ * by their PlayerColors.xml names, the one they wear at home and the one
+ * away, each null for that side's first.
+ */
+export interface Colors {
+  home: string | null;
+  away: string | null;
+}
+
+/** The signed-in player's uniform colours. */
+export function fetchColors(deps: ServerDeps): Promise<Answer<Colors>> {
+  return call(
+    deps,
+    "/colors",
+    {},
+    (body) => (body as { colors: Colors }).colors,
+  );
+}
+
+/** Sets the signed-in player's uniform colours, both at once: what the server kept, or why not. */
+export function saveColors(
+  deps: ServerDeps,
+  colors: Colors,
+): Promise<Answer<Colors>> {
+  return call(
+    deps,
+    "/colors",
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(colors),
+    },
+    (body) => (body as { colors: Colors }).colors,
+  );
 }
 
 /** The player's games, the latest turn (or newest game) first. */

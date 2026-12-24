@@ -4,7 +4,9 @@
 //   the sections     - the four the original offers: Heroic Teams,
 //                      Avatars, Uniform Color, Taunts
 //   Uniform Colors   - where the player picks their home and away uniform
-//                      out of PlayerColors.xml (section "color")
+//                      out of PlayerColors.xml (section "color"), kept on
+//                      their account by the games server - so they have to
+//                      be signed in, and their opponents see the picks
 //
 // Only Uniform Color leads anywhere real. The other three are toasts, the
 // way the home screen's unbuilt buttons are: an avatar is shown on a
@@ -20,12 +22,11 @@ import {
   colorChoices,
   loadPlayerColors,
   playerColor,
-  setPlayerColorName,
   tintedMask,
   type PlayerColor,
 } from "./player-colors.js";
 import { PATHS } from "./config.js";
-import type { Route } from "./routes.js";
+import type { Colors } from "./online.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
 
@@ -58,18 +59,30 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
+/** What the Uniform Colors screen draws: the swatch fill, and the player's picks as the server has them. */
+export interface UniformColors {
+  fill: HTMLImageElement;
+  picks: Colors;
+}
+
 /**
  * Loads what the Uniform Colors screen draws with: PlayerColors.xml's
- * palettes, and the swatch fill they're tinted onto. The fill is the one
+ * palettes, the swatch fill they're tinted onto, and the player's picks,
+ * through `fetchPicks` (app.ts asks the games server). The fill is the one
  * asset that screen cannot draw with CSS, so a miss is a real missing
  * asset, and fails the load rather than being papered over with a flat
- * rectangle.
+ * rectangle; picks that can't be fetched fail it too.
  */
-export async function loadUniformColors(): Promise<HTMLImageElement> {
-  await loadPlayerColors(PATHS.playerColors);
-  const fill = await loadImage(SWATCH_FILL);
+export async function loadUniformColors(
+  fetchPicks: () => Promise<Colors>,
+): Promise<UniformColors> {
+  const [, fill, picks] = await Promise.all([
+    loadPlayerColors(PATHS.playerColors),
+    loadImage(SWATCH_FILL),
+    fetchPicks(),
+  ]);
   if (!fill) throw new Error(`swatch art not found: ${SWATCH_FILL}`);
-  return fill;
+  return { fill, picks };
 }
 
 /**
@@ -82,41 +95,44 @@ export async function loadUniformColors(): Promise<HTMLImageElement> {
 const DEFAULT_AVATAR = `${ASSET_ROOT}/Avatars/Knight_v0.jpg`;
 
 /**
- * The four rows, labelled with the game's own strings. `opens` is null for
- * the three that aren't built - they toast instead.
+ * The four rows, labelled with the game's own strings. `toast` is what the
+ * three that aren't built say instead; Uniform Color, with none, opens
+ * Uniform Colors.
  */
-const SECTIONS: { key: string; opens: Route | null; toast: string }[] = [
+const SECTIONS: { key: string; toast: string | null }[] = [
   {
     key: "Heroic Teams",
-    opens: null,
     toast: "Heroic Teams isn't built yet - challenges pick their own team.",
   },
   {
     key: "Avatars",
-    opens: null,
     toast:
       "Avatars aren't built yet - there's no player banner to show one on.",
   },
-  {
-    key: "Uniform Color",
-    opens: { screen: "customize", section: "color" },
-    toast: "",
-  },
-  { key: "Taunts", opens: null, toast: "Taunts aren't built yet." },
+  { key: "Uniform Color", toast: null },
+  { key: "Taunts", toast: "Taunts aren't built yet." },
 ];
 
 /**
- * Which level a screen shows: the sections, or Uniform Colors - drawn with
- * `swatchFill`, what loadUniformColors loaded, or the error it failed with,
- * which the screen then shows.
+ * Which level a screen shows: the sections, or Uniform Colors - drawn from
+ * what loadUniformColors loaded, or showing the error it failed with.
  */
 export type CustomizeLevel =
-  | { section: null }
-  | { section: "color"; swatchFill: HTMLImageElement | Error };
+  { section: null } | { section: "color"; loaded: UniformColors | Error };
 
-/** Where the screens' section buttons and back button lead. */
+/** What the screens' buttons ask the rest of the app to do. */
 export interface CustomizeActions {
-  open(route: Route): void;
+  /**
+   * Uniform Color: opens Uniform Colors - signing in first, as the picks
+   * are kept on the player's account. Answers with anything the player
+   * should be told (a sign-in that didn't work out).
+   */
+  openColors(): Promise<string | undefined>;
+  /**
+   * Keeps the player's picks on their account, both at once. Answers with
+   * why not, if they couldn't be kept.
+   */
+  saveColors(picks: Colors): Promise<string | undefined>;
   back(): void;
 }
 
@@ -158,14 +174,18 @@ export function createCustomizeScreen(
   if (level.section === null) {
     title.textContent = lookupString("Customize");
     const list = show(".customize-sections");
-    for (const { key, opens, toast: notBuilt } of SECTIONS) {
+    for (const { key, toast: notBuilt } of SECTIONS) {
       const button = document.createElement("button");
       button.className = "customize-section";
       button.textContent = lookupString(key);
       button.addEventListener("click", () => {
         pressSound(SELECT_SOUND);
-        if (opens) actions.open(opens);
-        else toast.show(notBuilt);
+        if (notBuilt) toast.show(notBuilt);
+        else {
+          void actions.openColors().then((problem) => {
+            if (problem !== undefined) toast.show(problem);
+          });
+        }
       });
       list.append(button);
     }
@@ -189,11 +209,16 @@ export function createCustomizeScreen(
     "Unlock the ability to customize your team's uniforms with any of the home and away colors.",
   );
 
-  const fill = level.swatchFill;
-  if (fill instanceof Error) {
-    toast.show(`Failed to load the customize screen: ${fill.message}`);
+  const { loaded } = level;
+  if (loaded instanceof Error) {
+    toast.show(`Failed to load the customize screen: ${loaded.message}`);
     return screen;
   }
+  const { fill } = loaded;
+  /** The picks shown, and the last the server said it kept: what a pick it refuses goes back to. */
+  let shown = loaded.picks;
+  let kept = loaded.picks;
+  const sides = ["home", "away"] as const;
   const swatchTemplate = find<HTMLTemplateElement>(
     "template.customize-swatch-template",
   );
@@ -241,7 +266,7 @@ export function createCustomizeScreen(
       group.remove();
     }
 
-    const current = playerColor(player);
+    const current = playerColor(player, [shown.home, shown.away]);
     const free = document.createElement("div");
     free.className = "customize-swatch-group";
     const boxed = document.createElement("div");
@@ -254,10 +279,7 @@ export function createCustomizeScreen(
         i === 0 ? free : boxed,
         color,
         color.name === current?.name,
-        () => {
-          setPlayerColorName(player, color.name);
-          renderRow(player);
-        },
+        () => pick(player, color.name),
       );
     });
   };
@@ -270,15 +292,30 @@ export function createCustomizeScreen(
       `.customize-color-row[data-row="${player}"] .customize-row-label`,
     ).textContent = lookupString(key);
   }
-  /**
-   * Both rows, lit from the saved picks. Drawn again every time the screen
-   * is shown: the picks are kept on this browser, so another tab may have
-   * changed them while it was covered.
-   */
   const renderRows = () => {
     renderRow(0);
     renderRow(1);
   };
+
+  /**
+   * `player`'s side picked in `name`: shown at once, then kept on their
+   * account. One the server won't keep says why, and the rows go back to
+   * the last picks it did.
+   */
+  const pick = (player: number, name: string) => {
+    shown = { ...shown, [sides[player]!]: name };
+    renderRow(player);
+    void actions.saveColors(shown).then((problem) => {
+      if (problem === undefined) {
+        kept = shown;
+        return;
+      }
+      toast.show(problem);
+      shown = kept;
+      renderRows();
+    });
+  };
+
   renderRows();
-  return { ...screen, onShow: renderRows };
+  return screen;
 }

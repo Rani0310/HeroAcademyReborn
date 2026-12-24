@@ -54,6 +54,7 @@ const DATA = {
     "spear",
   ]),
   victoryUnits: new Set(["MediumCrystal"]),
+  colors: { home: ["Blue", "Cyan"], away: ["Red", "Green"] },
 };
 
 /** A unit on a turn's board, standing at full health. */
@@ -182,6 +183,7 @@ describe("the games API", () => {
     picks = [];
     await db.query("DELETE FROM game_players");
     await db.query("DELETE FROM games");
+    await db.query("DELETE FROM player_customization");
   });
 
   afterEach(() => mock.restoreAll());
@@ -218,8 +220,8 @@ describe("the games API", () => {
       winner: null,
       you: 0,
       players: [
-        { seat: 0, nickname: "Ada_99", team: "orcs" },
-        { seat: 1, nickname: "Bob-the-Brave", team: null },
+        { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
+        { seat: 1, nickname: "Bob-the-Brave", team: null, color: null },
       ],
     });
   });
@@ -317,8 +319,8 @@ describe("the games API", () => {
     });
     assert.equal(status, 201);
     assert.deepEqual(body.game.players, [
-      { seat: 0, nickname: "Bob-the-Brave", team: "humans" },
-      { seat: 1, nickname: "Ada_99", team: null },
+      { seat: 0, nickname: "Bob-the-Brave", team: "humans", color: null },
+      { seat: 1, nickname: "Ada_99", team: null, color: null },
     ]);
     const { rows } = await db.query(
       "SELECT rematch_of FROM games WHERE id = $1",
@@ -412,7 +414,7 @@ describe("the games API", () => {
     assert.equal(waiting.board, 4);
     assert.equal(picks.at(-1), 7);
     assert.deepEqual(waiting.players, [
-      { seat: 0, nickname: "Ada_99", team: "humans" },
+      { seat: 0, nickname: "Ada_99", team: "humans", color: null },
     ]);
     assert.deepEqual((await heard).body.games, [waiting]);
     assert.ok(Date.now() - asked < 1000, "as soon as it's waiting");
@@ -439,8 +441,8 @@ describe("the games API", () => {
     assert.equal(game.you, 1);
     assert.equal(game.turn, 1);
     assert.deepEqual(game.players, [
-      { seat: 0, nickname: "Ada_99", team: "humans" },
-      { seat: 1, nickname: "Bob-the-Brave", team: "orcs" },
+      { seat: 0, nickname: "Ada_99", team: "humans", color: null },
+      { seat: 1, nickname: "Bob-the-Brave", team: "orcs", color: null },
     ]);
     assert.deepEqual((await adas).body.games, [
       { ...game, you: 0 },
@@ -658,6 +660,8 @@ describe("the games API", () => {
       ["/games/some-game/cancel", "GET", "POST"],
       ["/games/some-game/turn", "GET", "POST"],
       ["/matchmaking", "GET", "POST"],
+      ["/colors", "POST", "GET, PUT"],
+      ["/colors", "DELETE", "GET, PUT"],
     ]) {
       const response = await call(path, ada, { method });
       assert.equal(response.status, 405, `${method} ${path}`);
@@ -691,8 +695,8 @@ describe("the games API", () => {
         ...body.game,
         you: 1,
         players: [
-          { seat: 0, nickname: "Ada_99", team: "humans" },
-          { seat: 1, nickname: "Bob-the-Brave", team: "orcs" },
+          { seat: 0, nickname: "Ada_99", team: "humans", color: null },
+          { seat: 1, nickname: "Bob-the-Brave", team: "orcs", color: null },
         ],
       },
     });
@@ -1558,6 +1562,118 @@ describe("the games API", () => {
     assert.equal(asked.headers.get("access-control-allow-methods"), "GET");
   });
 
+  /** Sets `account`'s colours to `body` (a string sent as it is). */
+  const putColors = (account: Account | null, body: unknown) =>
+    call("/colors", account, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+
+  it("keeps each player's uniform colours: none picked to start with, then whatever they set, each side from its own PlayerColors.xml palette - null back to its first", async () => {
+    const fresh = await call("/colors", ada);
+    assert.equal(fresh.status, 200);
+    assert.equal(fresh.headers.get("access-control-allow-origin"), GAME_SITE);
+    assert.deepEqual(fresh.body, { colors: { home: null, away: null } });
+
+    const set = await putColors(ada, { home: "Cyan", away: "Green" });
+    assert.equal(set.status, 200);
+    assert.deepEqual(set.body, { colors: { home: "Cyan", away: "Green" } });
+    assert.deepEqual((await call("/colors", ada)).body, {
+      colors: { home: "Cyan", away: "Green" },
+    });
+    // Only theirs.
+    assert.deepEqual((await call("/colors", bob)).body, {
+      colors: { home: null, away: null },
+    });
+
+    await putColors(ada, { home: null, away: "Green" });
+    assert.deepEqual((await call("/colors", ada)).body, {
+      colors: { home: null, away: "Green" },
+    });
+    // Kept in player_customization: a row for Ada, made by her first pick
+    // and changed by the next - and none for Bob, who's picked nothing.
+    const { rows } = await db.query(
+      "SELECT account_id, home_color, away_color FROM player_customization",
+    );
+    assert.deepEqual(rows, [
+      { account_id: ada.id, home_color: null, away_color: "Green" },
+    ]);
+  });
+
+  it("refuses colours that aren't a home one and an away one - one from the other side's palette, none by that name, one left out - changing nothing", async () => {
+    await putColors(ada, { home: "Cyan", away: "Green" });
+    for (const body of [
+      { home: "Red", away: "Green" },
+      { home: "Cyan", away: "Blue" },
+      { home: "Gold", away: "Green" },
+      { home: "Cyan" },
+      { home: 1, away: "Green" },
+      null,
+    ]) {
+      const refused = await putColors(ada, body);
+      assert.equal(refused.status, 400, JSON.stringify(body));
+      assert.deepEqual(refused.body, {
+        error: "no-such-color",
+        message: "Those aren't a home colour and an away colour to wear.",
+      });
+    }
+    const garbled = await putColors(ada, "{not json");
+    assert.equal(garbled.status, 400);
+    assert.equal(garbled.body.error, "bad-request");
+    assert.deepEqual((await call("/colors", ada)).body, {
+      colors: { home: "Cyan", away: "Green" },
+    });
+  });
+
+  it("keeps no one's colours who isn't signed in, and lets the game's site ask first", async () => {
+    assert.equal((await call("/colors", null)).status, 401);
+    const refused = await putColors(null, { home: "Cyan", away: "Green" });
+    assert.equal(refused.status, 401);
+    assert.equal(refused.body.error, "not-signed-in");
+    const asked = await fetch(`${base}/colors`, {
+      method: "OPTIONS",
+      headers: { origin: GAME_SITE },
+    });
+    assert.equal(asked.status, 204);
+    assert.equal(asked.headers.get("access-control-allow-methods"), "GET, PUT");
+    assert.equal(asked.headers.get("access-control-allow-origin"), GAME_SITE);
+  });
+
+  it("a game's players each wear their own colour: seat 0 their home pick, seat 1 their away pick, as they have them now", async () => {
+    const { body } = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    await putColors(ada, { home: "Cyan", away: "Green" });
+    await putColors(bob, { home: "Cyan", away: "Green" });
+    const colorsIn = async (account: Account) =>
+      (await call(`/games/${body.game.id}`, account)).body.game.players.map(
+        (p: { seat: number; color: string | null }) => [p.seat, p.color],
+      );
+    // Ada made the game: home. Bob was invited: away.
+    const both = [
+      [0, "Cyan"],
+      [1, "Green"],
+    ];
+    assert.deepEqual(await colorsIn(ada), both);
+    assert.deepEqual(await colorsIn(bob), both);
+    // In the list too.
+    const listed = await call("/games", bob);
+    assert.deepEqual(
+      listed.body.games[0].players.map(
+        (p: { color: string | null }) => p.color,
+      ),
+      ["Cyan", "Green"],
+    );
+    // Changed mid-game, it shows at once.
+    await putColors(bob, { home: "Cyan", away: null });
+    assert.deepEqual(await colorsIn(ada), [
+      [0, "Cyan"],
+      [1, null],
+    ]);
+  });
+
   it("finds nothing at a players address that names no one", async () => {
     for (const path of ["/players/", "/players/a/b", "/players/%E0%A4%A"]) {
       const response = await call(path, ada);
@@ -1706,6 +1822,8 @@ describe("isApiRequest", () => {
       "/players/",
       "/players/Ada_99",
       "/players/Ada_99?x=1",
+      "/colors",
+      "/colors?x=1",
     ]) {
       assert.equal(isApiRequest(url), true, url);
     }
@@ -1716,6 +1834,8 @@ describe("isApiRequest", () => {
       "/matchmakingx",
       "/players",
       "/playersx/Ada",
+      "/colors/",
+      "/colors/home",
       "/",
       "/me",
       "/interaction/games",

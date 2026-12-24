@@ -9,11 +9,13 @@ import {
   activeGamesWith,
   declineOnlineGame,
   FAILED_TO_CONNECT,
+  fetchColors,
   findRandomOpponent,
   listOnlineGames,
   lookUpPlayer,
   NOT_LOGGED_IN,
   openOnlineGame,
+  saveColors,
   waitForGames,
   sendOnlineTurn,
   startOnlineGame,
@@ -172,8 +174,8 @@ const GAME: OnlineGame = {
   winner: null,
   you: 0,
   players: [
-    { seat: 0, nickname: "Ada_99", team: "orcs" },
-    { seat: 1, nickname: "Bob-the-Brave", team: null },
+    { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
+    { seat: 1, nickname: "Bob-the-Brave", team: null, color: null },
   ],
 };
 
@@ -535,8 +537,8 @@ test("activeGamesWith: the unfinished games against that opponent, whatever the 
       id: "g-4",
       you: 1,
       players: [
-        { seat: 0, nickname: "bob-the-brave", team: "humans" },
-        { seat: 1, nickname: "Ada_99", team: "orcs" },
+        { seat: 0, nickname: "bob-the-brave", team: "humans", color: null },
+        { seat: 1, nickname: "Ada_99", team: "orcs", color: null },
       ],
     },
     // Against someone else.
@@ -544,8 +546,8 @@ test("activeGamesWith: the unfinished games against that opponent, whatever the 
       ...GAME,
       id: "g-5",
       players: [
-        { seat: 0, nickname: "Ada_99", team: "orcs" },
-        { seat: 1, nickname: "Cyrano", team: null },
+        { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
+        { seat: 1, nickname: "Cyrano", team: null, color: null },
       ],
     },
   ];
@@ -554,4 +556,52 @@ test("activeGamesWith: the unfinished games against that opponent, whatever the 
   // The player's own nickname isn't an opponent.
   equal(activeGamesWith(games, "Ada_99"), 0);
   equal(activeGamesWith([], "Bob"), 0);
+});
+
+test("fetchColors: asks the server for the player's colours with the access token", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(() =>
+    Response.json({ colors: { home: "Cyan", away: null } }),
+  );
+  deepEqual(await fetchColors(deps), {
+    ok: true,
+    value: { home: "Cyan", away: null },
+  });
+  equal(requests[0]!.url, `${SERVER}/colors`);
+  equal(requests[0]!.init.method, undefined);
+  deepEqual(requests[0]!.init.headers, { authorization: "Bearer at-1" });
+});
+
+test("saveColors: puts both colours as JSON, and answers with what the server kept - or its words for a refusal", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(
+    () => Response.json({ colors: { home: "Cyan", away: "Green" } }),
+    () =>
+      Response.json(
+        {
+          error: "no-such-color",
+          message: "Those aren't a home colour and an away colour to wear.",
+        },
+        { status: 400 },
+      ),
+  );
+  deepEqual(await saveColors(deps, { home: "Cyan", away: "Green" }), {
+    ok: true,
+    value: { home: "Cyan", away: "Green" },
+  });
+  equal(requests[0]!.url, `${SERVER}/colors`);
+  equal(requests[0]!.init.method, "PUT");
+  deepEqual(requests[0]!.init.headers, {
+    "content-type": "application/json",
+    authorization: "Bearer at-1",
+  });
+  deepEqual(JSON.parse(String(requests[0]!.init.body)), {
+    home: "Cyan",
+    away: "Green",
+  });
+  deepEqual(await saveColors(deps, { home: "Red", away: null }), {
+    ok: false,
+    message: "Those aren't a home colour and an away colour to wear.",
+    signedOut: false,
+  });
 });

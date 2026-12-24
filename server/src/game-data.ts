@@ -3,7 +3,8 @@
 // teams there are and the tiles each one's deck holds (civs.xml), how many
 // tiles a rack holds and whether a side's crystals are one pool
 // (settings.xml), how many boards a match can be played on
-// (gameboards.xml), and which units count toward who's won (database.xml).
+// (gameboards.xml), which units count toward who's won (database.xml), and
+// the uniform colours a player can pick (PlayerColors.xml).
 // The deploy has the whole repo, as for the art.
 import { readFile } from "node:fs/promises";
 import { buildDeck } from "@heroacademy/rules";
@@ -36,12 +37,20 @@ export interface GameData {
    * one, so a side's crystals are its pool.
    */
   victoryUnits: ReadonlySet<string>;
+  /**
+   * The names of the uniform colours a player can wear: PlayerColors.xml's
+   * `<home>` ones at home (seat 0) and its `<away>` ones away (seat 1), in
+   * the file's order - the first of each being the one every player starts
+   * with.
+   */
+  colors: { home: string[]; away: string[] };
 }
 
 export const CIVS_FILE = "HeroAcademySteam/data/civs.xml";
 export const SETTINGS_FILE = "HeroAcademySteam/data/settings.xml";
 export const GAMEBOARDS_FILE = "HeroAcademySteam/data/gameboards.xml";
 export const DATABASE_FILE = "HeroAcademySteam/data/database.xml";
+export const PLAYER_COLORS_FILE = "HeroAcademySteam/data/PlayerColors.xml";
 
 /**
  * Reads the game data from `root` (the repo by default). A missing file,
@@ -49,12 +58,18 @@ export const DATABASE_FILE = "HeroAcademySteam/data/database.xml";
  * without them stops at startup instead of starting games it can't deal.
  */
 export async function readGameData(root: URL = REPO_ROOT): Promise<GameData> {
-  const [civs, settings, gameboards, database] = await Promise.all(
-    [CIVS_FILE, SETTINGS_FILE, GAMEBOARDS_FILE, DATABASE_FILE].map(
-      async (file) =>
+  const [civs, settings, gameboards, database, playerColors] =
+    await Promise.all(
+      [
+        CIVS_FILE,
+        SETTINGS_FILE,
+        GAMEBOARDS_FILE,
+        DATABASE_FILE,
+        PLAYER_COLORS_FILE,
+      ].map(async (file) =>
         withoutComments(await readFile(new URL(file, root), "utf8")),
-    ),
-  );
+      ),
+    );
   const decks = new Map<string, string[]>();
   // A civ is <civ name="...">...</civ>, or <civ name="..."/> with nothing in it.
   for (const [, name, body] of civs.matchAll(
@@ -100,7 +115,19 @@ export async function readGameData(root: URL = REPO_ROOT): Promise<GameData> {
       )?.[1] !== "false",
     keepsPlayerInGame,
     victoryUnits,
+    colors: {
+      home: colorNames(playerColors, "home"),
+      away: colorNames(playerColors, "away"),
+    },
   };
+}
+
+/** The names of PlayerColors.xml's `side` colours, in order: none if it has no such side. */
+function colorNames(xml: string, side: "home" | "away"): string[] {
+  const block = new RegExp(`<${side}>([\\s\\S]*?)</${side}>`).exec(xml)?.[1];
+  return [...(block ?? "").matchAll(/<color\s+name="([^"]+)"/g)].map(
+    ([, name]) => name!,
+  );
 }
 
 /** The file with its <!-- comments --> taken out: gameboards.xml comments some squares out. */

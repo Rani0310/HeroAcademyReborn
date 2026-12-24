@@ -16,6 +16,10 @@
 //   GET  /players/<nickname>  look a player up before starting a game with
 //                             them, as the original's Create Game does
 //                             (Game/getUserRecordByNickname)
+//   GET  /colors              the player's uniform colours: {"colors":
+//                             {"home", "away"}}, each a PlayerColors.xml
+//                             name, or null for that side's first
+//   PUT  /colors              set them: {"home", "away"}, the same way
 //
 // Every request carries the access token the game got from signing in
 // (Authorization: Bearer <token>), and that alone says who the player is.
@@ -29,7 +33,12 @@ import { randomInt } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type Provider from "oidc-provider";
-import { findAccountByNickname } from "./accounts.js";
+import {
+  colorsOf,
+  findAccountByNickname,
+  setColors,
+  type Colors,
+} from "./accounts.js";
 import type { Database, Queryable } from "./database.js";
 import type { GameData } from "./game-data.js";
 import { MAX_ACTIVE_GAMES, type Rng } from "@heroacademy/rules";
@@ -54,6 +63,7 @@ import {
 export const GAMES_PATH = "/games";
 export const PLAYERS_PATH = "/players";
 export const MATCHMAKING_PATH = "/matchmaking";
+export const COLORS_PATH = "/colors";
 /** The most a request body may be: a new game's is a few dozen bytes. */
 export const MAX_BODY_BYTES = 16 * 1024;
 /** The most a turn's body may be: it carries the whole board, a few kilobytes. */
@@ -112,12 +122,13 @@ export interface GamesApiOptions {
   changes: EventEmitter;
 }
 
-/** Whether `url` is the API's: /games, /matchmaking, or something under /games/ or /players/. */
+/** Whether `url` is the API's: /games, /matchmaking, /colors, or something under /games/ or /players/. */
 export function isApiRequest(url: string): boolean {
   const path = new URL(url, "http://localhost").pathname;
   return (
     path === GAMES_PATH ||
     path === MATCHMAKING_PATH ||
+    path === COLORS_PATH ||
     path.startsWith(`${GAMES_PATH}/`) ||
     path.startsWith(`${PLAYERS_PATH}/`)
   );
@@ -127,6 +138,7 @@ export function isApiRequest(url: string): boolean {
 type ApiRoute =
   | { kind: "games" }
   | { kind: "matchmaking" }
+  | { kind: "colors" }
   | { kind: "game"; id: string }
   | { kind: "accept" | "decline" | "cancel" | "turn"; id: string }
   | { kind: "player"; nickname: string };
@@ -135,6 +147,7 @@ type ApiRoute =
 function apiRoute(path: string): ApiRoute | null {
   if (path === GAMES_PATH) return { kind: "games" };
   if (path === MATCHMAKING_PATH) return { kind: "matchmaking" };
+  if (path === COLORS_PATH) return { kind: "colors" };
   const [, top, item, answer, ...rest] = path.split("/");
   if (item === "" || rest.length > 0) return null;
   if (top === "games") {
@@ -244,9 +257,11 @@ export function createGamesApi({
       const methods =
         route.kind === "games"
           ? ["GET", "POST"]
-          : route.kind === "game" || route.kind === "player"
-            ? ["GET"]
-            : ["POST"];
+          : route.kind === "colors"
+            ? ["GET", "PUT"]
+            : route.kind === "game" || route.kind === "player"
+              ? ["GET"]
+              : ["POST"];
 
       // A browser asks first before sending a token or JSON from the game's
       // site; only the game's sites get a yes (`cors` above).
@@ -296,6 +311,10 @@ export function createGamesApi({
         } else if ((await activeGameCount(db, player.id)) >= MAX_ACTIVE_GAMES) {
           opponentTooManyGames(route.nickname);
         } else send(200, { player: { nickname: player.nickname } });
+        return;
+      }
+      if (route.kind === "colors" && request.method === "GET") {
+        send(200, { colors: await colorsOf(db, accountId) });
         return;
       }
       if (route.kind === "decline") {
@@ -369,7 +388,7 @@ export function createGamesApi({
       }
 
       // Starting a game, finding a random opponent, accepting an
-      // invitation, or taking a turn.
+      // invitation, taking a turn, or setting the player's colours.
       let body: unknown;
       try {
         body = JSON.parse(
@@ -414,6 +433,20 @@ export function createGamesApi({
             "Those tiles weren't in your rack to put back.",
           );
         }
+        return;
+      }
+      if (route.kind === "colors") {
+        const colors = asColors(body, data.colors);
+        if (!colors) {
+          refuse(
+            400,
+            "no-such-color",
+            "Those aren't a home colour and an away colour to wear.",
+          );
+          return;
+        }
+        await setColors(db, accountId, colors);
+        send(200, { colors });
         return;
       }
       const { opponent, team, rematchOf } = (body ?? {}) as Record<
@@ -650,6 +683,23 @@ async function signedIn(
 }
 
 class BodyTooLarge extends Error {}
+
+/**
+ * `body` as a player's uniform colours, if it is them: a home and an away,
+ * each one of that side's colour names in `palettes` (PlayerColors.xml's),
+ * or null for its first.
+ */
+function asColors(
+  body: unknown,
+  palettes: { home: string[]; away: string[] },
+): Colors | null {
+  const { home, away } = (body ?? {}) as Record<string, unknown>;
+  const pick = (value: unknown, names: string[]) =>
+    value === null || (typeof value === "string" && names.includes(value));
+  return pick(home, palettes.home) && pick(away, palettes.away)
+    ? { home: home as string | null, away: away as string | null }
+    : null;
+}
 
 /**
  * `body` as a turn, if it is one: a rack of `rackSize` slots, each a tile's

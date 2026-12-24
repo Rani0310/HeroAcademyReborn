@@ -145,8 +145,8 @@ describe("games", () => {
           winner: null,
           you: 0,
           players: [
-            { seat: 0, nickname: "Ada_99", team: "darkelves" },
-            { seat: 1, nickname: "Bob-the-Brave", team: null },
+            { seat: 0, nickname: "Ada_99", team: "darkelves", color: null },
+            { seat: 1, nickname: "Bob-the-Brave", team: null, color: null },
           ],
         },
       );
@@ -424,7 +424,12 @@ describe("games", () => {
       assert.equal(queued.status, "queued");
       const { id, createdAt, ...waiting } = queued.game;
       assert.ok(Math.abs(createdAt.getTime() - Date.now()) < 60_000);
-      const adasSeat = { seat: 0, nickname: "Ada_99", team: "humans" };
+      const adasSeat = {
+        seat: 0,
+        nickname: "Ada_99",
+        team: "humans",
+        color: null,
+      };
       const game = {
         board: 1,
         method: "matchmade",
@@ -457,7 +462,7 @@ describe("games", () => {
         you: 1,
         players: [
           adasSeat,
-          { seat: 1, nickname: "Bob-the-Brave", team: "orcs" },
+          { seat: 1, nickname: "Bob-the-Brave", team: "orcs", color: null },
         ],
       });
       assert.deepEqual(await listGames(db, ada.id), [
@@ -692,8 +697,8 @@ describe("games", () => {
       );
       assert.ok(adas[0].lastTurnAt instanceof Date);
       assert.deepEqual(adas[1].players, [
-        { seat: 0, nickname: "Cyrano", team: "humans" },
-        { seat: 1, nickname: "Ada_99", team: null },
+        { seat: 0, nickname: "Cyrano", team: "humans", color: null },
+        { seat: 1, nickname: "Ada_99", team: null, color: null },
       ]);
       // Bob's: the one he started, then the one Ada did, with the newer
       // game ahead of the older.
@@ -805,8 +810,8 @@ describe("games", () => {
         ...game,
         you: 1,
         players: [
-          { seat: 0, nickname: "Ada_99", team: "humans" },
-          { seat: 1, nickname: "Bob-the-Brave", team: "orcs" },
+          { seat: 0, nickname: "Ada_99", team: "humans", color: null },
+          { seat: 1, nickname: "Bob-the-Brave", team: "orcs", color: null },
         ],
       });
       assert.equal(result.game.turn, 1);

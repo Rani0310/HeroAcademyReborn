@@ -5,19 +5,15 @@ import {
   loadPlayerColors,
   colorChoices,
   playerColor,
-  setPlayerColorName,
   tintPixels,
   tintedMask,
 } from "../player-colors.js";
-import { mockFetch, clearStorage, breakStorage } from "./test-utils.js";
+import { mockFetch } from "./test-utils.js";
 
 let restoreFetch: (() => void) | undefined;
-let restoreStorage: (() => void) | undefined;
 afterEach(() => {
   restoreFetch?.();
-  restoreStorage?.();
-  restoreFetch = restoreStorage = undefined;
-  clearStorage();
+  restoreFetch = undefined;
 });
 
 // The shape of the shipped PlayerColors.xml, trimmed to two entries a side.
@@ -62,21 +58,22 @@ test("playerColor: each side's default is its palette's first entry", async () =
   equal(playerColor(2), null);
 });
 
-test("playerColor: a remembered pick wins, and an unknown one falls back to the default", async () => {
+test("playerColor: a side's pick wins; none, or one its palette hasn't, is the default", async () => {
   await load();
-  setPlayerColorName(0, "Cyan");
-  equal(playerColor(0)!.name, "Cyan");
-  // Still only that player's own palette - "Cyan" is a home colour.
-  equal(playerColor(1)!.name, "Red");
-  setPlayerColorName(0, "Chartreuse");
-  equal(playerColor(0)!.name, "Blue");
+  equal(playerColor(0, ["Cyan", "Green"])!.name, "Cyan");
+  equal(playerColor(1, ["Cyan", "Green"])!.name, "Green");
+  equal(playerColor(1, ["Cyan", null])!.name, "Red");
+  equal(playerColor(1, ["Cyan"])!.name, "Red");
+  // Only that side's own palette: "Cyan" is a home colour.
+  equal(playerColor(1, [null, "Cyan"])!.name, "Red");
+  equal(playerColor(0, ["Chartreuse"])!.name, "Blue");
 });
 
-test("playerColor: unreadable storage just means the default colour", async () => {
+test("playerColor: nothing is kept in the browser", async () => {
   await load();
-  restoreStorage = breakStorage();
-  setPlayerColorName(0, "Cyan"); // swallowed, nothing to persist to
+  localStorage.setItem("heroacademy:color:0", "Cyan");
   equal(playerColor(0)!.name, "Blue");
+  localStorage.clear();
 });
 
 // --- tintPixels ---------------------------------------------------------

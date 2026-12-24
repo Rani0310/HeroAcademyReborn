@@ -50,7 +50,7 @@ import type {
 } from "../types.js";
 import { clearStorage, mockFetch, mockImages } from "./test-utils.js";
 import { loadStrings } from "../strings.js";
-import { loadPlayerColors, setPlayerColorName } from "../player-colors.js";
+import { loadPlayerColors } from "../player-colors.js";
 import type { UnitBioContent } from "../unit-bio.js";
 import { lowWarningOpacity } from "../player-banner.js";
 
@@ -2494,6 +2494,7 @@ async function board(
     submit?: "ready" | "waiting";
     player?: number;
     opponentCivName?: string;
+    colors?: (string | null)[];
     playerName?: string;
     opponentName?: string;
     challenge?: boolean;
@@ -14540,7 +14541,10 @@ test("a puzzle that hides the player banner has none", async () => {
   equal(frames.at(-1)!.playerBanner, null);
 });
 
-/** Runs `run` with both sides' palettes loaded: Blue (and Cyan) for home, Red for away. */
+/**
+ * Runs `run` with both sides' palettes loaded: Blue (and Cyan) for home,
+ * Red (and Teal, the same colour as Cyan) for away.
+ */
 async function withTeamColours(run: () => Promise<void>) {
   const colours = async (xml: string) => {
     const ours = globalThis.fetch;
@@ -14553,7 +14557,7 @@ async function withTeamColours(run: () => Promise<void>) {
   };
   await colours(`<PlayerColors>
     <home><color name="Blue" red="45" green="130" blue="200"/><color name="Cyan" red="0" green="225" blue="200"/></home>
-    <away><color name="Red" red="234" green="50" blue="50"/></away>
+    <away><color name="Red" red="234" green="50" blue="50"/><color name="Teal" red="0" green="225" blue="200"/></away>
   </PlayerColors>`);
   try {
     await run();
@@ -14562,16 +14566,38 @@ async function withTeamColours(run: () => Promise<void>) {
   }
 }
 
-test("each banner is tinted in its player's colour, and follows a new pick", async () => {
+test("each banner is tinted in its player's colour: their side's pick, or its first with none", async () => {
   await withTeamColours(async () => {
-    const { frames, advance } = await bannerBoard();
-    const [home, away] = sidesOf(frames.at(-1)!);
-    ok(home.tint && away.tint, "both sides tinted");
-    ok(home.tint !== away.tint, "in their own colours");
-    equal(sidesOf(advance(0))[0].tint, home.tint, "made once, not every frame");
-    setPlayerColorName(0, "Cyan");
-    const [cyan] = sidesOf(advance(0));
-    ok(cyan.tint && cyan.tint !== home.tint, "a new pick, a new tint");
+    const tints = async (colors?: (string | null)[]) => {
+      const { frames, advance } = await bannerBoard(
+        WITH_CRYSTAL,
+        {},
+        {},
+        { colors },
+      );
+      const sides = sidesOf(frames.at(-1)!);
+      equal(
+        sidesOf(advance(0))[0].tint,
+        sides[0].tint,
+        "made once, not every frame",
+      );
+      return sides.map((side) => side.tint);
+    };
+    // A tint is the one canvas made for its mask in its colour, so two the
+    // same colour are the same canvas: Cyan and Teal are.
+    const [home, away] = await tints();
+    ok(home && away, "both sides tinted");
+    ok(home !== away, "in their own colours: Blue and Red");
+    const [cyan, red] = await tints(["Cyan", null]);
+    ok(cyan !== red, "the home pick, Cyan, and away's first, Red");
+    const [cyanAgain, teal] = await tints(["Cyan", "Teal"]);
+    equal(
+      cyanAgain,
+      teal,
+      "each side's own pick: Cyan, and the same colour away",
+    );
+    const [blue, tealAgain] = await tints([null, "Teal"]);
+    ok(blue !== tealAgain, "home's first, Blue, and the away pick, Teal");
   });
 });
 

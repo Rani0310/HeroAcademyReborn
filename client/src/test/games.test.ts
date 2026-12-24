@@ -97,8 +97,8 @@ function game(changes: Partial<OnlineGame> = {}): OnlineGame {
     winner: null,
     you: 0,
     players: [
-      { seat: 0, nickname: "Ada_99", team: "orcs" },
-      { seat: 1, nickname: "Bob-the-Brave", team: null },
+      { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
+      { seat: 1, nickname: "Bob-the-Brave", team: null, color: null },
     ],
     ...changes,
   };
@@ -502,8 +502,8 @@ test("createGamesScreen: a game's row shows both teams' symbols, VS, the opponen
         turn: 0,
         lastTurnAt: new Date(NOW - 90 * 1000).toISOString(),
         players: [
-          { seat: 0, nickname: "Cyrano", team: "humans" },
-          { seat: 1, nickname: "Ada_99", team: "dwarves" },
+          { seat: 0, nickname: "Cyrano", team: "humans", color: null },
+          { seat: 1, nickname: "Ada_99", team: "dwarves", color: null },
         ],
       }),
       game({ id: "g-8" }),
@@ -592,8 +592,8 @@ test("createGamesScreen: an opponent's name too long for its box shrinks to fit,
         game({
           id: `g-${i}`,
           players: [
-            { seat: 0, nickname: "Ada_99", team: "orcs" },
-            { seat: 1, nickname, team: null },
+            { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
+            { seat: 1, nickname, team: null, color: null },
           ],
         }),
     ),
@@ -637,8 +637,8 @@ const cyrano = (team = "humans") =>
   game({
     id: "g-2",
     players: [
-      { seat: 0, nickname: "Ada_99", team },
-      { seat: 1, nickname: "Cyrano", team: null },
+      { seat: 0, nickname: "Ada_99", team, color: null },
+      { seat: 1, nickname: "Cyrano", team: null, color: null },
     ],
   });
 
@@ -962,7 +962,7 @@ test("createGamesScreen: what stops a game opening, said after the screen is gon
 });
 
 test("openRoute, opponentIn: a game still waiting for a random opponent has none, and opens nowhere: the original's words for waiting already", () => {
-  const players = [{ seat: 0, nickname: "Ada_99", team: "orcs" }];
+  const players = [{ seat: 0, nickname: "Ada_99", team: "orcs", color: null }];
   const waiting = game({ method: "matchmade", turn: 1, players });
   equal(opponentIn(waiting), undefined);
   equal(
@@ -976,7 +976,7 @@ test("openRoute, opponentIn: a game still waiting for a random opponent has none
 test("createGamesScreen: each game waiting for a random opponent has its row under Waiting - no name, team or colour of anyone's - till the opponent's found", async () => {
   mock.timers.enable({ apis: ["setInterval"] });
   const { screen, fetches, find, findAll } = gamesScreen();
-  const players = [{ seat: 0, nickname: "Ada_99", team: "orcs" }];
+  const players = [{ seat: 0, nickname: "Ada_99", team: "orcs", color: null }];
   const waiting = (id: string) =>
     game({ id, method: "matchmade", turn: 1, players });
   screen.onShow!();
@@ -1003,7 +1003,7 @@ test("createGamesScreen: each game waiting for a random opponent has its row und
     ok(!row.querySelector(".home, .away"));
   }
   // Bob turns up for the second.
-  const bob = { seat: 1, nickname: "Bob-the-Brave", team: "humans" };
+  const bob = { seat: 1, nickname: "Bob-the-Brave", team: "humans", color: null };
   const matched = { ...waiting("g-2"), players: [...players, bob] };
   screen.showGames([matched, waiting("g-1")]);
   mock.timers.tick(TOLD_GAMES_TICK_MS);
