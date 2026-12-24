@@ -11,6 +11,7 @@ import {
   createUnit,
   continueUnitIds,
   refillHand,
+  dealOpeningRack,
   returnTileToChest,
   unitAt,
   inBounds,
@@ -2016,7 +2017,11 @@ export class GameController {
   } = { normal: null, pressed: null, overlay: null };
   /** When Rematch came up, for its glow (rematchGlowAlpha), or null until it has. */
   #rematchShownMs: number | null = null;
-  /** The chest as the server dealt it, so a turn can say which tiles went back in through the door. */
+  /**
+   * The chest as this turn began - online, as the server dealt it - so a
+   * turn can say which tiles went back in through the door (returnedTiles):
+   * what the end of a turn sends, and what its refill skips.
+   */
   #dealtDeck: string[] = [];
   /** The side the person at this board plays (see the constructor's options.player). */
   readonly #me: number;
@@ -2227,6 +2232,7 @@ export class GameController {
       (_, slot) => puzzle.hand[slot] ?? null,
     );
     this.#deck = puzzle.hand.slice(TILE_RACK_SLOT_COUNT);
+    this.#dealtDeck = [...this.#deck];
     this.#database = database;
     this.#powerups = powerups;
     this.#unitSounds = unitSounds;
@@ -6444,7 +6450,9 @@ export class GameController {
 
   /**
    * Deals a fresh opening hand: the civ's whole deck into the chest, then
-   * the rack filled from it. What the start of a live game does, and what
+   * the rack filled from it the way the original opens a match (rules'
+   * dealOpeningRack): at least settings.xml's `<initialUnitWeighting>`
+   * units, no bamboo, and the rack shuffled. What the start of a live game does, and what
    * the deck test rig (deck-sandbox.html) calls to try a deal. A no-op
    * with no civ (nothing to deal from).
    *
@@ -6453,10 +6461,11 @@ export class GameController {
    */
   dealOpeningHand(): void {
     if (!this.#civ) return;
-    const dealt = refillHand(
+    const dealt = dealOpeningRack(
       this.#civ.deck,
-      [],
       TILE_RACK_SLOT_COUNT,
+      this.game.settings.initialUnitWeighting,
+      (tile) => this.#database.get(tile)?.type === "unit",
       this.#rng,
     );
     this.#takeTiles(dealt.hand, dealt.deck);
@@ -6474,7 +6483,6 @@ export class GameController {
    */
   dealTiles(rack: Rack, deck: readonly string[]): void {
     this.#takeTiles([...rack], [...deck]);
-    this.#dealtDeck = [...deck];
     this.ui.log(`Dealt ${rack.filter((tile) => tile !== null).join(", ")}`);
     this.#refresh();
   }
@@ -6482,6 +6490,7 @@ export class GameController {
   /** Puts `hand` in the dock and `deck` in the chest, as a fresh deal. */
   #takeTiles(hand: Rack, deck: string[]): void {
     this.#deck = deck;
+    this.#dealtDeck = [...deck];
     this.#hand = hand;
     this.#dockUnits.clear();
     this.#dockRevivals.clear();
@@ -6491,7 +6500,9 @@ export class GameController {
   }
 
   /**
-   * Ends the turn: tops the rack back up from the chest, refreshes AP,
+   * Ends the turn: tops the rack back up from the chest - not with the
+   * tiles swapped away this turn, unless nothing else is left (rules'
+   * refillHand) - refreshes AP,
    * takes the side's bodies whose time is up off (#expireBodies), tops
    * the side's units back up to full charges (rules' refillCharges - a
    * Barbed Crystal grows its thorns back), takes the turn's Shaolin combo
@@ -6510,8 +6521,10 @@ export class GameController {
       this.#hand,
       TILE_RACK_SLOT_COUNT,
       this.#rng,
+      returnedTiles(this.#dealtDeck, this.#deck),
     );
     this.#deck = filled.deck;
+    this.#dealtDeck = [...filled.deck];
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
     this.#expireBodies();
@@ -7204,6 +7217,7 @@ export class GameController {
         aoeDamageConservation: info.attack.aoeDamageConservation,
         transferToAllies: info.transferToAllies ?? undefined,
         bonusRange: info.bonusRange,
+        vaporize: info.vaporize,
         // The token's own slot is free by now, as the original takes the
         // power out of the dock before it casts (0x42c18b).
         respawn: info.respawn
@@ -7217,6 +7231,10 @@ export class GameController {
     const docked = result.respawned
       .filter((r) => r.toDock)
       .map((r) => this.#unitById(r.unitId)!);
+    // Bodies the blast stomps (a Vaporize power's), looked up before the
+    // stomps take them off the board.
+    const vaporized = result.stomped.map((id) => this.#unitById(id)!);
+    const raging = this.#ragingIds();
     const died = applyAreaCastResult(this.game, result);
     for (const unit of docked) this.#dockRespawned(unit);
     // The Pulverizer's other half: a direct hit on a unit destroys the gear
@@ -7266,6 +7284,26 @@ export class GameController {
       healFlyoutDelayOf: (unitId) => delayOf(unitId) + HEAL_NUMBER_LAG_SECONDS,
     });
     this.#holdAuras(buffsBefore, delayOf);
+    // Each body the blast stomped goes as the hit lands on its square: the
+    // cast visuals give a record ending in state 10 its Death clip, then
+    // the stomp burst, at the record's delay (FUN_0042d720: anim 0x15 at
+    // 0x4304ab, FUN_00434d60 at 0x4304d6), as a stomp by a unit does.
+    for (const body of vaporized) {
+      this.#stomp(
+        [body],
+        body.x,
+        body.y,
+        castHitDelay(typeName, x, body.x),
+        null,
+        0,
+      );
+    }
+    // A Tribe body stomped enrages its side as it goes.
+    this.#showBloodrage(
+      raging,
+      castHitDelay(typeName, x, x),
+      CAST_ACTION_SECONDS,
+    );
     for (const unitId of healed) {
       this.#spawnHealCrosses(
         this.#unitById(unitId)!,
@@ -7701,14 +7739,15 @@ export class GameController {
    * out (DEATH_FADE_SECONDS). A stomp that earned an action point gets
    * TF2's burst and the gem on the wheel (see AP_STOMP_EFFECT,
    * #showApRegen). `actionPrice` is what the action cost, already taken
-   * off the AP.
+   * off the AP. `stomper` is null for a cast's stomps (the inferno's
+   * Vaporize), whose stomper is the power itself, which earns no point.
    */
   #stomp(
     bodies: Unit[],
     x: number,
     y: number,
     delaySeconds: number,
-    stomper: Unit,
+    stomper: Unit | null,
     actionPrice: number,
   ): void {
     if (bodies.length === 0) return;
@@ -7718,7 +7757,7 @@ export class GameController {
       this.#playAnim(unit, "Death", undefined, delaySeconds);
       this.ui.log(`${unit.typeName} is stomped!`);
     }
-    const earnsAp = apForStomp([bodies[0]!], stomper) > 0;
+    const earnsAp = !!stomper && apForStomp([bodies[0]!], stomper) > 0;
     const owner = bodies[0]!.player === this.#me ? this.#civ : this.#enemyCiv;
     void this.#loadAndPushCastEffect(
       earnsAp

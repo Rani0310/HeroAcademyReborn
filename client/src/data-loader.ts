@@ -103,6 +103,11 @@ export async function loadDatabase(
         childText(entityEl, "DeployToEntityState") === "KnockedOut",
       deploysOnBoard: childText(entityEl, "DeployInfo") === "GameBoard",
       canBeDeployedTo: hasChild(entityEl, "CanBeDeployedTo"),
+      untargettableAtRangeIfAlive:
+        entityEl.querySelector(
+          ':scope > BuffInfo > Effect[type="untargettableAtRangeIfAlive"]',
+        ) !== null,
+      canTargetStealthedUnits: hasChild(entityEl, "CanTargetStealthedUnits"),
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
@@ -629,6 +634,7 @@ export async function loadPowerups(
         entityEl
           .querySelector(":scope > CanRevive")
           ?.hasAttribute("RespawnRevive") ?? false,
+      vaporize: hasChild(entityEl, "Vaporize"),
       // The very one loadBuffs made of this entity: a buff is the same
       // object wherever it came from (a unit's attack, the dock), so a
       // saved board's buffs, kept by name, are looked up as themselves.
@@ -895,6 +901,9 @@ export async function loadSettings(url: string): Promise<GameSettings> {
     // The original's bool parser (0x41d1c0) takes "true" and "false" and
     // leaves anything else at the default, which is on (0x4a87e9).
     useVictoryHealthPool: childText(root, "useVictoryHealthPool") !== "false",
+    // The units forced into an opening rack; the original's default for a
+    // missing tag is 3 too (0x4a87f6).
+    initialUnitWeighting: childInt(root, "initialUnitWeighting", 3),
   };
 }
 

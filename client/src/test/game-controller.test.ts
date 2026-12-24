@@ -93,6 +93,8 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     deploysOntoBodies: false,
     deploysOnBoard: false,
     canBeDeployedTo: false,
+    untargettableAtRangeIfAlive: false,
+    canTargetStealthedUnits: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
@@ -865,6 +867,7 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     transferToAllies: null,
     deployCost: 1,
     respawn: false,
+    vaporize: false,
     buff: null,
     power: 0,
     aoeRadius: 0,
@@ -1043,6 +1046,7 @@ const POWERUPS = new Map<string, PowerupInfo>([
       respawn: true,
     }),
   ],
+  // Like database.xml's, its blast stomps the bodies in it (<Vaporize/>).
   [
     "inferno",
     item({
@@ -1053,6 +1057,7 @@ const POWERUPS = new Map<string, PowerupInfo>([
       aoeRadius: 1,
       damageType: "magic",
       deploySound: "sound/Inferno.mp3",
+      vaporize: true,
     }),
   ],
   // database.xml's dragon: 600 at the square aimed at and the three before
@@ -1306,6 +1311,7 @@ function settings(over: Partial<GameSettings> = {}): GameSettings {
     knockoutDeathThreshold: 1,
     premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
     useVictoryHealthPool: true,
+    initialUnitWeighting: 3,
     ...over,
   };
 }
@@ -4432,6 +4438,79 @@ test("the dragon breathes down a line: the square it's dropped on and the three 
   equal(hpAt(4, 3), 1000, "nothing off its line");
 });
 
+test("the inferno stomps every enemy body in its blast as its hit lands, not the caster's own, and earns no action point back", async () => {
+  const { game, log, frames, advance } = await board(
+    [
+      placed("knight", 0, 0),
+      placed("orc", 3, 2, 1, { knockedOut: true }),
+      placed("orc", 5, 3, 1, { knockedOut: true }),
+      placed("knight", 4, 3, 0, { knockedOut: true }),
+      placed("orc", 6, 2, 1, { knockedOut: true }),
+    ],
+    {},
+    { hand: ["inferno"] },
+  );
+  const [, enemyBody, cornerBody, ownBody, outside] = game.game.units as Unit[];
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  equal(game.game.units.includes(enemyBody!), false, "the enemy's body");
+  equal(game.game.units.includes(cornerBody!), false, "one on a corner");
+  // The cast skips the caster's own side before it looks for a body
+  // (FUN_0042bb40 at 0x42c409-0x42c433, then 0x42c450).
+  ok(game.game.units.includes(ownBody!), "not the caster's own");
+  ok(game.game.units.includes(outside!), "not one outside the blast");
+  equal(game.game.stompCount, 2);
+  equal(game.game.ap, 4, "the cast's 1 off, nothing back");
+  advance(690);
+  equal(heard("sound/KO_Player_Stomp.mp3"), false, "not before the hit");
+  ok(frames.at(-1)!.units.includes(enemyBody!), "still lying there");
+  advance(20); // 0.71s
+  ok(heard("sound/KO_Player_Stomp.mp3"), "the stomp's thud at the hit");
+  equal(log.filter((line) => line.endsWith(" is stomped!")).length, 2);
+  ok(frames.at(-1)!.units.includes(cornerBody!), "fading out");
+});
+
+test("a spell without <Vaporize/> leaves the bodies in its blast lying there", async () => {
+  const { game } = await board(
+    [placed("knight", 0, 0), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["dragon"] },
+  );
+  const body = game.game.units[1]!;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  ok(game.game.units.includes(body));
+  equal(game.game.stompCount, 0);
+});
+
+test("the inferno stomping a fallen Tribe unit sets its teammates raging at the hit, and they play GainBloodRage through", async () => {
+  const { game, frames, advance, clip } = await board(
+    [
+      placed("knight", 0, 0),
+      placed("warrior", 3, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    { hand: ["inferno"] },
+    [],
+    RAGE_ART,
+    ["knight", "warrior"],
+  );
+  const [, body, teammate] = game.game.units as Unit[];
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  deepEqual(ragesOf(teammate!), [body!.id]);
+  advance(690);
+  ok(clip(teammate!) !== "GainBloodRage", "not before the hit");
+  advance(20); // 0.71s
+  equal(clip(teammate!), "GainBloodRage");
+  equal(rageLook(frames.at(-1)!, teammate!), "calm");
+  advance(1230); // 1.94s
+  equal(rageLook(frames.at(-1)!, teammate!), "calm", "through its 1.25s clip");
+  advance(20); // 1.96s
+  equal(rageLook(frames.at(-1)!, teammate!), "angry");
+});
+
 test("a spell's hit lands 0.7s after it's cast, and only then does the bar drop", async () => {
   const { game, frames, unit, advance } = await board(
     STANDARD,
@@ -5040,13 +5119,69 @@ test("a swap costs whatever the settings price it at", async () => {
   equal(game.game.ap, 3);
 });
 
-test("a tile swapped into the door can come back out when the turn ends", async () => {
+test("a tile swapped into the door can come back out when the turn ends, once nothing else is left", async () => {
   const { game } = await board(STANDARD, {}, { hand: SEVEN });
   game.swapHandTile(0);
   game.swapHandTile(1);
-  // The chest now holds armor, then the sword, then the potion.
+  // The chest now holds armor, then the sword, then the potion: the armor
+  // first, as the two swapped tiles are skipped; then nothing else is left.
   deepEqual(game.endTurn(), ["armor", "sword"]);
   deepEqual(game.rack.slice(0, 2), ["armor", "sword"]);
+});
+
+/** A board whose every draw takes the last tile it may. */
+const lastEachTime = { rng: () => 0.99 };
+
+test("the turn's refill skips a tile swapped into the door that turn", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    {},
+    [],
+    lastEachTime,
+  );
+  game.swapHandTile(0);
+  // The chest holds armor, then the sword: the last is the sword, skipped.
+  deepEqual(game.endTurn(), ["armor"]);
+  deepEqual(game.chest, ["sword"]);
+});
+
+test("the skip lasts the one turn: next turn's refill can draw it", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    {},
+    [],
+    lastEachTime,
+  );
+  game.swapHandTile(0);
+  game.endTurn();
+  game.swapHandTile(1);
+  // The chest holds the sword (last turn's swap), then the potion (this
+  // turn's): only the potion is skipped.
+  deepEqual(game.endTurn(), ["sword"]);
+  deepEqual(game.chest, ["potion"]);
+});
+
+test("after an opening hand's deal, the turn's refill skips what was swapped", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    {},
+    [COUNCIL],
+    {},
+    [],
+    lastEachTime,
+  );
+  game.dealOpeningHand();
+  equal(game.chest.length, 1);
+  const [left] = game.chest;
+  game.swapHandTile(0);
+  deepEqual(game.endTurn(), [left]);
 });
 
 test("a swap is refused when the chest is empty: there's nothing to swap with, so nothing is spent", async () => {
@@ -5090,23 +5225,43 @@ const COUNCIL: CivInfo = {
   deck: ["knight", "archer", "sword", "potion", "inferno", "armor", "orc"],
 };
 
-test("dealing an opening hand fills the rack from the civ's whole deck and starts a fresh undo history", async () => {
+test("dealing an opening hand fills the rack from the civ's whole deck, units first, shuffles it, and starts a fresh undo history", async () => {
   const { game, log } = await board(STANDARD, {}, {}, [COUNCIL]);
   game.handleTileClick(2, 2);
   game.handleTileClick(1, 1);
   game.dealOpeningHand();
+  // settings' initialUnitWeighting (3) units - the orc ahead of the gear
+  // listed before it - then any tile: knight, archer, orc, sword, potion,
+  // inferno. Then the shuffle, which with a random source of 0 moves the
+  // first slot's tile to the end.
   deepEqual(game.rack, [
-    "knight",
     "archer",
+    "orc",
     "sword",
     "potion",
     "inferno",
-    "armor",
+    "knight",
   ]);
-  deepEqual(game.chest, ["orc"]);
+  deepEqual(game.chest, ["armor"]);
   equal(game.canUndo(), false);
   equal(game.selectedUnit, null);
-  ok(log.includes("Dealt 6: knight, archer, sword, potion, inferno, armor"));
+  ok(log.includes("Dealt 6: archer, orc, sword, potion, inferno, knight"));
+});
+
+test("the opening hand forces as many units as settings say, and none that aren't in the database", async () => {
+  let { game } = await board(STANDARD, { initialUnitWeighting: 0 }, {}, [
+    COUNCIL,
+  ]);
+  game.dealOpeningHand();
+  deepEqual(game.chest, ["orc"], "no units forced: a plain fill");
+
+  const stranger: CivInfo = { ...COUNCIL, deck: ["sword", "unheardOf"] };
+  ({ game } = await board(STANDARD, {}, {}, [stranger], {}, [], {
+    civName: "humans",
+  }));
+  game.dealOpeningHand();
+  // Dealt sword, unheardOf; shuffled, empty slots too.
+  deepEqual(game.rack, ["unheardOf", null, null, null, null, "sword"]);
 });
 
 test("the away player's own civ is recognised from side 1's units, not the home side's, and deals from its deck", async () => {
@@ -5120,7 +5275,7 @@ test("the away player's own civ is recognised from side 1's units, not the home 
     { player: 1 },
   );
   game.dealOpeningHand();
-  equal(game.rack[0], "warrior");
+  ok(game.rack.includes("warrior"), "the orcs' deck, not the Council's");
 });
 
 test("a board told which civ it's fielding deals from that civ's deck, not the one it would recognise", async () => {
@@ -5159,7 +5314,17 @@ test("with no random source given, the deal is drawn with Math.random", async ()
     rng: undefined,
   });
   game.dealOpeningHand();
-  deepEqual(game.chest, ["knight"], "the last tile left, each time");
+  // The last unit left three times (orc, archer, knight), then the last
+  // tile left (armor, inferno, potion).
+  deepEqual(game.rack, [
+    "orc",
+    "archer",
+    "knight",
+    "armor",
+    "inferno",
+    "potion",
+  ]);
+  deepEqual(game.chest, ["sword"]);
 });
 
 test("tiles dealt somewhere else - an online game's server - go in the dock and the chest as they come, a fresh start with no undo", async () => {
@@ -6035,8 +6200,9 @@ test("a fresh opening hand forgets the units respawned into the old one", async 
   body.maxHp = 1100;
   play(game, 0, 2, 2);
   game.dealOpeningHand();
-  equal(game.rack[0], "knight");
-  play(game, 0, 0, 0);
+  const knight = game.rack.indexOf("knight");
+  ok(knight >= 0);
+  play(game, knight, 0, 0);
   equal(game.game.units.find((u) => u.x === 0 && u.y === 0)!.maxHp, 1000);
 });
 

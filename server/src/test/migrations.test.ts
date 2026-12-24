@@ -164,6 +164,8 @@ describe("migrate", () => {
         // Each player's own tiles, none until they've picked a team.
         ["rack", "jsonb", "YES", null],
         ["deck", "jsonb", "YES", null],
+        // Whether they've still to open the game to see how it ended.
+        ["notify", "boolean", "NO", "false"],
       ]);
 
       // Only seats 0 and 1, one player each, and only real games and
@@ -559,6 +561,32 @@ describe("migrate", () => {
           grant_id: "g1",
           expires_at: new Date("2030-01-01T00:00:00Z"),
         })),
+      );
+    });
+
+    it("leaves no one to see the games already over (step 17)", async () => {
+      await migrate(db, MIGRATIONS.slice(0, 16));
+      await db.query(
+        `INSERT INTO accounts (id, email, nickname, password_hash)
+         VALUES ('ada', 'ada@example.com', 'Ada', 'x'),
+                ('bob', 'bob@example.com', 'Bob', 'x')`,
+      );
+      await db.query(
+        `INSERT INTO games (id, board, creation_method, turn_count,
+           is_complete, ended_at, outcome, winner)
+         VALUES ('won', 0, 'custom', 3, true, now(), 'won', 1)`,
+      );
+      await db.query(
+        `INSERT INTO game_players (game_id, seat, account_id)
+         VALUES ('won', 0, 'ada'), ('won', 1, 'bob')`,
+      );
+      assert.deepEqual(await migrate(db, MIGRATIONS.slice(0, 17)), [17]);
+      const { rows } = await db.query<{ notify: boolean }>(
+        "SELECT notify FROM game_players ORDER BY seat",
+      );
+      assert.deepEqual(
+        rows.map((row) => row.notify),
+        [false, false],
       );
     });
 
