@@ -10,6 +10,7 @@ import {
   declineOnlineGame,
   FAILED_TO_CONNECT,
   fetchColors,
+  fetchPlayerColors,
   findRandomOpponent,
   listOnlineGames,
   lookUpPlayer,
@@ -604,4 +605,17 @@ test("saveColors: puts both colours as JSON, and answers with what the server ke
     message: "Those aren't a home colour and an away colour to wear.",
     signedOut: false,
   });
+});
+
+test("fetchPlayerColors: asks for another player's colours by their nickname, escaped", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(() =>
+    Response.json({ colors: { home: null, away: "Green" } }),
+  );
+  deepEqual(await fetchPlayerColors(deps, "Bob the/Brave"), {
+    ok: true,
+    value: { home: null, away: "Green" },
+  });
+  equal(requests[0]!.url, `${SERVER}/players/Bob%20the%2FBrave/colors`);
+  deepEqual(requests[0]!.init.headers, { authorization: "Bearer at-1" });
 });

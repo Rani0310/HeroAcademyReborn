@@ -662,6 +662,7 @@ describe("the games API", () => {
       ["/matchmaking", "GET", "POST"],
       ["/colors", "POST", "GET, PUT"],
       ["/colors", "DELETE", "GET, PUT"],
+      ["/players/Bob-the-Brave/colors", "PUT", "GET"],
     ]) {
       const response = await call(path, ada, { method });
       assert.equal(response.status, 405, `${method} ${path}`);
@@ -1640,6 +1641,34 @@ describe("the games API", () => {
     assert.equal(asked.headers.get("access-control-allow-origin"), GAME_SITE);
   });
 
+  it("tells anyone signed in another player's colours, by their nickname whatever its case - for a new game's team picker - but no one's who doesn't exist", async () => {
+    await putColors(bob, { home: "Cyan", away: "Green" });
+    const found = await call("/players/bob-THE-brave/colors", ada);
+    assert.equal(found.status, 200);
+    assert.equal(found.headers.get("access-control-allow-origin"), GAME_SITE);
+    assert.deepEqual(found.body, { colors: { home: "Cyan", away: "Green" } });
+    // None picked yet.
+    assert.deepEqual((await call("/players/Ada_99/colors", bob)).body, {
+      colors: { home: null, away: null },
+    });
+    const nobody = await call("/players/Nobody/colors", ada);
+    assert.equal(nobody.status, 404);
+    assert.deepEqual(nobody.body, {
+      error: "no-such-player",
+      message: "Invalid player name.",
+    });
+    assert.equal(
+      (await call("/players/Bob-the-Brave/colors", null)).status,
+      401,
+    );
+    const asked = await fetch(`${base}/players/Bob-the-Brave/colors`, {
+      method: "OPTIONS",
+      headers: { origin: GAME_SITE },
+    });
+    assert.equal(asked.status, 204);
+    assert.equal(asked.headers.get("access-control-allow-methods"), "GET");
+  });
+
   it("a game's players each wear their own colour: seat 0 their home pick, seat 1 their away pick, as they have them now", async () => {
     const { body } = await start(ada, {
       opponent: "Bob-the-Brave",
@@ -1675,7 +1704,13 @@ describe("the games API", () => {
   });
 
   it("finds nothing at a players address that names no one", async () => {
-    for (const path of ["/players/", "/players/a/b", "/players/%E0%A4%A"]) {
+    for (const path of [
+      "/players/",
+      "/players/a/b",
+      "/players/%E0%A4%A",
+      "/players/a/colors/b",
+      "/players/%E0%A4%A/colors",
+    ]) {
       const response = await call(path, ada);
       assert.equal(response.status, 404, path);
       assert.equal(response.body.error, "not-found", path);

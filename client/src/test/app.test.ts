@@ -847,6 +847,8 @@ function fakeGamesServer(
     body: unknown,
   ) => Response | Promise<Response> = () =>
     Response.json({ colors: { home: null, away: null } }),
+  playerColors: (nickname: string) => Response | Promise<Response> = () =>
+    Response.json({ colors: { home: null, away: null } }),
 ) {
   const realFetch = globalThis.fetch;
   const requests: {
@@ -857,6 +859,8 @@ function fakeGamesServer(
   }[] = [];
   const waits: { after: number; signal: AbortSignal }[] = [];
   const colorRequests: { method: string; body: unknown }[] = [];
+  /** Each player whose colours were asked for, by the nickname asked with. */
+  const playerColorRequests: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith(LOCAL_ACCOUNTS_SERVER)) return realFetch(input, init);
@@ -867,6 +871,12 @@ function fakeGamesServer(
         init?.body === undefined ? undefined : JSON.parse(String(init.body));
       colorRequests.push({ method, body });
       return colors(method, body);
+    }
+    const theirs = /^\/players\/([^/]+)\/colors$/.exec(path);
+    if (theirs) {
+      const nickname = decodeURIComponent(theirs[1]!);
+      playerColorRequests.push(nickname);
+      return playerColors(nickname);
     }
     const after = /^\/games\?after=(\d+)$/.exec(path);
     if (after) waits.push({ after: Number(after[1]), signal: init!.signal! });
@@ -894,6 +904,7 @@ function fakeGamesServer(
     requests,
     waits,
     colorRequests,
+    playerColorRequests,
     restore: () => (globalThis.fetch = realFetch),
   };
 }
@@ -952,6 +963,65 @@ async function openTeamPicker(
   await settle();
   return server;
 }
+
+test("startApp: a new game's team picker, and a rematch's, dress you in your home pick and the opponent in their away pick, asked of the server; one that can't say leaves them in the away side's first - told you're signed out, it forgets you", async () => {
+  const tints = () =>
+    [".select-team-avatar.left", ".select-team-avatar.right"].map((selector) =>
+      top()
+        .querySelector<HTMLElement>(selector)!
+        .style.getPropertyValue("--team-colour"),
+    );
+  let theirs: () => Response = () =>
+    Response.json({ colors: { home: "Cyan", away: "Green" } });
+  const ADAS = { colors: { home: "Cyan", away: null } };
+  let answerAda: ((response: Response) => void) | null = null;
+  let adaAsked = 0;
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    // Ada's own, asked for as she signs in: the first time, slow.
+    () =>
+      ++adaAsked === 1
+        ? new Promise((resolve) => (answerAda = resolve))
+        : Response.json(ADAS),
+    () => theirs(),
+  );
+  const ada = { id: "id-1", nickname: "Ada_99" };
+  try {
+    // The picker waits for Ada's own colours.
+    await startSignedIn("?screen=new-game&opponent=Bob-the-Brave", ada);
+    await settle();
+    ok(!document.querySelector(".select-team-screen"), "waiting for Ada's");
+    answerAda!(Response.json(ADAS));
+    await settle();
+    deepEqual(tints(), ["rgb(0, 225, 200)", "rgb(60, 150, 0)"]);
+
+    await startSignedIn("?screen=rematch&id=g-1&opponent=Bob-the-Brave", ada);
+    await settle();
+    deepEqual(tints(), ["rgb(0, 225, 200)", "rgb(60, 150, 0)"]);
+    deepEqual(server.playerColorRequests, ["Bob-the-Brave", "Bob-the-Brave"]);
+
+    theirs = () => new Response("down", { status: 503 });
+    await startSignedIn("?screen=new-game&opponent=Bob-the-Brave", ada);
+    await settle();
+    deepEqual(tints(), ["rgb(0, 225, 200)", "rgb(234, 50, 50)"]);
+    ok(localStorage.getItem(PLAYER_KEY), "still signed in");
+
+    theirs = () =>
+      Response.json(
+        { error: "not-signed-in", message: "Not logged in." },
+        { status: 401 },
+      );
+    await startSignedIn("?screen=new-game&opponent=Bob-the-Brave", ada);
+    await settle();
+    deepEqual(tints(), ["rgb(45, 130, 200)", "rgb(234, 50, 50)"]);
+    equal(localStorage.getItem(PLAYER_KEY), null);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
 
 test("startApp: Go opens the team picker for the player found, with civs.xml's teams and how many games you have with them; Create! starts the game behind Creating, then goes back to your games", async () => {
   mock.method(Math, "random", () => 0);

@@ -578,18 +578,21 @@ The same server keeps the online games. So far a signed-in player can
 start a game against another player by nickname or against a random one,
 and see their games:
 
-| Request                    | Does                                                                                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /games`               | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}`                                             |
-| `GET /games?after=<n>`     | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s                                                    |
-| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`, and `"rematchOf": "<id>"` for a rematch of a finished game with them         |
-| `GET /games/<id>`          | One of the player's games, their own tiles, the last turn, and whether the opponent holds a unit: `{"game", "tiles", "board", "opponentHolding"}` |
-| `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                         |
-| `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                  |
-| `POST /games/<id>/cancel`  | Stops waiting in it for a random opponent: 204, the game gone                                                                                     |
-| `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                   |
-| `POST /matchmaking`        | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`               |
-| `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does                                                                     |
+| Request                          | Does                                                                                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /games`                     | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}`                                             |
+| `GET /games?after=<n>`           | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s                                                    |
+| `POST /games`                    | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`, and `"rematchOf": "<id>"` for a rematch of a finished game with them         |
+| `GET /games/<id>`                | One of the player's games, their own tiles, the last turn, and whether the opponent holds a unit: `{"game", "tiles", "board", "opponentHolding"}` |
+| `POST /games/<id>/accept`        | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                         |
+| `POST /games/<id>/decline`       | Declines its invitation: the game ends, declined                                                                                                  |
+| `POST /games/<id>/cancel`        | Stops waiting in it for a random opponent: 204, the game gone                                                                                     |
+| `POST /games/<id>/turn`          | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                   |
+| `POST /matchmaking`              | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`               |
+| `GET /players/<nickname>`        | Looks a player up before a game with them, as the original's Create Game does                                                                     |
+| `GET /players/<nickname>/colors` | Their uniform colours, as `GET /colors` has the player's own: a new game's team picker dresses them in their away one                             |
+| `GET /colors`                    | The player's uniform colours: `{"colors": {"home", "away"}}`, each a `PlayerColors.xml` name, or null for that side's first                       |
+| `PUT /colors`                    | Sets them: `{"home", "away"}`, the same way; refused unless each is null or from its own side's palette                                           |
 
 Every request carries the access token the game got from signing in
 (`Authorization: Bearer <token>`), and that alone says who the player
@@ -950,9 +953,12 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   pick, a side wears the first entry of its palette. The games list draws
   the avatars the same way: the player's own in the tab in their home
   pick, each opponent's in their pick for their seat. So does the team
-  picker answering an invitation: the player in their away pick, the one
-  who invited them in their home pick. A new game's and a rematch's
-  picker still show home Blue and away Red.
+  picker against a named opponent: for a new game or a rematch, the
+  player in their home pick and the opponent in their away pick (asked of
+  the server, `GET /players/<nickname>/colors`); answering an invitation,
+  the player in their away pick and the one who invited them in their
+  home pick. Finding a random opponent, whose seats aren't known yet, it
+  shows home Blue and away Red.
 
 ## What's a placeholder, not reverse-engineered
 

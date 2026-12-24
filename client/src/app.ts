@@ -33,6 +33,7 @@ import {
   activeGamesWith,
   declineOnlineGame,
   fetchColors,
+  fetchPlayerColors,
   findRandomOpponent,
   listOnlineGames,
   lookUpPlayer,
@@ -236,25 +237,48 @@ export function startApp(
     return undefined;
   };
 
+  /** A player in a game: their seat, and their pick for it (as OnlineGame's players have them). */
+  type Seat = Pick<OnlineGame["players"][number], "seat" | "color">;
+
+  /**
+   * A new game's seats with `opponent`, the player then the opponent, as
+   * its team picker shows them: the player making it is home, in their
+   * home pick; the opponent away, in their away pick, asked of the server
+   * - the away side's first if it can't say.
+   */
+  const newGameSeats = async (
+    opponent: string,
+  ): Promise<readonly [Seat, Seat]> => {
+    const [answer] = await Promise.all([
+      fetchPlayerColors(browserSignInDeps(), opponent),
+      learning,
+    ]);
+    if (!answer.ok) signOutIf(answer);
+    return [
+      { seat: 0, color: knownColors?.home ?? null },
+      { seat: 1, color: answer.ok ? answer.value.away : null },
+    ];
+  };
+
   /**
    * The team picker against `opponent` (civs.xml's teams, named from the
    * string table), null for a random one: a new game's, an invitation's or
-   * a rematch's. With `players` - the player, then the opponent, as their
-   * game has them - each avatar is in its player's pick for their seat
-   * (PlayerColors.xml, loaded alongside civs.xml).
+   * a rematch's. With `seats` - the player's, then the opponent's - each
+   * avatar is in its player's pick for their seat (PlayerColors.xml,
+   * loaded alongside civs.xml).
    */
-  /** A player as their game has them: their seat and their pick for it. */
-  type SeatedPlayer = OnlineGame["players"][number];
-
   const createPicker = async (
     opponent: string | null,
     actions: Omit<SelectTeamActions, "back">,
     kind: Pick<SelectTeamOptions, "invitation" | "rematch"> = {},
-    players?: readonly [SeatedPlayer, SeatedPlayer],
+    seats?: Promise<readonly [Seat, Seat]>,
   ) => {
-    const [civs] = await Promise.all([
+    const [civs, players] = await Promise.all([
       loadCivs(PATHS.civs),
-      players && loadPlayerColors(PATHS.playerColors),
+      seats &&
+        Promise.all([seats, loadPlayerColors(PATHS.playerColors)]).then(
+          ([both]) => both,
+        ),
     ]);
     return createSelectTeamScreen(
       template("select-team-template"),
@@ -686,7 +710,7 @@ export function startApp(
           { invitation: true },
           // Each avatar in its player's pick for their seat: the player
           // answering is away, the inviter home.
-          [me, inviter],
+          Promise.resolve([me, inviter]),
         );
       }
       case "rematch":
@@ -712,6 +736,8 @@ export function startApp(
                   ),
               },
               { rematch: true },
+              // The player asking makes the new game, as for a new one.
+              newGameSeats(route.opponent),
             )
           : createHome();
       case "create-game":
@@ -744,15 +770,20 @@ export function startApp(
         // the menu, and the teams out of civs.xml.
         await menu;
         return player
-          ? createPicker(route.opponent, {
-              // As the original's gameCreated: back to the games list,
-              // where the new game is.
-              create: (team) =>
-                thenGamesList(
-                  startOnlineGame(browserSignInDeps(), route.opponent, team),
-                  "Creating",
-                ),
-            })
+          ? createPicker(
+              route.opponent,
+              {
+                // As the original's gameCreated: back to the games list,
+                // where the new game is.
+                create: (team) =>
+                  thenGamesList(
+                    startOnlineGame(browserSignInDeps(), route.opponent, team),
+                    "Creating",
+                  ),
+              },
+              {},
+              newGameSeats(route.opponent),
+            )
           : createHome();
       case "random-opponent":
         // As for a new game.

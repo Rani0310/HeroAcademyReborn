@@ -113,6 +113,19 @@ export function fetchColors(deps: ServerDeps): Promise<Answer<Colors>> {
   );
 }
 
+/** Another player's uniform colours, by their nickname: for a new game's team picker, which dresses them in their away one. */
+export function fetchPlayerColors(
+  deps: ServerDeps,
+  nickname: string,
+): Promise<Answer<Colors>> {
+  return call(
+    deps,
+    `/players/${encodeURIComponent(nickname)}/colors`,
+    {},
+    (body) => (body as { colors: Colors }).colors,
+  );
+}
+
 /** Sets the signed-in player's uniform colours, both at once: what the server kept, or why not. */
 export function saveColors(
   deps: ServerDeps,

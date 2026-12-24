@@ -16,6 +16,10 @@
 //   GET  /players/<nickname>  look a player up before starting a game with
 //                             them, as the original's Create Game does
 //                             (Game/getUserRecordByNickname)
+//   GET  /players/<nickname>/colors
+//                             their uniform colours, as GET /colors has
+//                             the player's own: the team picker dresses a
+//                             new game's opponent in their away one
 //   GET  /colors              the player's uniform colours: {"colors":
 //                             {"home", "away"}}, each a PlayerColors.xml
 //                             name, or null for that side's first
@@ -141,7 +145,7 @@ type ApiRoute =
   | { kind: "colors" }
   | { kind: "game"; id: string }
   | { kind: "accept" | "decline" | "cancel" | "turn"; id: string }
-  | { kind: "player"; nickname: string };
+  | { kind: "player" | "player-colors"; nickname: string };
 
 /** `path`, one isApiRequest let through, as what it asks for. */
 function apiRoute(path: string): ApiRoute | null {
@@ -163,9 +167,13 @@ function apiRoute(path: string): ApiRoute | null {
     }
     return null;
   }
-  if (answer !== undefined) return null;
+  // A player, or their colours.
+  if (answer !== undefined && answer !== "colors") return null;
   try {
-    return { kind: "player", nickname: decodeURIComponent(item) };
+    return {
+      kind: answer === undefined ? "player" : "player-colors",
+      nickname: decodeURIComponent(item),
+    };
   } catch {
     // A broken %-escape names no one.
     return null;
@@ -259,7 +267,9 @@ export function createGamesApi({
           ? ["GET", "POST"]
           : route.kind === "colors"
             ? ["GET", "PUT"]
-            : route.kind === "game" || route.kind === "player"
+            : route.kind === "game" ||
+                route.kind === "player" ||
+                route.kind === "player-colors"
               ? ["GET"]
               : ["POST"];
 
@@ -311,6 +321,12 @@ export function createGamesApi({
         } else if ((await activeGameCount(db, player.id)) >= MAX_ACTIVE_GAMES) {
           opponentTooManyGames(route.nickname);
         } else send(200, { player: { nickname: player.nickname } });
+        return;
+      }
+      if (route.kind === "player-colors") {
+        const player = await findAccountByNickname(db, route.nickname);
+        if (player) send(200, { colors: await colorsOf(db, player.id) });
+        else refuse(404, "no-such-player", "Invalid player name.");
         return;
       }
       if (route.kind === "colors" && request.method === "GET") {

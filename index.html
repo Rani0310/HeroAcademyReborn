@@ -2016,10 +2016,12 @@
          blue and red when the players' own colours aren't known), drawn as
          the games list's avatar is (.games-avatar). The opponent's is
          mirrored, whoever they are, so the two face each other (viewDidLoad
-         scales it by -1, 1: iOS 0x2c0042). Answering an invitation, each
+         scales it by -1, 1: iOS 0x2c0042). Against a named opponent, each
          is its player's own pick for their seat instead (select-team.ts
-         sets --team-colour out of PlayerColors.xml): the player answering
-         away, the one who invited them home. */
+         sets --team-colour out of PlayerColors.xml): a new game's or a
+         rematch's maker home and the opponent away, an invitation's
+         answerer away and the one who invited them home. Only a random
+         opponent's picker, whose seats aren't known, keeps these. */
       .select-team-avatar {
         top: calc((41 * 2 + 30) * var(--u));
         width: calc(100 * var(--u));
