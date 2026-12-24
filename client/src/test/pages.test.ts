@@ -673,14 +673,6 @@ test("LICENSE is the GNU AGPL v3's own text, unchanged - what GitHub matches to 
   );
 });
 
-test("customize.html forwards an old link to index.html's Customize screen, keeping its query", () => {
-  const page = readRoot("customize.html");
-  match(page, /params\.set\("screen", "customize"\);/);
-  match(page, /location\.replace\(`index\.html\?\$\{params\}`\);/);
-  doesNotMatch(page, /client\/dist/);
-  ok(served("customize.html"));
-});
-
 test("the Customize screens' art - every file their rules, template and customize.ts name - is files serve.py serves", () => {
   const index = readRoot("index.html");
   const start = index.indexOf("/* --- Customize ---");

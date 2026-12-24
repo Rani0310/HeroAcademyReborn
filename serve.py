@@ -345,7 +345,6 @@ ALLOWED_TOP_LEVEL_FILES = {
     "legal.html",
     "challenge.html",
     "challenges.html",
-    "customize.html",
     "challenge-list.html",
     "sandbox.html",
     "heal-sandbox.html",

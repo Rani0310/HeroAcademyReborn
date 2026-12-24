@@ -204,8 +204,8 @@ own address (`routes.ts`): `index.html`, `index.html?screen=games`,
 the browser's back and forward move through the stack like the screens'
 own back buttons do, and a reload or a bookmark opens the same screen.
 Opened straight onto a division, its back button goes up to the list of
-divisions. `challenges.html` and `customize.html` only redirect old
-links to the same screens. The board is a screen of the stack too - see below.f
+divisions. `challenges.html` only redirects old links to the same
+screen. The board is a screen of the stack too - see below.f
 
 - The home screen - recreated from the original's actual art
   assets (`MainMenuScreen_TF2.png`, `HeroAcademyLogo.png`, the menu
