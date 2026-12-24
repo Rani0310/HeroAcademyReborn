@@ -159,6 +159,7 @@ const DB = `<database>
       <MoveType>Direct</MoveType>
       <Speed>200.0</Speed>
     </ProjectileInfoBig>
+    <CanTargetStealthedUnits/>
   </entity>
 
   <entity name="chainlike">
@@ -605,6 +606,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     range: 1,
   });
   equal(db.get("spylike")!.aura!.range, 0);
+  // The cloak in a unit's own <BuffInfo>, and the pyro's tag to see past
+  // it.
+  equal(db.get("spylike")!.untargettableAtRangeIfAlive, true);
+  equal(db.get("pyrolike")!.canTargetStealthedUnits, true);
 
   const bare = db.get("bare")!;
   equal(bare.type, "unit"); // <Type> missing -> fallback
@@ -649,6 +654,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("wraithlike")!.deploysOntoBodies, true);
   equal(bare.deploysOnBoard, false);
   equal(bare.canBeDeployedTo, false);
+  equal(bare.untargettableAtRangeIfAlive, false);
+  equal(bare.canTargetStealthedUnits, false);
   equal(db.get("phantomlike")!.canBeDeployedTo, true);
   equal(db.get("wraithlike")!.deploysOnBoard, false);
   equal(db.get("bamboolike")!.deploysOnBoard, true);

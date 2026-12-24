@@ -643,6 +643,19 @@ export interface UnitStats {
    */
   canBeDeployedTo: boolean;
   /**
+   * An `<Effect type="untargettableAtRangeIfAlive"/>` in the unit's own
+   * `<BuffInfo>` (effect type 9, `0x48c46f`) - the TF2 spy's cloak: while
+   * it stands, no attack can aim at it from more than one square away
+   * (Manhattan), unless the attacker `canTargetStealthedUnits` - see
+   * queries.ts computeAttackTargets.
+   */
+  untargettableAtRangeIfAlive: boolean;
+  /**
+   * `<CanTargetStealthedUnits/>` (type flag `+0x19d & 0x4`, `0x490157`):
+   * its attacks see through `untargettableAtRangeIfAlive` - the TF2 pyro.
+   */
+  canTargetStealthedUnits: boolean;
+  /**
    * `<RaiseDead>` (the necromancer): it can aim its attack at a
    * knocked-out body, ally or enemy, and raise a unit for its own side
    * where the body lay - see combat.ts's resolveAttack and re/README.md
