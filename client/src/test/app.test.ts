@@ -1,7 +1,13 @@
 import { test, before, after, mock } from "node:test";
 import { deepEqual, equal, notEqual, ok } from "node:assert/strict";
 
-import { clearStorage, mockFetch, setBody, setSearch } from "./test-utils.js";
+import {
+  clearStorage,
+  mockFetch,
+  mockImages,
+  setBody,
+  setSearch,
+} from "./test-utils.js";
 import { markCompleted } from "../progress.js";
 import { PLAYER_KEY, SIGN_IN_CHANNEL, TOKENS_KEY } from "../account.js";
 import { LOCAL_ACCOUNTS_SERVER } from "../config.js";
@@ -24,6 +30,11 @@ const ROUTES = {
       <civ name="humans" ID="0"><largeEmblemImage>UI/Hum-Emblem-hd.png</largeEmblemImage><emblemImage>UI/HUM-Symbol-hd.png</emblemImage></civ>
       <civ name="orcs" ID="3"><largeEmblemImage>UI/OR-Emblem-hd.png</largeEmblemImage><emblemImage>UI/OR-Symbol-hd.png</emblemImage></civ>
     </civs>`,
+  // Uniform Colors' palettes, two a side.
+  "HeroAcademySteam/data/PlayerColors.xml": `<PlayerColors>
+      <home><color name="Blue" red="45" green="130" blue="200"/><color name="Cyan" red="0" green="225" blue="200"/></home>
+      <away><color name="Red" red="234" green="50" blue="50"/><color name="Green" red="60" green="150" blue="0"/></away>
+    </PlayerColors>`,
   // The games server, for a player with no games yet.
   [`${LOCAL_ACCOUNTS_SERVER}/games`]: JSON.stringify({ games: [] }),
   // The menus' press sounds, each served as its own address - what the
@@ -55,6 +66,7 @@ const PAGE = `
       <img class="cast" alt="">
       <button data-action="play">Play</button>
       <button data-action="challenges">Challenges</button>
+      <button data-action="customize">Customize</button>
       <button class="home-settings" data-action="settings"></button>
       <div class="toast"></div>
     </div>
@@ -109,6 +121,28 @@ const PAGE = `
       <form><input class="create-game-field"></form>
       <button data-action="random"></button>
       <button data-action="facebook"></button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="customize-template">
+    <div class="screen customize-screen">
+      <button class="customize-back"></button>
+      <button class="customize-help"></button>
+      <div class="customize-title"></div>
+      <div class="customize-sections" hidden></div>
+      <div class="customize-avatar-card" hidden>
+        <img class="customize-avatar" alt="">
+        <div class="customize-avatar-caption"></div>
+      </div>
+      <div class="customize-color-panel" hidden>
+        <div class="customize-panel-title"></div>
+        <div class="customize-panel-blurb"></div>
+        <div class="customize-color-row" data-row="0"><div class="customize-row-label"></div></div>
+        <div class="customize-color-row" data-row="1"><div class="customize-row-label"></div></div>
+      </div>
+      <template class="customize-swatch-template">
+        <button class="customize-swatch"><span class="customize-chip"></span></button>
+      </template>
       <div class="toast"></div>
     </div>
   </template>
@@ -201,9 +235,11 @@ const frame = () =>
               ? "new-game"
               : screen.classList.contains("settings-screen")
                 ? "settings"
-                : "menu";
+                : screen.classList.contains("customize-screen")
+                  ? "customize"
+                  : "menu";
     const title = screen.querySelector(
-      ".topbar-title, .games-title, .settings-title, .create-game-title, .select-team-heading",
+      ".topbar-title, .games-title, .settings-title, .create-game-title, .select-team-heading, .customize-title",
     )?.textContent;
     const covered = screen.classList.contains("covered") ? " (covered)" : "";
     return `${kind}${title ? ` "${title}"` : ""}${covered}`;
@@ -1076,6 +1112,98 @@ test("startApp: Quick Game opens the random opponent's team picker straight over
   } finally {
     server.restore();
   }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Customize opens from the home screen, the theme playing on; Uniform Color opens Uniform Colors, its picks kept; back goes back each step", async () => {
+  const restoreImages = mockImages({
+    "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png": { w: 50, h: 50 },
+  });
+  try {
+    await startSignedIn("", null);
+    sounds.length = 0;
+    (top().querySelector("[data-action=customize]") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), ["home (covered)", 'customize "[Customize]"']);
+    equal(location.search, "?screen=customize");
+    // The original's storeButtonPressed leaves the title theme playing.
+    ok(
+      !sounds.some(
+        ({ file, stopped }) =>
+          file.endsWith("Mx_Title_Theme_v4.mp3") && stopped,
+      ),
+    );
+
+    (top().querySelectorAll(".customize-section")[2] as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), [
+      "home (covered)",
+      'customize "[Customize]" (covered)',
+      'customize "Uniform Colors"',
+    ]);
+    equal(location.search, "?screen=customize&section=color");
+    const swatch = (name: string) =>
+      top().querySelector<HTMLElement>(
+        `.customize-color-row[data-row="1"] .customize-swatch[aria-label="${name}"]`,
+      )!;
+    equal(swatch("Red").getAttribute("aria-checked"), "true");
+    swatch("Green").click();
+    equal(swatch("Green").getAttribute("aria-checked"), "true");
+    equal(localStorage.getItem("heroacademy:color:1"), "Green");
+
+    (top().querySelector(".customize-back") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), ["home (covered)", 'customize "[Customize]"']);
+    (top().querySelector(".customize-back") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), ["home"]);
+  } finally {
+    restoreImages();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Customize Your Team opens Customize over your games, whose back goes back to them", async () => {
+  const server = fakeGamesServer(() => Response.json({ games: [BOBS_GAME] }));
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    (top().querySelector(".games-customize") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      'customize "[Customize]"',
+    ]);
+    equal(location.search, "?screen=customize");
+    (top().querySelector(".customize-back") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Uniform Colors' address opens it, its back going up to the Customize menu; with no swatch art it says why", async () => {
+  // No image loads.
+  const restoreImages = mockImages({});
+  try {
+    await startSignedIn("?screen=customize&section=color", null);
+  } finally {
+    restoreImages();
+  }
+  deepEqual(frame(), ['customize "Uniform Colors"']);
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "Failed to load the customize screen: swatch art not found: HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
+  );
+  (top().querySelector(".customize-back") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ['customize "[Customize]"']);
+  equal(location.search, "?screen=customize");
   clearStorage();
   setSearch("");
 });

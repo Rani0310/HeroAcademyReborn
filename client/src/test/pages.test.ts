@@ -672,3 +672,34 @@ test("LICENSE is the GNU AGPL v3's own text, unchanged - what GitHub matches to 
     "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
   );
 });
+
+test("customize.html forwards an old link to index.html's Customize screen, keeping its query", () => {
+  const page = readRoot("customize.html");
+  match(page, /params\.set\("screen", "customize"\);/);
+  match(page, /location\.replace\(`index\.html\?\$\{params\}`\);/);
+  doesNotMatch(page, /client\/dist/);
+  ok(served("customize.html"));
+});
+
+test("the Customize screens' art - every file their rules, template and customize.ts name - is files serve.py serves", () => {
+  const index = readRoot("index.html");
+  const start = index.indexOf("/* --- Customize ---");
+  const rules = index.slice(start, index.indexOf("/* --- ", start + 1));
+  const template = parseRoot("index.html").querySelector<HTMLTemplateElement>(
+    "#customize-template",
+  )!;
+  const files = [
+    ...[...rules.matchAll(/url\("([^"]+)"\)/g)].map(([, file]) => file!),
+    ...[...template.content.querySelectorAll("img[src]")].map((img) =>
+      img.getAttribute("src")!,
+    ),
+    // customize.ts's swatch fill and default avatar.
+    "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0.jpg",
+  ];
+  equal(files.length, 18);
+  for (const file of files) {
+    ok(readRoot(file), file);
+    ok(served(file), `${file} is served`);
+  }
+});

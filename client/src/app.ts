@@ -1,4 +1,4 @@
-// The app: the home screen, the challenge menus and the board as screens of
+// The app: the home screen, the menus and the board as screens of
 // one page, index.html, sliding over one another the way the iPad app's do
 // (see screen-stack.ts and routes.ts).
 import { mustGetElement } from "./dom-ui.js";
@@ -53,6 +53,7 @@ import { lookupString } from "./strings.js";
 import { PATHS } from "./config.js";
 import { createSettingsScreen } from "./settings.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
+import { createCustomizeScreen, loadUniformColors } from "./customize.js";
 import { createBoardScreen } from "./board-screen.js";
 import type { LastTurn } from "./game-controller.js";
 import type { StartGame } from "./board-screen.js";
@@ -258,6 +259,8 @@ export function startApp(
         openChallenges: () =>
           void stack.push({ screen: "challenges", pack: null }),
         openSettings: () => void stack.push({ screen: "settings" }),
+        openCustomize: () =>
+          void stack.push({ screen: "customize", section: null }),
       },
       music,
       playPressSound,
@@ -363,6 +366,10 @@ export function startApp(
         back: () => void stack.back(),
         createGame: () => void stack.push({ screen: "create-game" }),
         quickGame: () => void stack.push({ screen: "random-opponent" }),
+        // Customize Your Team: the original's StoreViewController, the
+        // same screen as the home screen's Customize.
+        customize: () =>
+          void stack.push({ screen: "customize", section: null }),
         cancelGame: async (id) => {
           const answer = await hud.during(
             cancelOnlineGame(browserSignInDeps(), id),
@@ -690,6 +697,26 @@ export function startApp(
           template("challenges-template"),
           route.pack,
           await menu,
+          {
+            open: (next) => void stack.push(next),
+            back: () => void stack.back(),
+          },
+          playPressSound,
+        );
+      case "customize":
+        // Its labels come out of the string table, which loads with the
+        // menu.
+        await menu;
+        return createCustomizeScreen(
+          template("customize-template"),
+          route.section === null
+            ? { section: null }
+            : {
+                section: "color",
+                swatchFill: await loadUniformColors().catch(
+                  (error: Error) => error,
+                ),
+              },
           {
             open: (next) => void stack.push(next),
             back: () => void stack.back(),

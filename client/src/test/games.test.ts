@@ -119,6 +119,7 @@ function gamesScreen() {
   let backed = 0;
   let created = 0;
   let quick = 0;
+  let customized = 0;
   const fetches: ((answer: GamesList | string) => void)[] = [];
   /** Each game asked to be opened, and how to answer it. */
   const opens: { id: string; answer: (problem?: string) => void }[] = [];
@@ -133,6 +134,7 @@ function gamesScreen() {
       back: () => backed++,
       createGame: () => created++,
       quickGame: () => quick++,
+      customize: () => customized++,
       loadGames: () => new Promise((resolve) => fetches.push(resolve)),
       openGame: (id) =>
         new Promise((resolve) => opens.push({ id, answer: resolve })),
@@ -165,6 +167,7 @@ function gamesScreen() {
     backed: () => backed,
     created: () => created,
     quick: () => quick,
+    customized: () => customized,
     find,
     findAll,
     sections,
@@ -872,7 +875,6 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
       "Inviting Twitter followers isn't built yet.",
     ],
     [".games-avatar", "Changing your avatar isn't built yet."],
-    [".games-customize-picture", "The store isn't built yet."],
   ];
   for (const [selector, message] of expected) {
     find(selector).click();
@@ -1267,6 +1269,24 @@ test("createGamesScreen: with 50 games going on the list - either side's turn, o
   screen.dispose!();
 });
 
+test("createGamesScreen: Customize Your Team opens Customize (the original's StoreViewController), with the press sound - however many games are going, as it starts none", async () => {
+  const { screen, sounds, created, customized, fetches, find } = gamesScreen();
+  screen.onShow!();
+  fetches[0]!({
+    games: Array.from({ length: 50 }, (_, i) => game({ id: `going-${i}` })),
+    symbols: SYMBOLS,
+  });
+  await settle();
+  find(".games-customize").click();
+  equal(customized(), 1);
+  find(".games-customize-picture").click();
+  equal(customized(), 2);
+  equal(created(), 0);
+  equal(find(".toast").textContent, "");
+  deepEqual(sounds, Array(2).fill("sound/Generic_Push_Button.mp3"));
+  screen.dispose!();
+});
+
 test("createGamesScreen: dispose stops a toast's pending fade", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, find } = gamesScreen();
@@ -1286,6 +1306,7 @@ test("createGamesScreen: how long ago things were is reckoned from the clock, by
       back: () => {},
       createGame: () => {},
       quickGame: () => {},
+      customize: () => {},
       loadGames: () => new Promise((resolve) => fetches.push(resolve)),
       openGame: async () => undefined,
       cancelGame: async () => undefined,

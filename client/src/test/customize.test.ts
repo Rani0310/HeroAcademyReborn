@@ -1,18 +1,20 @@
 import { test, before, afterEach, mock } from "node:test";
 import { equal, deepEqual, ok, rejects } from "node:assert/strict";
 
+import { setBody, clearStorage, mockFetch, mockImages } from "./test-utils.js";
 import {
-  setBody,
-  setSearch,
-  clearStorage,
-  mockFetch,
-  mockImages,
-  utf16leBytes,
-} from "./test-utils.js";
+  createCustomizeScreen,
+  loadUniformColors,
+  type CustomizeLevel,
+} from "../customize.js";
+import { loadStrings } from "../strings.js";
+import type { Route } from "../routes.js";
+import { TOAST_MS } from "../toast.js";
 
 const STRINGS_URL = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
 const COLORS_URL = "HeroAcademySteam/data/PlayerColors.xml";
 const SWATCH_URL = "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png";
+const SELECT_SOUND = "sound/UI_Front_End_Select.mp3";
 
 // Trimmed to three a side - enough to keep the "first one is free, the rest
 // are boxed" split the screen draws.
@@ -39,90 +41,45 @@ const STRINGS = `"Customize" = "Customize";
 "Unlock the ability to customize your team's uniforms with any of the home and away colors." = "Unlock it!";
 `;
 
-const ROUTES = {
-  [STRINGS_URL]: { bytes: utf16leBytes(STRINGS) },
-  [COLORS_URL]: COLORS,
-};
-
-const FULL_DOM = `
-  <div id="screen">
-    <div id="topbar">
-      <button id="btn-back"></button>
-      <button id="btn-help"></button>
-      <div id="topbar-title"></div>
-    </div>
-    <div id="sections" hidden></div>
-    <div id="avatar-card" hidden>
-      <img data-avatar alt="">
-      <div class="caption" data-avatar-caption></div>
-    </div>
-    <div id="color-panel" hidden>
-      <div id="panel-head">
-        <div id="panel-title"></div>
-        <div id="panel-blurb"></div>
+// Shaped like index.html's #customize-template.
+const TEMPLATE = `
+  <template id="customize-template">
+    <div class="screen customize-screen">
+      <div class="customize-topbar">
+        <button class="customize-icon customize-back"></button>
+        <button class="customize-icon customize-help"></button>
+        <div class="customize-title"></div>
       </div>
-      <div class="color-row" data-row="0"><div class="row-label" data-row-label></div></div>
-      <div class="color-row" data-row="1"><div class="row-label" data-row-label></div></div>
+      <div class="customize-sections" hidden></div>
+      <div class="customize-avatar-card" hidden>
+        <img class="customize-avatar" alt="">
+        <div class="customize-avatar-caption"></div>
+      </div>
+      <div class="customize-color-panel" hidden>
+        <div class="customize-panel-head">
+          <div class="customize-panel-title"></div>
+          <div class="customize-panel-blurb"></div>
+        </div>
+        <div class="customize-color-row" data-row="0"><div class="customize-row-label"></div></div>
+        <div class="customize-color-row" data-row="1"><div class="customize-row-label"></div></div>
+      </div>
+      <template class="customize-swatch-template">
+        <button class="customize-swatch" role="radio" aria-checked="false">
+          <span class="customize-chip"></span>
+          <span class="customize-socket"></span>
+        </button>
+      </template>
+      <div class="toast"></div>
     </div>
-    <template id="swatch-template">
-      <button class="swatch" role="radio" aria-checked="false">
-        <span class="chip"></span>
-        <span class="socket"></span>
-      </button>
-    </template>
-    <div id="toast"></div>
-  </div>
-`;
+  </template>`;
 
-let initCustomizeMenu: () => Promise<void>;
-let activeSectionId: () => string | null;
 let restoreFetch: (() => void) | undefined;
 let restoreImg: (() => void) | undefined;
 
-/** Renders the page from scratch against the current URL / stored picks. */
-async function render(
-  images: Record<string, { w: number; h: number }> = {
-    [SWATCH_URL]: { w: 50, h: 50 },
-  },
-) {
-  setBody(FULL_DOM);
-  restoreFetch = mockFetch(ROUTES);
-  restoreImg = mockImages(images);
-  await initCustomizeMenu();
-}
-
-/** The section menu's button labels, in order. */
-function sectionLabels(): string[] {
-  return [...document.querySelectorAll("#sections .section-button")].map(
-    (b) => b.textContent!,
-  );
-}
-
-/** One row's swatches as [color name, boxed?, selected?] tuples. */
-function swatches(player: number): [string, boolean, boolean][] {
-  const row = document.querySelector(`.color-row[data-row="${player}"]`)!;
-  return [...row.querySelectorAll<HTMLElement>(".swatch")].map((s) => [
-    s.getAttribute("aria-label")!,
-    s.parentElement!.classList.contains("boxed"),
-    s.getAttribute("aria-checked") === "true",
-  ]);
-}
-
-function swatchNamed(player: number, name: string): HTMLElement {
-  const row = document.querySelector(`.color-row[data-row="${player}"]`)!;
-  return row.querySelector<HTMLElement>(`.swatch[aria-label="${name}"]`)!;
-}
-
 before(async () => {
-  // customize.ts calls initCustomizeMenu() once at module scope. Importing
-  // with no fetch routes registered makes that first run fail, which is the
-  // only way to exercise its .catch - every test below drives the exported
-  // entry point directly instead. Same approach as challenges.test.ts.
-  setBody(FULL_DOM);
-  mock.method(console, "error", () => {});
-  restoreFetch = mockFetch({});
-  ({ initCustomizeMenu, activeSectionId } = await import("../customize.js"));
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  restoreFetch = mockFetch({ [STRINGS_URL]: { body: STRINGS } });
+  await loadStrings(STRINGS_URL);
+  restoreFetch();
 });
 
 afterEach(() => {
@@ -131,97 +88,154 @@ afterEach(() => {
   restoreFetch = restoreImg = undefined;
   mock.timers.reset();
   clearStorage();
-  setSearch("");
 });
 
-test("module-scope run: a failed load toasts instead of leaving a blank page", () => {
-  const toast = document.getElementById("toast")!;
-  ok(toast.classList.contains("visible"));
-  ok(toast.textContent!.startsWith("Failed to load the customize screen:"));
-});
+/** What loadUniformColors loads, from the files above - the swatch fill only if `fill`. */
+async function loaded(fill = true): Promise<HTMLImageElement> {
+  restoreFetch = mockFetch({ [COLORS_URL]: COLORS });
+  restoreImg = mockImages(fill ? { [SWATCH_URL]: { w: 50, h: 50 } } : {});
+  return loadUniformColors();
+}
 
-test("activeSectionId: reads ?section=, null without one", async () => {
-  equal(activeSectionId(), null);
-  setSearch("section=color");
-  equal(activeSectionId(), "color");
-});
+/** A Customize screen showing `level`, every route it opened, its backs, and the press sounds it asked for. */
+function screenFor(level: CustomizeLevel) {
+  setBody(TEMPLATE);
+  const played: string[] = [];
+  const opened: Route[] = [];
+  let backs = 0;
+  const screen = createCustomizeScreen(
+    document.getElementById("customize-template") as HTMLTemplateElement,
+    level,
+    { open: (route) => opened.push(route), back: () => backs++ },
+    (name) => played.push(name),
+  );
+  const find = (selector: string) =>
+    screen.element.querySelector(selector) as HTMLElement;
+  /** The section buttons, in order. */
+  const sections = () => [
+    ...screen.element.querySelectorAll<HTMLElement>(".customize-section"),
+  ];
+  /** One row's swatches as [color name, boxed?, selected?] tuples. */
+  const swatches = (player: number): [string, boolean, boolean][] => {
+    const row = find(`.customize-color-row[data-row="${player}"]`);
+    return [...row.querySelectorAll<HTMLElement>(".customize-swatch")].map(
+      (s) => [
+        s.getAttribute("aria-label")!,
+        s.parentElement!.classList.contains("boxed"),
+        s.getAttribute("aria-checked") === "true",
+      ],
+    );
+  };
+  const swatchNamed = (player: number, name: string) =>
+    find(
+      `.customize-color-row[data-row="${player}"] .customize-swatch[aria-label="${name}"]`,
+    );
+  return {
+    screen,
+    played,
+    opened,
+    backs: () => backs,
+    find,
+    sections,
+    swatches,
+    swatchNamed,
+  };
+}
+
+/** The Uniform Colors screen, drawn with what loadUniformColors loaded. */
+async function colors() {
+  return screenFor({ section: "color", swatchFill: await loaded() });
+}
 
 // --- the section menu ----------------------------------------------------
 
-test("menu: the original's four sections, labelled from its own strings", async () => {
-  await render();
-
-  equal(document.getElementById("topbar-title")!.textContent, "Customize");
-  deepEqual(sectionLabels(), [
-    "Heroic Teams",
-    "Avatars",
-    "Uniform Color",
-    "Taunts",
-  ]);
-  ok(
-    document
-      .getElementById("screen")!
-      .style.backgroundImage.includes("GiftShopScreen.jpg"),
+test("the sections: the original's four, labelled from its own strings, over the shop exterior", () => {
+  const { screen, find, sections } = screenFor({ section: null });
+  equal(find(".customize-title").textContent, "Customize");
+  deepEqual(
+    sections().map((button) => button.textContent),
+    ["Heroic Teams", "Avatars", "Uniform Color", "Taunts"],
   );
-  // The level-2 markup stays hidden behind it.
-  ok((document.getElementById("color-panel") as HTMLElement).hidden);
+  ok(!find(".customize-sections").hidden);
+  // Not the Uniform Colors art, nor its markup.
+  ok(!screen.element.classList.contains("customize-colors"));
+  ok(find(".customize-color-panel").hidden);
+  ok(find(".customize-avatar-card").hidden);
 });
 
-test("menu: Uniform Color navigates; the unbuilt three say so instead", async () => {
+test("the sections: Uniform Color opens Uniform Colors; the unbuilt three say so instead, and the message fades - every press sounds", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
-  await render();
+  const { screen, played, opened, find, sections } = screenFor({
+    section: null,
+  });
+  const [teams, avatars, color, taunts] = sections();
 
-  const [teams, avatars, color, taunts] = [
-    ...document.querySelectorAll<HTMLElement>("#sections .section-button"),
-  ];
+  color!.click();
+  deepEqual(opened, [{ screen: "customize", section: "color" }]);
 
-  // jsdom swallows the navigation; the point is the handler runs cleanly.
-  color.click();
-
-  const toast = document.getElementById("toast")!;
-  teams.click();
-  ok(toast.textContent!.startsWith("Heroic Teams isn't built yet"));
-  avatars.click();
-  ok(toast.textContent!.startsWith("Avatars aren't built yet"));
-  taunts.click();
+  const toast = find(".toast");
+  ok(!toast.classList.contains("visible"));
+  teams!.click();
+  equal(
+    toast.textContent,
+    "Heroic Teams isn't built yet - challenges pick their own team.",
+  );
+  avatars!.click();
+  equal(
+    toast.textContent,
+    "Avatars aren't built yet - there's no player banner to show one on.",
+  );
+  taunts!.click();
   equal(toast.textContent, "Taunts aren't built yet.");
   ok(toast.classList.contains("visible"));
+  equal(opened.length, 1);
+  deepEqual(played, Array(4).fill(SELECT_SOUND));
 
-  mock.timers.tick(2200);
+  mock.timers.tick(TOAST_MS);
   ok(!toast.classList.contains("visible"));
+  screen.dispose!();
 });
 
-test("menu: back leaves the page, help explains what the screen does", async () => {
-  await render();
-
-  (document.getElementById("btn-back") as HTMLElement).click();
-  (document.getElementById("btn-help") as HTMLElement).click();
+test("the sections: back goes back, help explains what the screen does, each with the press sound", () => {
+  const { played, backs, find } = screenFor({ section: null });
+  find(".customize-back").click();
+  equal(backs(), 1);
+  find(".customize-help").click();
   equal(
-    document.getElementById("toast")!.textContent,
+    find(".toast").textContent,
     "Uniform Color sets what your units wear on the board.",
   );
+  deepEqual(played, [SELECT_SOUND, SELECT_SOUND]);
 });
 
-test("menu: an unknown ?section= falls back to it rather than a dead end", async () => {
-  setSearch("section=nonsense");
-  await render();
-  deepEqual(sectionLabels().length, 4);
+test("dispose stops a toast's pending fade", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { screen, find } = screenFor({ section: null });
+  find(".customize-help").click();
+  screen.dispose!();
+  mock.timers.runAll();
+  ok(find(".toast").classList.contains("visible"));
 });
 
 // --- the Uniform Colors screen -------------------------------------------
 
-test("colors: a row per side, the palette's first color free and the rest boxed", async () => {
-  setSearch("section=color");
-  await render();
+test("loadUniformColors: PlayerColors.xml's palettes and the swatch fill; a fill that won't load fails it - a missing asset is surfaced, not papered over", async () => {
+  const fill = await loaded();
+  equal(fill.src, SWATCH_URL);
+  restoreFetch!();
+  restoreImg!();
+  await rejects(loaded(false), /swatch art not found/);
+});
 
-  equal(document.getElementById("topbar-title")!.textContent, "Uniform Colors");
-  equal(document.getElementById("panel-title")!.textContent, "Custom Color");
-  equal(document.getElementById("panel-blurb")!.textContent, "Unlock it!");
-  ok(
-    document
-      .getElementById("screen")!
-      .style.backgroundImage.includes("Avatar-ColorSelector-hd.jpg"),
-  );
+test("colors: a row per side, the palette's first color free and the rest boxed, over the color-selector art", async () => {
+  const { screen, find, swatches } = await colors();
+
+  equal(find(".customize-title").textContent, "Uniform Colors");
+  equal(find(".customize-panel-title").textContent, "Custom Color");
+  equal(find(".customize-panel-blurb").textContent, "Unlock it!");
+  ok(screen.element.classList.contains("customize-colors"));
+  ok(find(".customize-sections").hidden);
+  ok(!find(".customize-color-panel").hidden);
 
   // Home: Blue is free and is the default pick; Purple/Cyan are boxed.
   deepEqual(swatches(0), [
@@ -234,29 +248,29 @@ test("colors: a row per side, the palette's first color free and the rest boxed"
     ["Green", true, false],
   ]);
   equal(
-    document.querySelector('.color-row[data-row="0"] [data-row-label]')!
-      .textContent,
+    find('.customize-color-row[data-row="0"] .customize-row-label').textContent,
     "Home Color",
   );
+  equal(
+    find('.customize-color-row[data-row="1"] .customize-row-label').textContent,
+    "Away Color",
+  );
+  // Each chip has its tinted fill drawn in.
+  equal(screen.element.querySelectorAll(".customize-chip canvas").length, 5);
 });
 
 test("colors: the card shows the game's own always-unlocked default avatar", async () => {
-  setSearch("section=color");
-  await render();
-
+  const { find } = await colors();
+  ok(!find(".customize-avatar-card").hidden);
   equal(
-    document.querySelector("#avatar-card [data-avatar]")!.getAttribute("src"),
+    find(".customize-avatar").getAttribute("src"),
     "HeroAcademySteam/data/UI/Avatars/Knight_v0.jpg",
   );
-  equal(
-    document.querySelector("#avatar-card [data-avatar-caption]")!.textContent,
-    "Current Avatar",
-  );
+  equal(find(".customize-avatar-caption").textContent, "Current Avatar");
 });
 
-test("colors: picking a swatch lights it, unlights the old one, and remembers it", async () => {
-  setSearch("section=color");
-  await render();
+test("colors: picking a swatch lights it, unlights the old one, and remembers it, with the press sound", async () => {
+  const { played, swatches, swatchNamed } = await colors();
 
   swatchNamed(0, "Cyan").click();
 
@@ -270,80 +284,80 @@ test("colors: picking a swatch lights it, unlights the old one, and remembers it
     ["Red", false, true],
     ["Green", true, false],
   ]);
+  deepEqual(played, [SELECT_SOUND]);
 
-  // Persisted: a fresh render comes back on Cyan.
-  restoreFetch?.();
-  restoreImg?.();
-  await render();
-  equal(swatches(0)[2][2], true);
+  // Remembered: a fresh screen comes up on Cyan.
+  const again = screenFor({ section: "color", swatchFill: await loaded() });
+  equal(again.swatches(0)[2]![2], true);
 });
 
 test("colors: each side is picked independently", async () => {
-  setSearch("section=color");
-  await render();
+  const { swatches, swatchNamed } = await colors();
 
   swatchNamed(1, "Green").click();
   deepEqual(swatches(1), [
     ["Red", false, false],
     ["Green", true, true],
   ]);
-  equal(swatches(0)[0][2], true); // home still on its default
+  equal(swatches(0)[0]![2], true); // home still on its default
 });
 
-test("colors: back returns to the menu, help explains the screen", async () => {
-  setSearch("section=color");
-  await render();
+test("colors: shown again, the rows catch up with picks changed while it was covered - another tab's, say", async () => {
+  const { screen, swatches } = await colors();
+  localStorage.setItem("heroacademy:color:0", "Purple");
+  localStorage.setItem("heroacademy:color:1", "Green");
+  equal(swatches(0)[1]![2], false); // not until it's shown
+  screen.onShow!();
+  deepEqual(swatches(0), [
+    ["Blue", false, false],
+    ["Purple", true, true],
+    ["Cyan", true, false],
+  ]);
+  deepEqual(swatches(1), [
+    ["Red", false, false],
+    ["Green", true, true],
+  ]);
+});
 
-  (document.getElementById("btn-back") as HTMLElement).click();
-  (document.getElementById("btn-help") as HTMLElement).click();
+test("colors: back goes back, help explains the screen, each with the press sound", async () => {
+  const { played, backs, find } = await colors();
+  find(".customize-back").click();
+  equal(backs(), 1);
+  find(".customize-help").click();
   equal(
-    document.getElementById("toast")!.textContent,
+    find(".toast").textContent,
     "Pick a color for each side; your units wear it on the board.",
   );
+  deepEqual(played, [SELECT_SOUND, SELECT_SOUND]);
 });
 
-test("colors: a page with no 2D context still renders pickable swatches", async () => {
+test("colors: a page with no 2D context still draws pickable swatches", async () => {
   const canvasProto = globalThis.HTMLCanvasElement.prototype as unknown as {
     getContext: () => unknown;
   };
   const real = canvasProto.getContext;
   canvasProto.getContext = () => null;
   try {
-    setSearch("section=color");
-    await render();
+    const { screen, swatches } = await colors();
     equal(swatches(0).length, 3);
-    equal(document.querySelectorAll(".swatch .chip canvas").length, 0);
+    equal(screen.element.querySelectorAll(".customize-chip canvas").length, 0);
   } finally {
     canvasProto.getContext = real;
   }
 });
 
-test("colors: missing swatch art is surfaced, not papered over", async () => {
-  setSearch("section=color");
-  setBody(FULL_DOM);
-  restoreFetch = mockFetch(ROUTES);
-  restoreImg = mockImages({}); // the fill never loads
-  await rejects(() => initCustomizeMenu(), /swatch art not found/);
-});
-
-test("a blocked click sound doesn't stop the menu working", async () => {
-  const mediaProto = globalThis.HTMLMediaElement.prototype as unknown as {
-    play: () => Promise<void>;
-  };
-  const real = mediaProto.play;
-  mediaProto.play = () => Promise.reject(new Error("autoplay blocked"));
-  try {
-    await render();
-    const [teams] = [
-      ...document.querySelectorAll<HTMLElement>("#sections .section-button"),
-    ];
-    teams.click();
-    ok(
-      document
-        .getElementById("toast")!
-        .textContent!.startsWith("Heroic Teams isn't built yet"),
-    );
-  } finally {
-    mediaProto.play = real;
-  }
+test("colors: a load that failed says why, and draws no swatches; back still goes back", () => {
+  const { screen, backs, find } = screenFor({
+    section: "color",
+    swatchFill: new Error("swatch art not found: x.png"),
+  });
+  equal(
+    find(".toast").textContent,
+    "Failed to load the customize screen: swatch art not found: x.png",
+  );
+  ok(find(".toast").classList.contains("visible"));
+  equal(screen.element.querySelectorAll(".customize-swatch").length, 0);
+  equal(screen.onShow, undefined);
+  find(".customize-back").click();
+  equal(backs(), 1);
 });

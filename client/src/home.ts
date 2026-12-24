@@ -1,5 +1,5 @@
-// The home screen, a screen of the app (see app.ts). Only "Challenges" leads
-// anywhere real right now - see README.md for what's actually implemented.
+// The home screen, a screen of the app (see app.ts). Training is the one
+// button that leads nowhere yet - see README.md for what's implemented.
 import type { Screen } from "./screen-stack.js";
 import type { PlaySoundOptions, SoundHandle } from "./sound.js";
 import { toaster } from "./toast.js";
@@ -31,10 +31,7 @@ const TEAM_BACKGROUNDS = [
 ];
 
 /** The buttons that don't lead anywhere yet, and what they say instead. */
-const NOT_BUILT = new Map([
-  ["customize", "Customize isn't built yet."],
-  ["training", "Training isn't built yet."],
-]);
+const NOT_BUILT = new Map([["training", "Training isn't built yet."]]);
 
 /** What the home screen's buttons lead to. */
 export interface HomeActions {
@@ -47,9 +44,11 @@ export interface HomeActions {
   openChallenges(): void;
   /** The gear: settings. */
   openSettings(): void;
+  /** Customize (the original's storeButtonPressed). */
+  openCustomize(): void;
 }
 
-/** The title theme: started with the home screen, stopped as it's left for anywhere but settings, and by settings' Sound button. */
+/** The title theme: started with the home screen, stopped as it's left for anywhere but settings and Customize, and by settings' Sound button. */
 export interface MenuMusic {
   start(): void;
   stop(): void;
@@ -60,12 +59,14 @@ export interface MenuMusic {
  * a team's splash art picked at random - afresh each time it's shown. Every
  * button plays the menu's press sound through `pressSound` (app.ts hands in
  * sound.ts's playPressSound); "Play!" leads to the player's games (or to
- * sign-in first), the gear to settings, "Challenges"
- * opens the challenge menu, and the rest say they aren't built yet. The
- * title theme starts as it's shown, and stops as it's left - except for
- * settings, which it plays on through, as the original's does: its Play,
- * Tutorial and Challenges stop the music (0x19d450, at 0x2afe86, 0x2b00d4,
- * 0x2b0854) where its settings button (accountButtonPressed) doesn't.
+ * sign-in first), the gear to settings, "Challenges" opens the challenge
+ * menu, "Customize" the Customize menu, and the rest say they aren't built
+ * yet. The title theme starts as it's shown, and stops as it's left -
+ * except for settings and Customize, which it plays on through, as the
+ * original's does: its Play, Tutorial and Challenges stop the music
+ * (0x19d450, at 0x2afe86, 0x2b00d4, 0x2b0854 - its only three calls) where
+ * its settings button (accountButtonPressed) and Customize
+ * (storeButtonPressed, 0x2b0348) don't.
  */
 export function createHomeScreen(
   template: HTMLTemplateElement,
@@ -87,7 +88,7 @@ export function createHomeScreen(
     cast.src = `${ASSET_ROOT}/${background}`;
   };
   const toast = toaster(element.querySelector<HTMLElement>(".toast")!);
-  /** The button last pressed, for leaving: off to settings, the theme plays on. */
+  /** The button last pressed, for leaving: off to settings or Customize, the theme plays on. */
   let pressed: string | null = null;
 
   for (const button of element.querySelectorAll<HTMLElement>("[data-action]")) {
@@ -110,6 +111,10 @@ export function createHomeScreen(
         actions.openSettings();
         return;
       }
+      if (action === "customize") {
+        actions.openCustomize();
+        return;
+      }
       const message = NOT_BUILT.get(action);
       if (message) toast.show(message);
     });
@@ -121,7 +126,7 @@ export function createHomeScreen(
       music.start();
     },
     onHide: () => {
-      if (pressed !== "settings") music.stop();
+      if (pressed !== "settings" && pressed !== "customize") music.stop();
       pressed = null;
     },
     dispose: () => toast.dispose(),

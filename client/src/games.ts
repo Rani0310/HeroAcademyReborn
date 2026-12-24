@@ -31,7 +31,6 @@ export const NOT_BUILT = new Map([
   ["challenge-friends", "Challenging Facebook friends isn't built yet."],
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
   ["avatar", "Changing your avatar isn't built yet."],
-  ["store", "The store isn't built yet."],
   ["finished", "Looking back at a declined game isn't built yet."],
   ["timed-out", "Looking back at a timed-out game isn't built yet."],
 ]);
@@ -329,6 +328,11 @@ export interface GamesActions {
    * (the original's quickGameButtonPressed).
    */
   quickGame(): void;
+  /**
+   * Opens Customize: the "Customize Your Team" row does (the original's
+   * StoreViewController, which its home screen's Customize opens too).
+   */
+  customize(): void;
   /** Fetches the player's games: the list, or what to tell the player if it couldn't. */
   loadGames(): Promise<GamesList | string>;
   /**
@@ -544,6 +548,8 @@ export function createGamesScreen(
       pressSound(SOUNDS.press);
       if (action === "cancel-game") return cancel();
       if (action === "keep-waiting") return hideCancel();
+      // Not a new game, so no cap on games going holds it back.
+      if (action === "store") return actions.customize();
       const start = starts.get(action);
       if (!start) toast.show(NOT_BUILT.get(action)!);
       // As the original's createGameButtonPressed (0x29deee) and

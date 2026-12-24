@@ -193,18 +193,19 @@ the other way, bringing back the screen underneath just as it was left.
 The slide stays inside the 1024x768 box.
 The iPad app never defines its own animation - the look is iOS's, so its
 timing (`SLIDE_SECONDS`, 0.5s) is matched by eye. The title theme plays
-while the home screen is showing and on through settings, stops as home is
+while the home screen is showing and on through settings and Customize, stops as home is
 left for anywhere else, and starts from the beginning again on coming
 back - or straight away, when settings' Sound is turned back on. Each screen has its
 own address (`routes.ts`): `index.html`, `index.html?screen=games`,
 `index.html?screen=settings`,
+`index.html?screen=customize`, `index.html?screen=customize&section=color`,
 `index.html?screen=challenges`, `index.html?screen=challenges&pack=<slug>`,
 `index.html?screen=board&pack=<slug>&id=<puzzle>`. Each is a history entry, so
 the browser's back and forward move through the stack like the screens'
 own back buttons do, and a reload or a bookmark opens the same screen.
 Opened straight onto a division, its back button goes up to the list of
-divisions. `challenges.html` only redirects old links to the same
-screen. The board is a screen of the stack too - see below.f
+divisions. `challenges.html` and `customize.html` only redirect old
+links to the same screens. The board is a screen of the stack too - see below.f
 
 - The home screen - recreated from the original's actual art
   assets (`MainMenuScreen_TF2.png`, `HeroAcademyLogo.png`, the menu
@@ -216,8 +217,8 @@ screen. The board is a screen of the stack too - see below.f
   bottom-left corner opens settings: Create Account and Login (the
   sign-in server's page, opening on signing up and signing in), or Log
   Out once signed in, and Sound: ON/OFF, which silences everything at
-  once and is kept on the browser. "Customize"/"Training"
-  show a "not built yet" toast. Signed out, your games' address opens the
+  once and is kept on the browser. "Customize" opens the Customize menu
+  (below); "Training" shows a "not built yet" toast. Signed out, your games' address opens the
   home screen instead (the sign-in window can only open for a press).
 - The games screen (`games.ts`) - the original's GamesViewController at
   its iPad layout, read out of the iOS binary: "<nickname>'s Games" in the
@@ -335,9 +336,10 @@ screen. The board is a screen of the stack too - see below.f
   victory or defeat theme stops, and it stays off even when Cancel
   brings the board back. The original plays the theme on under the
   picker; this is a deliberate change. A
-  declined game,
-  Customize Your Team (the store) and the other
-  buttons show a "not built yet" toast. Not
+  declined game and the other
+  buttons show a "not built yet" toast; Customize Your Team opens the
+  Customize menu (the original's StoreViewController, the same screen as
+  the home screen's Customize). Not
   built yet: the original keeps a section's tab in sight as the list
   scrolls, and says how a game given up ended (until the server records
   that, such a game says "not sure what happened with", the original's
@@ -387,6 +389,14 @@ screen. The board is a screen of the stack too - see below.f
   waiting, in its art and laid out as its Submit confirmation. How the
   strip settles on a page, and how fast a flick has to be to move on one,
   are UIKit's own scroll view in the original, so those are a stand-in.
+- Customize (`customize.ts`), in two levels: the original's four
+  sections (Heroic Teams, Avatars, Uniform Color, Taunts) over the gift
+  shop art, and Uniform Colors, where the player picks a home and an away
+  uniform out of PlayerColors.xml, each swatch tinted the way the units
+  are. Only Uniform Color is built; the other three show a "not built
+  yet" toast. Opened from the home screen, the title theme plays on (the
+  original's storeButtonPressed doesn't stop it); opened from the games
+  list, its back goes back there.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
@@ -929,7 +939,7 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
 
   Which colour a player gets is per-browser for now (`localStorage`, same
   as `progress.js`), defaulting to the first entry of their side's palette.
-  `customize.html?section=color` is where they pick it - see "Screens"
+  `index.html?screen=customize&section=color` is where they pick it - see "Screens"
   above. That storage is the seam a real account replaces: once there are
   logins, `setPlayerColorName()` becomes a write to the profile and the
   pick follows the player between devices instead of living in one

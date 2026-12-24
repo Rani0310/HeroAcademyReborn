@@ -36,6 +36,7 @@ function home(playAnswer?: string) {
   const played: string[] = [];
   let plays = 0;
   let settings = 0;
+  let customizes = 0;
   let opened = 0;
   const music: string[] = [];
   const screen = createHomeScreen(
@@ -47,6 +48,7 @@ function home(playAnswer?: string) {
       },
       openChallenges: () => opened++,
       openSettings: () => settings++,
+      openCustomize: () => customizes++,
     },
     { start: () => music.push("start"), stop: () => music.push("stop") },
     (name) => played.push(name),
@@ -63,6 +65,7 @@ function home(playAnswer?: string) {
     music,
     playPressed: () => plays,
     settingsOpened: () => settings,
+    customizeOpened: () => customizes,
     opened: () => opened,
     click,
   };
@@ -128,23 +131,34 @@ test("createHomeScreen: the gear opens settings, with the menu's press sound", (
   deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
 });
 
+test("createHomeScreen: Customize opens the Customize menu, with the menu's press sound, saying nothing", () => {
+  const { screen, played, customizeOpened, settingsOpened, click } = home();
+  click("customize");
+  equal(customizeOpened(), 1);
+  equal(settingsOpened(), 0);
+  deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
+  equal(
+    screen.element.querySelector(".toast")!.classList.contains("visible"),
+    false,
+  );
+});
+
 test("createHomeScreen: the buttons with nothing behind them yet say so, and the message fades", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
-  const { screen, played, opened, click } = home();
+  const { screen, played, opened, customizeOpened, click } = home();
   const toast = screen.element.querySelector(".toast")!;
-  click("customize");
-  equal(toast.textContent, "Customize isn't built yet.");
   click("training");
   equal(toast.textContent, "Training isn't built yet.");
   click("bogus"); // no message of its own: the last one stays
   equal(toast.textContent, "Training isn't built yet.");
-  equal(played.length, 3); // every press still sounds
+  equal(played.length, 2); // every press still sounds
   // A button that isn't one of the menu's does nothing at all.
   (
     screen.element.querySelector("button:not([data-action])") as HTMLElement
   ).click();
-  equal(played.length, 3);
+  equal(played.length, 2);
   equal(opened(), 0);
+  equal(customizeOpened(), 0);
 
   mock.timers.tick(TOAST_MS);
   ok(!toast.classList.contains("visible"));
@@ -173,6 +187,18 @@ test("createHomeScreen: left for settings, the theme plays on - as the original'
   click("play");
   screen.onHide!();
   deepEqual(music, ["start", "start", "stop", "start", "stop"]);
+});
+
+test("createHomeScreen: left for Customize, the theme plays on too - the original's storeButtonPressed doesn't stop it either", () => {
+  const { screen, music, click } = home();
+  screen.onShow!();
+  click("customize");
+  screen.onHide!();
+  deepEqual(music, ["start"]);
+  screen.onShow!(); // back from Customize
+  click("challenges");
+  screen.onHide!();
+  deepEqual(music, ["start", "start", "stop"]);
 });
 
 test("createHomeScreen: a press on the way to settings doesn't carry over - left later some other way, the theme stops", () => {

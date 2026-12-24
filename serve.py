@@ -109,7 +109,8 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/PuzzleMarker-Locked-hd.png",
     "HeroAcademySteam/data/UI/Button-178-MainMenuFancy-hd.png",
     "HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png",
-    # The Customize screens (customize.html): the shop exterior the section
+    # The Customize screens (index.html's .customize-* rules and
+    # client/src/customize.ts): the shop exterior the section
     # menu sits on and its button art, then the color-selector interior,
     # its swatch frame + tintable fill, the box grouping the unlockable
     # four, the radio sockets under each swatch, and the panel's own
