@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import {
   MAX_ACTIVE_GAMES,
+  dealOpeningRack,
   refillHand,
   winnerOf,
   type Rack,
@@ -56,6 +57,14 @@ export interface Game {
   /** The asking player's own seat. */
   you: number;
   /**
+   * Whether the asking player has still to open the game to see how it
+   * ended: it was won by a turn their opponent sent, and they haven't
+   * opened it since (seenEnding). The game list keeps it with the games
+   * on their turn till then. The original's notify_own_status_change
+   * (iOS 0x2ed5a2).
+   */
+  notify: boolean;
+  /**
    * Seat 0 started the game, or was waiting for an opponent; seat 1 was
    * invited, or was matched with them, and moves first. Only seat 0's is
    * here while the game's still waiting for a random opponent.
@@ -73,17 +82,30 @@ export interface Tiles {
   deck: string[];
 }
 
+/** What an opening deal needs of the game data. */
+export type OpeningData = Pick<
+  GameData,
+  "rackSize" | "initialUnitWeighting" | "units"
+>;
+
 /**
- * Deals an opening rack of `rackSize` tiles from a team's whole `deck`, at
- * random (rules' refillHand, as the board's own deal does), leaving the
- * rest as the deck.
+ * Deals an opening rack from a team's whole `deck` as the original opens a
+ * match (rules' dealOpeningRack, as the board's own deal does): `data`'s
+ * initialUnitWeighting units, then any tile, no bamboo, and the rack
+ * shuffled. The rest is left as the deck.
  */
 export function dealOpening(
   deck: readonly string[],
-  rackSize: number,
+  data: OpeningData,
   rng: Rng,
 ): Tiles {
-  const dealt = refillHand(deck, [], rackSize, rng);
+  const dealt = dealOpeningRack(
+    deck,
+    data.rackSize,
+    data.initialUnitWeighting,
+    (tile) => data.units.has(tile),
+    rng,
+  );
   return { rack: dealt.hand, deck: dealt.deck };
 }
 
@@ -486,7 +508,8 @@ export type TurnData = Pick<
 /**
  * Takes `accountId`'s turn in game `id`: the original's Submit. The tiles
  * they put back go back in their deck, their rack is topped back up from it
- * at random (rules' refillHand, as the end of a turn does), the board is
+ * at random (rules' refillHand, as the end of a turn does) - not with the
+ * tiles they just put back, unless nothing else is left - the board is
  * kept as they left it - with the board it began as (the last turn's) and
  * what they did on it - and it's the other player's turn. Only on their
  * own turn, with a team, in a game still going; and they can only put
@@ -495,7 +518,9 @@ export type TurnData = Pick<
  * If the turn wins the game, as rules' winnerOf works it out - from the
  * board as they left it and both players' racks and decks as the server
  * has them, not from anything the client says - the game's over, won by
- * the winner. A side's pool is its crystals (data.victoryUnits).
+ * the winner. A side's pool is its crystals (data.victoryUnits). The other
+ * player has still to see it end (Game.notify), whoever won it: the
+ * player sending it saw it on their own board.
  */
 export async function takeTurn(
   db: Database,
@@ -535,6 +560,7 @@ export async function takeTurn(
       turn.rack,
       data.rackSize,
       rng,
+      turn.returned,
     );
     const { rows: theirs } = await tx.query<{
       rack: Rack | null;
@@ -562,6 +588,12 @@ export async function takeTurn(
        WHERE game_id = $1 AND seat = $2`,
       [id, mine.seat, JSON.stringify(filled.hand), JSON.stringify(filled.deck)],
     );
+    if (win) {
+      await tx.query(
+        "UPDATE game_players SET notify = true WHERE game_id = $1 AND seat = $2",
+        [id, 1 - mine.seat],
+      );
+    }
     // The last turn's board is where this one began.
     await tx.query(
       `UPDATE games SET current_turn_player = 1 - current_turn_player,
@@ -659,6 +691,38 @@ export async function declineGame(
   return answered(db, accountId, id, rows.length > 0);
 }
 
+export type SeenResult = { ok: true } | { ok: false; problem: "no-such-game" };
+
+/**
+ * Notes that `accountId` has opened game `id` and seen how it ended
+ * (Game.notify), so it goes in with their finished games. Fine to say
+ * more than once, and of a game they've nothing to see. Only in one of
+ * their own games, as findGame finds them - not one they cancelled.
+ *
+ * A change to the game (games.change) when it clears the flag, so the
+ * player's other lists hear it's moved; their opponent's hear of it too,
+ * and find nothing new.
+ */
+export async function seenEnding(
+  db: Database,
+  accountId: string,
+  id: string,
+): Promise<SeenResult> {
+  if (!(await findGame(db, accountId, id))) {
+    return { ok: false, problem: "no-such-game" };
+  }
+  await db.query(
+    `WITH seen AS (
+       UPDATE game_players SET notify = false
+       WHERE game_id = $1 AND account_id = $2 AND notify RETURNING game_id
+     )
+     UPDATE games SET change = nextval('game_changes')
+     WHERE id IN (SELECT game_id FROM seen)`,
+    [id, accountId],
+  );
+  return { ok: true };
+}
+
 /**
  * The invitation to game $1 that account $2 can still answer: they're in
  * it with no team yet - which only the invited player can be, the creator
@@ -752,6 +816,7 @@ type GameRow = {
   outcome: Outcome | null;
   winner: number | null;
   you: number;
+  notify: boolean;
 };
 
 type PlayerRow = GamePlayer & { game_id: string };
@@ -771,7 +836,7 @@ async function gamesOf(
   const { rows: games } = await db.query<GameRow>(
     `SELECT g.id, g.board, g.creation_method, g.created_at,
             g.current_turn_player, g.turn_count, g.last_turn_at,
-            g.is_complete, g.outcome, g.winner, me.seat AS you
+            g.is_complete, g.outcome, g.winner, me.seat AS you, me.notify
      FROM games g JOIN game_players me ON me.game_id = g.id
      WHERE me.account_id = $1 AND ($2::text IS NULL OR g.id = $2)
        AND g.outcome IS DISTINCT FROM 'cancelled'
@@ -796,6 +861,7 @@ async function gamesOf(
     outcome: game.outcome,
     winner: game.winner,
     you: game.you,
+    notify: game.notify,
     players: players
       .filter((player) => player.game_id === game.id)
       .map(({ seat, nickname, team }) => ({ seat, nickname, team })),

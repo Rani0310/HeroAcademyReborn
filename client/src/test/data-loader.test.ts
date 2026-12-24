@@ -159,6 +159,7 @@ const DB = `<database>
       <MoveType>Direct</MoveType>
       <Speed>200.0</Speed>
     </ProjectileInfoBig>
+    <CanTargetStealthedUnits/>
   </entity>
 
   <entity name="chainlike">
@@ -606,6 +607,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     range: 1,
   });
   equal(db.get("spylike")!.aura!.range, 0);
+  // The cloak in a unit's own <BuffInfo>, and the pyro's tag to see past
+  // it.
+  equal(db.get("spylike")!.untargettableAtRangeIfAlive, true);
+  equal(db.get("pyrolike")!.canTargetStealthedUnits, true);
 
   const bare = db.get("bare")!;
   equal(bare.type, "unit"); // <Type> missing -> fallback
@@ -650,6 +655,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("wraithlike")!.deploysOntoBodies, true);
   equal(bare.deploysOnBoard, false);
   equal(bare.canBeDeployedTo, false);
+  equal(bare.untargettableAtRangeIfAlive, false);
+  equal(bare.canTargetStealthedUnits, false);
   equal(db.get("phantomlike")!.canBeDeployedTo, true);
   equal(db.get("wraithlike")!.deploysOnBoard, false);
   equal(db.get("bamboolike")!.deploysOnBoard, true);
@@ -860,6 +867,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
       <premiumTile type="Power"><amount>100</amount></premiumTile>
       <premiumTile type="Speed"><amount>2</amount></premiumTile>
       <useVictoryHealthPool>false</useVictoryHealthPool>
+      <initialUnitWeighting>2</initialUnitWeighting>
     </settings>`,
   });
   deepEqual(await loadSettings("s.xml"), {
@@ -870,6 +878,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
     knockoutDeathThreshold: 2,
     premiumTileAmounts: { power: 100, speed: 2 },
     useVictoryHealthPool: false,
+    initialUnitWeighting: 2,
   });
 });
 
@@ -884,6 +893,8 @@ test("loadSettings: falls back to defaults when the file is bare", async () => {
     premiumTileAmounts: {},
     // The original's default for a missing tag (0x4a87e9).
     useVictoryHealthPool: true,
+    // The original's default for a missing tag (0x4a87f6).
+    initialUnitWeighting: 3,
   });
 });
 

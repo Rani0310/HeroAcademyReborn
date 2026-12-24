@@ -124,6 +124,8 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     deploysOntoBodies: false,
     deploysOnBoard: false,
     canBeDeployedTo: false,
+    untargettableAtRangeIfAlive: false,
+    canTargetStealthedUnits: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
@@ -186,6 +188,7 @@ export function gameSettings(over: Partial<GameSettings> = {}): GameSettings {
     knockoutDeathThreshold: 1,
     premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
     useVictoryHealthPool: true,
+    initialUnitWeighting: 3,
     ...over,
   };
 }
