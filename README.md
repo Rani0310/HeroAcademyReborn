@@ -394,7 +394,9 @@ screen. The board is a screen of the stack too - see below.f
   shop art, and Uniform Colors, where the player picks a home and an away
   uniform out of PlayerColors.xml, each swatch tinted the way the units
   are. Only Uniform Color is built; the other three show a "not built
-  yet" toast. Opened from the home screen, the title theme plays on (the
+  yet" toast. Uniform Color asks a signed-out player to sign in first,
+  as Play does: the picks are kept on the games server (see "Team
+  colours"). Opened from the home screen, the title theme plays on (the
   original's storeButtonPressed doesn't stop it); opened from the games
   list, its back goes back there.
 - The challenge menu, in two levels. The first lists the eight divisions
@@ -937,13 +939,17 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   the request is started alongside the sprite it belongs to rather than
   after it, so in the normal case it costs no round trip of its own.
 
-  Which colour a player gets is per-browser for now (`localStorage`, same
-  as `progress.js`), defaulting to the first entry of their side's palette.
-  `index.html?screen=customize&section=color` is where they pick it - see "Screens"
-  above. That storage is the seam a real account replaces: once there are
-  logins, `setPlayerColorName()` becomes a write to the profile and the
-  pick follows the player between devices instead of living in one
-  browser.
+  Which colour a player wears is kept on the games server, with their
+  account (the `player_customization` table, `GET`/`PUT /colors`), so
+  their opponent sees it too: nothing is kept in the browser. They pick a
+  home and an away colour at `index.html?screen=customize&section=color`
+  (see "Screens" above), signing in first. In an online game each side
+  wears its player's current pick for their seat - home for the player
+  who made the game, away for the one who joined - and a challenge
+  dresses the player's side in their home pick. Signed out, or with no
+  pick, a side wears the first entry of its palette. The games list draws
+  the avatars the same way: the player's own in the tab in their home
+  pick, each opponent's in their pick for their seat.
 
 ## What's a placeholder, not reverse-engineered
 

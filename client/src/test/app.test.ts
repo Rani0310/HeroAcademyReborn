@@ -1327,7 +1327,7 @@ test("startApp: Uniform Colors whose picks the server won't give says why; one t
       () =>
         refuse
           ? Response.json({ error: "x", message: "x" }, { status })
-          : Response.json({ colors: { home: "Purple", away: null } }),
+          : Response.json({ colors: { home: "Cyan", away: null } }),
     );
     try {
       const stack = await startSignedIn("?screen=customize", {
@@ -1346,7 +1346,7 @@ test("startApp: Uniform Colors whose picks the server won't give says why; one t
       await settle();
       deepEqual(
         await boardColors(),
-        signedOut ? [null, null] : ["Purple", null],
+        signedOut ? [null, null] : ["Cyan", null],
         message,
       );
 
@@ -1358,10 +1358,10 @@ test("startApp: Uniform Colors whose picks the server won't give says why; one t
         nickname: "Ada_99",
       });
       refuse = true;
-      swatch(0, "Cyan").click();
+      swatch(0, "Blue").click();
       await settle();
       equal(top().querySelector(".toast")!.textContent, message);
-      ok(lit(0, "Purple"), "back to the kept pick");
+      ok(lit(0, "Cyan"), "back to the kept pick");
       equal(localStorage.getItem(PLAYER_KEY) === null, signedOut, message);
     } finally {
       server.restore();
@@ -1611,6 +1611,50 @@ test("startApp: your games come from the games server behind Retrieving Games, e
       "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png",
     ],
   );
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: your games wait for your colours, asked for as you signed in: your avatar wears your home pick, and each opponent's theirs for their seat", async () => {
+  let answerColors!: (response: Response) => void;
+  const server = fakeGamesServer(
+    () =>
+      Response.json({
+        games: [
+          {
+            ...BOBS_GAME,
+            players: [
+              { seat: 0, nickname: "Ada_99", team: "orcs", color: "Cyan" },
+              {
+                seat: 1,
+                nickname: "Bob-the-Brave",
+                team: null,
+                color: "Green",
+              },
+            ],
+          },
+        ],
+      }),
+    undefined,
+    () => new Promise((resolve) => (answerColors = resolve)),
+  );
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    ok(loadingShown(), "still waiting on the colours");
+    ok(!top().querySelector(".games-game"));
+    answerColors(Response.json({ colors: { home: "Cyan", away: "Green" } }));
+    await settle();
+  } finally {
+    server.restore();
+  }
+  ok(!loadingShown());
+  const tint = (selector: string) =>
+    top()
+      .querySelector<HTMLElement>(selector)!
+      .style.getPropertyValue("--team-colour");
+  equal(tint(".games-avatar"), "rgb(0, 225, 200)");
+  equal(tint(".games-opponent-avatar"), "rgb(60, 150, 0)");
   clearStorage();
   setSearch("");
 });
@@ -3017,26 +3061,29 @@ test("startApp: an invitation's address opens the team picker for it; a game tha
   setSearch("");
 });
 
-test("startApp: your games can't be shown without civs.xml's teams", async () => {
-  restoreFetch();
-  restoreFetch = mockFetch((url) =>
-    url.endsWith("civs.xml")
-      ? { status: 404 }
-      : (ROUTES as Record<string, (typeof ROUTES)[keyof typeof ROUTES]>)[url],
-  );
-  try {
-    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
-    await settle();
-  } finally {
+test("startApp: your games can't be shown without civs.xml's teams, or PlayerColors.xml's colours", async () => {
+  for (const missing of ["civs.xml", "PlayerColors.xml"]) {
     restoreFetch();
-    restoreFetch = mockFetch(ROUTES);
+    restoreFetch = mockFetch((url) =>
+      url.endsWith(missing)
+        ? { status: 404 }
+        : (ROUTES as Record<string, (typeof ROUTES)[keyof typeof ROUTES]>)[url],
+    );
+    try {
+      await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+      await settle();
+    } finally {
+      restoreFetch();
+      restoreFetch = mockFetch(ROUTES);
+    }
+    equal(
+      top().querySelector(".toast")!.textContent,
+      "Failed to retrieve games. Please try again later.",
+      missing,
+    );
+    ok(top().querySelector(".games-first-game"), "the list is as it was");
+    clearStorage();
   }
-  equal(
-    top().querySelector(".toast")!.textContent,
-    "Failed to retrieve games. Please try again later.",
-  );
-  ok(top().querySelector(".games-first-game"), "the list is as it was");
-  clearStorage();
   setSearch("");
 });
 

@@ -52,6 +52,7 @@ import {
   type SelectTeamOptions,
 } from "./select-team.js";
 import { loadCivs } from "./data-loader.js";
+import { loadPlayerColors } from "./player-colors.js";
 import { lookupString } from "./strings.js";
 import { PATHS } from "./config.js";
 import { createSettingsScreen } from "./settings.js";
@@ -141,9 +142,12 @@ export function startApp(
    */
   let knownColors: Colors | null = null;
 
+  /** The last ask for them (learnColors), answered or not: the games list waits on it, for the player's avatar. */
+  let learning = Promise.resolve();
+
   /** Asks the server for the signed-in player's colours, for knownColors. */
   const learnColors = () => {
-    void fetchColors(browserSignInDeps()).then((answer) => {
+    learning = fetchColors(browserSignInDeps()).then((answer) => {
       if (!answer.ok) signOutIf(answer);
       // Not if they've signed out while it asked.
       else if (player) knownColors = answer.value;
@@ -410,10 +414,17 @@ export function startApp(
           // The indicator's label comes out of the string table, which
           // loads with the menu.
           await menu;
-          const [answer, civs] = await hud.during(
+          // The avatars are drawn in the players' colours: the palettes,
+          // and the player's own picks, asked for as they signed in.
+          const [answer, civs, palettes] = await hud.during(
             Promise.all([
               listOnlineGames(browserSignInDeps()),
               loadCivs(PATHS.civs).catch(() => null),
+              loadPlayerColors(PATHS.playerColors).then(
+                () => true,
+                () => false,
+              ),
+              learning,
             ]),
             "Retrieving Games",
           );
@@ -422,8 +433,9 @@ export function startApp(
             // Only signing in again helps, so it says that.
             if (answer.signedOut) return answer.message;
           }
-          if (!answer.ok || !civs) return FAILED_TO_RETRIEVE;
+          if (!answer.ok || !civs || !palettes) return FAILED_TO_RETRIEVE;
           return {
+            homeColor: knownColors?.home ?? null,
             games: answer.value,
             symbols: new Map(
               [...civs.values()].map((civ) => [

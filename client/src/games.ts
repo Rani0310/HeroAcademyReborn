@@ -15,6 +15,7 @@
 import { MAX_ACTIVE_GAMES } from "@heroacademy/rules";
 import type { Player } from "./account.js";
 import type { OnlineGame, OpenedGame } from "./online.js";
+import { playerColor } from "./player-colors.js";
 import type { Route } from "./routes.js";
 import type { Screen } from "./screen-stack.js";
 import { lookupString } from "./strings.js";
@@ -312,6 +313,28 @@ export interface GamesList {
   games: OnlineGame[];
   /** Each team's symbol (civs.xml's emblemImage, under data/), by its civs.xml name. */
   symbols: ReadonlyMap<string, string>;
+  /**
+   * The player's own home pick (Uniform Colors), which their avatar in the
+   * tab wears; null for none, the home palette's first.
+   */
+  homeColor: string | null;
+}
+
+/**
+ * Tints an avatar's _Color companion (index.html's --team-colour) in the
+ * colour `seat` wears with the pick `name`: the avatar shown in its
+ * player's home colour, or their away one (the original's mHomeColor,
+ * mAwayColor and mShowAvatarInAwayColor). Untinted until PlayerColors.xml
+ * has loaded, which it has once the games are in (the games' fetch loads
+ * it): only the list shown before them has none.
+ */
+function tint(avatar: HTMLElement, seat: number, name: string | null): void {
+  const colour = playerColor(seat, seat === 0 ? [name] : [null, name]);
+  if (colour === null) return;
+  avatar.style.setProperty(
+    "--team-colour",
+    `rgb(${colour.r}, ${colour.g}, ${colour.b})`,
+  );
 }
 
 /** What the games screen can ask the app to do. */
@@ -413,15 +436,17 @@ export function createGamesScreen(
   };
 
   // What the list shows: the games told to it later keep its symbols.
-  let shown: GamesList = { games: [], symbols: new Map() };
+  let shown: GamesList = { games: [], symbols: new Map(), homeColor: null };
   const render = (next: GamesList) => {
     shown = next;
-    const { games, symbols } = next;
+    const { games, symbols, homeColor } = next;
     const symbol = (team: string | null) =>
       (team === null ? undefined : symbols.get(team)) ?? UNKNOWN_SYMBOL;
     list.replaceChildren(
       ...listRows(games).flatMap((rows, section) =>
-        rows.length === 0 ? [] : [sectionElement(rows, section, symbol, now())],
+        rows.length === 0
+          ? []
+          : [sectionElement(rows, section, symbol, homeColor, now())],
       ),
     );
     void document.fonts.load(NAME_FONT).then(fitNames);
@@ -625,6 +650,7 @@ function sectionElement(
   rows: Row[],
   section: number,
   symbol: (team: string | null) => string,
+  homeColor: string | null,
   now: number,
 ): HTMLElement {
   const element = make("div", "games-section");
@@ -641,10 +667,10 @@ function sectionElement(
     "div",
     rows.length === 1 ? "games-tab one-row" : "games-tab",
   );
-  tab.append(
-    actionButton("games-avatar", "avatar", "Your avatar"),
-    make("span", "games-tab-label", SECTION_LABELS[section]),
-  );
+  // The player's own avatar, in their home colour.
+  const avatar = actionButton("games-avatar", "avatar", "Your avatar");
+  tint(avatar, 0, homeColor);
+  tab.append(avatar, make("span", "games-tab-label", SECTION_LABELS[section]));
   element.append(tab);
   return element;
 }
@@ -724,16 +750,19 @@ function rowContents(
       const remote = make("img", "games-symbol remote") as HTMLImageElement;
       remote.alt = "";
       remote.src = symbol(opponent?.team ?? null);
+      // In the opponent's own pick for their seat: their home colour if
+      // they made the game, their away one if they joined it.
+      const avatar = make(
+        "span",
+        opponent ? "games-opponent-avatar" : "games-opponent-avatar unknown",
+      );
+      if (opponent) tint(avatar, opponent.seat, opponent.color);
       // In drawRect:'s order: what's drawn later is over what's drawn first.
       cell.append(
         name,
         local,
         remote,
-        // In the opponent's own colour: home's blue, away's red.
-        make(
-          "span",
-          `games-opponent-avatar ${!opponent ? "unknown" : opponent.seat === 0 ? "home" : "away"}`,
-        ),
+        avatar,
         make("span", "games-status", statusText(game)),
         make("span", "games-last-move", lastMoveText(game, now)),
         make("span", "games-created", createdText(game, now)),

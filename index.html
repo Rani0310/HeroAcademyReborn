@@ -1274,9 +1274,10 @@
 
       /* The opponent's avatar, 50 points at (291, 11), facing the player's
          (drawn mirrored): for now everyone's knight, in the opponent's
-         side's colour - the home side's Blue for the player who made the
-         game, the away side's Red for the one who accepted - drawn as the
-         tab's avatar is (.games-avatar). */
+         pick for their seat - their home colour for the player who made
+         the game, their away one for the one who joined it (games.ts sets
+         --team-colour out of PlayerColors.xml) - drawn as the tab's
+         avatar is (.games-avatar). */
       .games-opponent-avatar {
         position: absolute;
         left: calc(291 * 2 * var(--u));
@@ -1300,12 +1301,6 @@
           0 0 / 100% 100%;
         mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0
           0 / 100% 100%;
-      }
-      .games-opponent-avatar.home {
-        --team-colour: rgb(45, 130, 200);
-      }
-      .games-opponent-avatar.away {
-        --team-colour: rgb(234, 50, 50);
       }
       /* Waiting for a random opponent, who they'll be isn't known: the
          original's picture for that, in its own colours. */
@@ -1518,9 +1513,10 @@
          the player's colour (autoColorizedImageNamed:color: - the
          companion multiplied by the colour, keeping its own alpha). The
          256-pixel art is shrunk to the button, as the original shrinks
-         it. Until avatars and colours can be picked, everyone is the
-         Council Basic Pack's knight (AvatarPacks.xml's always-unlocked
-         pack) in the home side's first colour, PlayerColors.xml's Blue. */
+         it. The colour is the player's home pick (games.ts sets
+         --team-colour out of PlayerColors.xml). Until avatars can be
+         picked, everyone is the Council Basic Pack's knight
+         (AvatarPacks.xml's always-unlocked pack). */
       .games-avatar {
         position: absolute;
         left: calc(10 * 2 * var(--u));
@@ -1539,7 +1535,7 @@
         background:
           url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
             100% 100%,
-          rgb(45, 130, 200);
+          var(--team-colour);
         background-blend-mode: multiply;
         -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
           0 0 / 100% 100%;

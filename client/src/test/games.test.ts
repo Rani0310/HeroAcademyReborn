@@ -27,6 +27,7 @@ import {
   type Shape,
 } from "../games.js";
 import type { OnlineGame } from "../online.js";
+import { loadPlayerColors } from "../player-colors.js";
 import { loadStrings } from "../strings.js";
 import { mockFetch, setBody } from "./test-utils.js";
 
@@ -55,7 +56,24 @@ const TEMPLATE = `
 /** Every font load asked for, while the stub below stands in for document.fonts. */
 const fontLoads: string[] = [];
 
-before(() => {
+/** The palettes the avatars are tinted from, as app.ts loads them with the games. */
+const PLAYER_COLORS = "PlayerColors.xml";
+const PALETTES = `<PlayerColors>
+    <home><color name="Blue" red="45" green="130" blue="200"/><color name="Cyan" red="0" green="225" blue="200"/></home>
+    <away><color name="Red" red="234" green="50" blue="50"/><color name="Green" red="60" green="150" blue="0"/></away>
+  </PlayerColors>`;
+const loadPalettes = async (xml: string) => {
+  const restore = mockFetch({ [PLAYER_COLORS]: xml });
+  await loadPlayerColors(PLAYER_COLORS);
+  restore();
+};
+
+/** The colour an avatar's _Color companion is tinted (index.html's --team-colour); "" for none. */
+const tintOf = (avatar: Element) =>
+  (avatar as HTMLElement).style.getPropertyValue("--team-colour");
+
+before(async () => {
+  await loadPalettes(PALETTES);
   Object.defineProperty(document, "fonts", {
     configurable: true,
     value: {
@@ -451,6 +469,7 @@ test("createGamesScreen: each time it comes up it fetches the games, and lays th
       game({ id: "waiting-3", turn: 1 }),
     ],
     symbols: SYMBOLS,
+    homeColor: null,
   });
   await settle();
   deepEqual(sections(), [
@@ -473,6 +492,7 @@ test("createGamesScreen: each time it comes up it fetches the games, and lays th
   fetches[1]!({
     games: [game({ id: "done", complete: true })],
     symbols: SYMBOLS,
+    homeColor: null,
   });
   await settle();
   deepEqual(sections(), [
@@ -502,13 +522,14 @@ test("createGamesScreen: a game's row shows both teams' symbols, VS, the opponen
         turn: 0,
         lastTurnAt: new Date(NOW - 90 * 1000).toISOString(),
         players: [
-          { seat: 0, nickname: "Cyrano", team: "humans", color: null },
-          { seat: 1, nickname: "Ada_99", team: "dwarves", color: null },
+          { seat: 0, nickname: "Cyrano", team: "humans", color: "Cyan" },
+          { seat: 1, nickname: "Ada_99", team: "dwarves", color: "Green" },
         ],
       }),
       game({ id: "g-8" }),
     ],
     symbols: SYMBOLS,
+    homeColor: null,
   });
   await settle();
   const rows = findAll(".games-game");
@@ -538,11 +559,19 @@ test("createGamesScreen: a game's row shows both teams' symbols, VS, the opponen
   );
   // Bob hasn't picked a team yet.
   equal(src(mine, ".games-symbol.remote"), UNKNOWN_SYMBOL);
-  // Bob is away: red. Cyrano, who made his game, is home: blue.
-  ok(mine.querySelector(".games-opponent-avatar.away"));
+  // Each opponent in their own pick for their seat: Bob, away, has none,
+  // so the away side's first, Red; Cyrano, who made his game, is home, in
+  // his home pick, Cyan.
+  equal(
+    tintOf(mine.querySelector(".games-opponent-avatar")!),
+    "rgb(234, 50, 50)",
+  );
 
   equal(text(waiting, ".games-opponent"), "Cyrano");
-  ok(waiting.querySelector(".games-opponent-avatar.home"));
+  equal(
+    tintOf(waiting.querySelector(".games-opponent-avatar")!),
+    "rgb(0, 225, 200)",
+  );
   equal(text(waiting, ".games-status"), "impatiently awaiting");
   equal(text(waiting, ".games-last-move"), "Last move: About a minute ago");
   // A team civs.xml doesn't know has the unknown symbol too.
@@ -559,7 +588,7 @@ test("createGamesScreen: a game's row shows both teams' symbols, VS, the opponen
       "games-cell-title games-opponent",
       "games-symbol local",
       "games-symbol remote",
-      "games-opponent-avatar away",
+      "games-opponent-avatar",
       "games-status",
       "games-last-move",
       "games-created",
@@ -569,6 +598,48 @@ test("createGamesScreen: a game's row shows both teams' symbols, VS, the opponen
   equal(find(".games-customize").textContent, "Customize Your Team");
   ok(find(".games-customize .games-customize-picture"));
   screen.dispose!();
+});
+
+test("createGamesScreen: the player's avatar in every tab wears their home pick - the home side's first with none; before PlayerColors.xml has loaded, no avatar is tinted", async () => {
+  const { screen, fetches, findAll } = gamesScreen();
+  const tabs = () => findAll(".games-avatar").map(tintOf);
+  screen.onShow!();
+  fetches[0]!({
+    games: [game({ id: "mine" }), game({ id: "waiting", turn: 1 })],
+    symbols: SYMBOLS,
+    homeColor: "Cyan",
+  });
+  await settle();
+  deepEqual(tabs(), ["rgb(0, 225, 200)", "rgb(0, 225, 200)"]);
+
+  screen.onShow!();
+  fetches[1]!({
+    games: [game({ id: "mine" })],
+    symbols: SYMBOLS,
+    homeColor: null,
+  });
+  await settle();
+  deepEqual(tabs(), ["rgb(45, 130, 200)"]);
+  screen.dispose!();
+
+  // No palettes yet: the list shown before the games come in.
+  await loadPalettes("<PlayerColors><home/><away/></PlayerColors>");
+  try {
+    const before = gamesScreen();
+    deepEqual(before.findAll(".games-avatar").map(tintOf), [""]);
+    before.screen.onShow!();
+    before.fetches[0]!({
+      games: [game()],
+      symbols: SYMBOLS,
+      homeColor: "Cyan",
+    });
+    await settle();
+    deepEqual(before.findAll(".games-avatar").map(tintOf), [""]);
+    equal(tintOf(before.find(".games-opponent-avatar")), "");
+    before.screen.dispose!();
+  } finally {
+    await loadPalettes(PALETTES);
+  }
 });
 
 test("createGamesScreen: an opponent's name too long for its box shrinks to fit, down to 6 points, once the font is in", async () => {
@@ -598,6 +669,7 @@ test("createGamesScreen: an opponent's name too long for its box shrinks to fit,
         }),
     ),
     symbols: SYMBOLS,
+    homeColor: null,
   });
   await settle();
   deepEqual(fontLoads.at(-1), '44px "Blambot Heavy"');
@@ -615,7 +687,7 @@ test("createGamesScreen: a fetch still going isn't asked for again", async () =>
   screen.onShow!();
   screen.onShow!();
   equal(fetches.length, 1);
-  fetches[0]!({ games: [], symbols: SYMBOLS });
+  fetches[0]!({ games: [], symbols: SYMBOLS, homeColor: null });
   await settle();
   screen.onShow!();
   equal(fetches.length, 2);
@@ -647,7 +719,7 @@ async function gamesScreenUp() {
   mock.timers.enable({ apis: ["setInterval"] });
   const made = gamesScreen();
   made.screen.onShow();
-  made.fetches[0]!({ games: [game()], symbols: SYMBOLS });
+  made.fetches[0]!({ games: [game()], symbols: SYMBOLS, homeColor: null });
   await settle();
   made.screen.onShown!();
   return made;
@@ -733,7 +805,7 @@ test("createGamesScreen: games it's shown while a fetch is out are as new as the
   screen.showGames([game(), cyrano("orcs")]);
   // Not yet: a new player's list.
   deepEqual(shownRows(findAll), []);
-  fetches[0]!({ games: [game()], symbols: SYMBOLS });
+  fetches[0]!({ games: [game()], symbols: SYMBOLS, homeColor: null });
   await settle();
   deepEqual(shownRows(findAll), [
     ["Bob-the-Brave", ORCS],
@@ -749,7 +821,7 @@ test("createGamesScreen: games it's shown while a fetch is out are as new as the
   // Told before the next fetch went out: the fetch's games are newer.
   screen.showGames([game(), cyrano("orcs")]);
   screen.onShow();
-  fetches[1]!({ games: [game()], symbols: SYMBOLS });
+  fetches[1]!({ games: [game()], symbols: SYMBOLS, homeColor: null });
   await settle();
   deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
   screen.onShown!();
@@ -770,7 +842,7 @@ test("createGamesScreen: games it's shown while a fetch is out, and shown at a l
     ["Bob-the-Brave", UNKNOWN_SYMBOL],
     ["Cyrano", UNKNOWN_SYMBOL],
   ]);
-  fetches[0]!({ games: [game()], symbols: SYMBOLS });
+  fetches[0]!({ games: [game()], symbols: SYMBOLS, homeColor: null });
   await settle();
   deepEqual(shownRows(findAll), [
     ["Bob-the-Brave", ORCS],
@@ -844,7 +916,7 @@ test("createGamesScreen: an answer that comes after the screen is gone is let go
   await settle();
   equal(find(".toast").textContent, "");
   screen.onShow!();
-  fetches[1]!({ games: [game()], symbols: SYMBOLS });
+  fetches[1]!({ games: [game()], symbols: SYMBOLS, homeColor: null });
   await settle();
   deepEqual(sections(), before);
 });
@@ -861,7 +933,7 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, sounds, backed, created, fetches, find } = gamesScreen();
   screen.onShow!();
-  fetches[0]!({ games: [game()], symbols: SYMBOLS });
+  fetches[0]!({ games: [game()], symbols: SYMBOLS, homeColor: null });
   await Promise.resolve();
   await Promise.resolve();
   const expected = [
@@ -915,6 +987,7 @@ test("createGamesScreen: a game's row opens that game, with no sound of its own 
   fetches[0]!({
     games: [game({ id: "g-1" }), game({ id: "g-2" })],
     symbols: SYMBOLS,
+    homeColor: null,
   });
   await Promise.resolve();
   await Promise.resolve();
@@ -952,7 +1025,7 @@ test("createGamesScreen: a game's row opens that game, with no sound of its own 
 test("createGamesScreen: what stops a game opening, said after the screen is gone, isn't", async () => {
   const { screen, fetches, opens, find } = gamesScreen();
   screen.onShow!();
-  fetches[0]!({ games: [game()], symbols: SYMBOLS });
+  fetches[0]!({ games: [game()], symbols: SYMBOLS, homeColor: null });
   await settle();
   find(".games-game").click();
   screen.dispose!();
@@ -981,7 +1054,11 @@ test("createGamesScreen: each game waiting for a random opponent has its row und
     game({ id, method: "matchmade", turn: 1, players });
   screen.onShow!();
   screen.onShown!();
-  fetches[0]!({ games: [waiting("g-1"), waiting("g-2")], symbols: SYMBOLS });
+  fetches[0]!({
+    games: [waiting("g-1"), waiting("g-2")],
+    symbols: SYMBOLS,
+    homeColor: null,
+  });
   await settle();
   const section = findAll(".games-section")[1]!;
   equal(section.querySelector(".games-tab-label")!.textContent, "Waiting");
@@ -999,11 +1076,16 @@ test("createGamesScreen: each game waiting for a random opponent has its row und
     equal(text(".games-last-move"), "Last move: none yet");
     equal(src(".games-symbol.local"), SYMBOLS.get("orcs"));
     equal(src(".games-symbol.remote"), UNKNOWN_SYMBOL);
-    ok(row.querySelector(".games-opponent-avatar.unknown"));
-    ok(!row.querySelector(".home, .away"));
+    const avatar = row.querySelector(".games-opponent-avatar.unknown")!;
+    equal(tintOf(avatar), "");
   }
   // Bob turns up for the second.
-  const bob = { seat: 1, nickname: "Bob-the-Brave", team: "humans", color: null };
+  const bob = {
+    seat: 1,
+    nickname: "Bob-the-Brave",
+    team: "humans",
+    color: null,
+  };
   const matched = { ...waiting("g-2"), players: [...players, bob] };
   screen.showGames([matched, waiting("g-1")]);
   mock.timers.tick(TOLD_GAMES_TICK_MS);
@@ -1011,7 +1093,7 @@ test("createGamesScreen: each game waiting for a random opponent has its row und
     findAll(".games-opponent").map((name) => name.textContent),
     ["Bob-the-Brave", "Random Opponent"],
   );
-  ok(find(".games-opponent-avatar.away"));
+  equal(tintOf(find(".games-opponent-avatar")), "rgb(234, 50, 50)");
   screen.onHide!();
   screen.dispose!();
 });
@@ -1033,6 +1115,7 @@ test("createGamesScreen: tapping a game waiting for a random opponent asks wheth
   fetches[0]!({
     games: [waitingGame("g-1"), waitingGame("g-2")],
     symbols: SYMBOLS,
+    homeColor: null,
   });
   await settle();
   ok(!asking());
@@ -1063,7 +1146,11 @@ test("createGamesScreen: tapping a game waiting for a random opponent asks wheth
   cancels[0]!.answer();
   await settle();
   equal(fetches.length, 2);
-  fetches[1]!({ games: [waitingGame("g-1")], symbols: SYMBOLS });
+  fetches[1]!({
+    games: [waitingGame("g-1")],
+    symbols: SYMBOLS,
+    homeColor: null,
+  });
   await settle();
   deepEqual(
     findAll(".games-game").map((row) => row.dataset.game),
@@ -1076,7 +1163,11 @@ test("createGamesScreen: tapping a game waiting for a random opponent asks wheth
 test("createGamesScreen: a game that can't be cancelled says why, and stays; nothing's said or fetched once the screen's gone", async () => {
   const { screen, fetches, cancels, find, findAll } = gamesScreen();
   screen.onShow();
-  fetches[0]!({ games: [waitingGame("g-1")], symbols: SYMBOLS });
+  fetches[0]!({
+    games: [waitingGame("g-1")],
+    symbols: SYMBOLS,
+    homeColor: null,
+  });
   await settle();
   const cancel = () => {
     find(".games-game").click();
@@ -1110,7 +1201,11 @@ test("createGamesScreen: the cancel panel's message shrinks to fit its box once 
   );
   const { screen, fetches, find } = gamesScreen();
   screen.onShow();
-  fetches[0]!({ games: [waitingGame("g-1")], symbols: SYMBOLS });
+  fetches[0]!({
+    games: [waitingGame("g-1")],
+    symbols: SYMBOLS,
+    homeColor: null,
+  });
   await settle();
   const size = async () => {
     find(".games-game").click();
@@ -1237,7 +1332,7 @@ test("createGamesScreen: with 50 games going on the list - either side's turn, o
     game({ id: "over", complete: true, outcome: "won", winner: 0 }),
   ];
   screen.onShow!();
-  fetches[0]!({ games: games(49), symbols: SYMBOLS });
+  fetches[0]!({ games: games(49), symbols: SYMBOLS, homeColor: null });
   await settle();
   find(".games-create").click();
   equal(created(), 1);
@@ -1248,7 +1343,7 @@ test("createGamesScreen: with 50 games going on the list - either side's turn, o
   equal(find(".toast").textContent, "");
 
   screen.onShow!();
-  fetches[1]!({ games: games(50), symbols: SYMBOLS });
+  fetches[1]!({ games: games(50), symbols: SYMBOLS, homeColor: null });
   await settle();
   for (const selector of [
     ".games-create",
@@ -1275,6 +1370,7 @@ test("createGamesScreen: Customize Your Team opens Customize (the original's Sto
   fetches[0]!({
     games: Array.from({ length: 50 }, (_, i) => game({ id: `going-${i}` })),
     symbols: SYMBOLS,
+    homeColor: null,
   });
   await settle();
   find(".games-customize").click();
@@ -1317,6 +1413,7 @@ test("createGamesScreen: how long ago things were is reckoned from the clock, by
   fetches[0]!({
     games: [game({ lastTurnAt: new Date(Date.now() - 5000).toISOString() })],
     symbols: SYMBOLS,
+    homeColor: null,
   });
   await settle();
   equal(
