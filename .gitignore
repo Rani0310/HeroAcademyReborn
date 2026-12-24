@@ -16,3 +16,21 @@ re/ghidra_project_steam/
 re/ghidra_project_steam_unpacked/
 *.rep/
 *.gpr
+
+# The original's binaries and the IPA's Apple account data: kept on disk for
+# reverse engineering, never committed (stripped from history before going public)
+/iTunesMetadata.plist
+/IPAToolInfo.plist
+/META-INF/
+/Payload/itactics.app/SC_Info/
+/Payload/itactics.app/_CodeSignature/
+/Payload/itactics.app/itactics
+/Payload/itactics.app/itactics.encrypted
+/HeroAcademySteam/*.exe
+/HeroAcademySteam/*.dll
+/HeroAcademySteam/cream_api.ini
+/HeroAcademySteam/chrome.pak
+/HeroAcademySteam/locales/
+/HeroAcademySteam/Cookies
+/HeroAcademySteam/debug.log
+/re/*.exe

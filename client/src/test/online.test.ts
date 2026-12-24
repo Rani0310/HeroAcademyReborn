@@ -6,6 +6,7 @@ import { rememberTokens, RENEW_EARLY_MS } from "../account.js";
 import {
   acceptOnlineGame,
   cancelOnlineGame,
+  seenOnlineGame,
   activeGamesWith,
   declineOnlineGame,
   FAILED_TO_CONNECT,
@@ -170,6 +171,7 @@ const GAME: OnlineGame = {
   complete: false,
   outcome: null,
   winner: null,
+  notify: false,
   you: 0,
   players: [
     { seat: 0, nickname: "Ada_99", team: "orcs" },
@@ -554,4 +556,20 @@ test("activeGamesWith: the unfinished games against that opponent, whatever the 
   // The player's own nickname isn't an opponent.
   equal(activeGamesWith(games, "Ada_99"), 0);
   equal(activeGamesWith([], "Bob"), 0);
+});
+
+test("seenOnlineGame: posts to the game's seen address (id escaped), answered with nothing; signed out, says so", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(
+    () => new Response(null, { status: 204 }),
+    () => new Response("", { status: 401 }),
+  );
+  deepEqual(await seenOnlineGame(deps, "g 1"), { ok: true, value: null });
+  equal(requests[0]!.url, `${SERVER}/games/g%201/seen`);
+  equal(requests[0]!.init.method, "POST");
+  deepEqual(await seenOnlineGame(deps, "g 1"), {
+    ok: false,
+    message: NOT_LOGGED_IN,
+    signedOut: true,
+  });
 });

@@ -171,8 +171,15 @@ export type Row =
   | { kind: "start-game" }
   | { kind: "customize" };
 
-/** Which section `game` goes in: 0 for the player's turn, 1 for waiting on the opponent, 2 for finished. */
+/**
+ * Which section `game` goes in: 0 for the player's turn, 1 for waiting on
+ * the opponent, 2 for finished. A game won on the opponent's turn stays
+ * with the player's turn until they've opened it to see it end (its
+ * notify): the user's call (2026-12-22), so the loser doesn't miss how
+ * they lost, or the Rematch after.
+ */
 export function sectionOf(game: OnlineGame): number {
+  if (game.notify) return 0;
   if (game.complete) return 2;
   return game.turn === game.you ? 0 : 1;
 }

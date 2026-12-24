@@ -861,6 +861,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
       <premiumTile type="Power"><amount>100</amount></premiumTile>
       <premiumTile type="Speed"><amount>2</amount></premiumTile>
       <useVictoryHealthPool>false</useVictoryHealthPool>
+      <initialUnitWeighting>2</initialUnitWeighting>
     </settings>`,
   });
   deepEqual(await loadSettings("s.xml"), {
@@ -871,6 +872,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
     knockoutDeathThreshold: 2,
     premiumTileAmounts: { power: 100, speed: 2 },
     useVictoryHealthPool: false,
+    initialUnitWeighting: 2,
   });
 });
 
@@ -885,6 +887,8 @@ test("loadSettings: falls back to defaults when the file is bare", async () => {
     premiumTileAmounts: {},
     // The original's default for a missing tag (0x4a87e9).
     useVictoryHealthPool: true,
+    // The original's default for a missing tag (0x4a87f6).
+    initialUnitWeighting: 3,
   });
 });
 

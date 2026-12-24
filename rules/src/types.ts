@@ -760,6 +760,8 @@ export interface GameSettings {
   premiumTileAmounts: Record<string, number>;
   /** `<useVictoryHealthPool>` (`0x5a0958`): a side's crystals are one shared health pool. The shipped file has it on, and so does the original when the tag is missing. */
   useVictoryHealthPool: boolean;
+  /** `<initialUnitWeighting>` (`0x5a098c`): how many units are forced into each player's opening rack (deck.ts's dealOpeningRack). The shipped file has 3, and so does the original when the tag is missing (0x4a87f6). */
+  initialUnitWeighting: number;
 }
 
 /** A grid coordinate - used for board tiles and as a lightweight (x,y) pair elsewhere. */

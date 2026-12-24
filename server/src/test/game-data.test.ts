@@ -32,7 +32,8 @@ describe("readGameData", () => {
        <entity name="knight"><MaxHP>1000</MaxHP><KeepsPlayerInGame/></entity>
        <entity  name="Crystal" ><VictoryUnit /><Inanimate/></entity>
        <!-- <entity name="ghost"><KeepsPlayerInGame/></entity> -->
-       <entity name="potion"><Consumable/></entity>
+       <entity name="potion"><Type> gear </Type><Consumable/></entity>
+       <entity name="bamboo"><Type>unit</Type></entity>
      </database>`;
 
   /** A repo root holding just these four files. */
@@ -56,14 +57,22 @@ describe("readGameData", () => {
   }
 
   it("reads the repo's own copy of the original's data", async () => {
-    const { decks, keepsPlayerInGame, victoryUnits, ...rest } =
+    const { decks, keepsPlayerInGame, victoryUnits, units, ...rest } =
       await readGameData();
     assert.deepEqual(rest, {
       teams: ["humans", "darkelves", "dwarves", "orcs", "tf2a", "shaolin"],
       rackSize: 6,
       boards: 7,
       useVictoryHealthPool: true,
+      initialUnitWeighting: 3,
     });
+    // The units an opening rack is forced to hold: every hero, and bamboo
+    // (which the deal itself leaves out), but no gear, buff or power.
+    assert.equal(units.size, 44);
+    for (const unit of ["knight", "tf2a-spy", "sh-monk", "bamboo"])
+      assert.ok(units.has(unit), unit);
+    for (const other of ["potion", "sword", "inferno"])
+      assert.ok(!units.has(other), other);
     // Every hero keeps its side in - each deck's units among them - and
     // the crystals are the victory units.
     assert.equal(keepsPlayerInGame.size, 36);
@@ -118,7 +127,7 @@ describe("readGameData", () => {
          <boardgame/>
        </gameboards>`,
     );
-    const { decks, keepsPlayerInGame, victoryUnits, ...rest } =
+    const { decks, keepsPlayerInGame, victoryUnits, units, ...rest } =
       await readGameData(repo);
     assert.deepEqual(rest, {
       teams: ["humans", "orcs", "elves", "dwarves"],
@@ -127,10 +136,14 @@ describe("readGameData", () => {
       boards: 2,
       // Not said: on, as the original takes it.
       useVictoryHealthPool: true,
+      // Not said: 3, as the original takes it.
+      initialUnitWeighting: 3,
     });
     // Each entity by its flags, leaving out commented-out ones.
     assert.deepEqual([...keepsPlayerInGame], ["knight"]);
     assert.deepEqual([...victoryUnits], ["Crystal"]);
+    // A unit by its <Type>, or by having none.
+    assert.deepEqual([...units], ["knight", "Crystal", "bamboo"]);
     // Each team's deck is its own tileAllocation, a tile per count; a team
     // with none has an empty deck.
     assert.deepEqual(
@@ -159,6 +172,18 @@ describe("readGameData", () => {
     assert.equal(await pool("false"), false);
     assert.equal(await pool("true"), true);
     assert.equal(await pool(""), true);
+  });
+
+  it("reads initialUnitWeighting as settings.xml says it", async () => {
+    const { initialUnitWeighting } = await readGameData(
+      await repoWith(
+        "<civs/>",
+        "<gameboards/>",
+        `<settings><tileRackWidth>6</tileRackWidth>
+           <initialUnitWeighting> 2 </initialUnitWeighting></settings>`,
+      ),
+    );
+    assert.equal(initialUnitWeighting, 2);
   });
 
   it("refuses a settings.xml with no rack width", async () => {

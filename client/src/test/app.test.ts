@@ -1944,6 +1944,67 @@ test("startApp: a won game opens its board on nobody's turn, its last turn playe
   setSearch("");
 });
 
+test("startApp: a game won on the opponent's turn, still to be seen, tells the server it's been seen as its board opens - nothing waiting on it - played back and ended as any won game; told the player's signed out, it forgets them", async () => {
+  for (const [seen, signedIn] of [
+    [new Response(null, { status: 204 }), true],
+    [new Response("", { status: 500 }), true],
+    [new Response("", { status: 401 }), false],
+  ] as const) {
+    const won = { ...wonBy(1), notify: true };
+    let answer!: (response: Response) => void;
+    const server = fakeGamesServer((method, url) =>
+      url === "/games/g-1"
+        ? Response.json({ game: won, tiles: ADAS_TILES, board: LAST_TURN })
+        : new Promise((resolve) => (answer = resolve)),
+    );
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      const game = games.at(-1)!;
+      deepEqual(
+        [game.options.yourTurn, game.options.ending, game.options.lastTurn],
+        [false, "victory", LAST_TURN],
+      );
+      deepEqual(
+        server.requests.map((r) => `${r.method} ${r.url}`),
+        ["GET /games/g-1", "POST /games/g-1/seen"],
+      );
+      game.load();
+      await settle();
+      deepEqual(frame(), ["board"]);
+      answer(seen);
+      await settle();
+      equal(localStorage.getItem(PLAYER_KEY) !== null, signedIn);
+    } finally {
+      server.restore();
+    }
+    clearStorage();
+  }
+  setSearch("");
+});
+
+test("startApp: a game with nothing to be seen tells the server nothing as its board opens: won and seen, or going", async () => {
+  for (const one of [{ ...wonBy(0), notify: false }, WAITING_ON_BOB]) {
+    const server = fakeGamesServer(
+      fetchesOfG1({ game: one, tiles: ADAS_TILES, board: null }),
+    );
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      games.at(-1)!.load();
+      await settle();
+      deepEqual(
+        server.requests.map((r) => `${r.method} ${r.url}`),
+        ["GET /games/g-1"],
+      );
+    } finally {
+      server.restore();
+    }
+    clearStorage();
+  }
+  setSearch("");
+});
+
 test("startApp: a finished game's Rematch, from your games, opens the team picker for a rematch with its opponent over the board, fetching only the games line; Cancel goes back to the board as it was; Rematch! starts a game with them behind Creating, saying which game it's a rematch of, then goes back to your games", async () => {
   mock.method(Math, "random", () => 0);
   let created!: (response: Response) => void;
@@ -2436,6 +2497,33 @@ test("startApp: with no other game on the player's turn there's no Next Game; no
     ["/games/g-1"],
     "nothing fetched for it",
   );
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a board's Next Game goes to a game won on the opponent's turn that's still to be seen, as the list has it with the player's turn; not to one seen", async () => {
+  const seen = await waitingWithNextGame([
+    WAITING_ON_BOB,
+    { ...ADAS_OTHER_GAMES[0], outcome: "won", winner: 1, notify: false },
+    ADAS_OTHER_GAMES[1],
+  ]);
+  seen.server.restore();
+  equal(seen.next, null);
+  const toSee = await waitingWithNextGame(
+    [
+      WAITING_ON_BOB,
+      { ...ADAS_OTHER_GAMES[0], outcome: "won", winner: 1, notify: true },
+      ADAS_OTHER_GAMES[1],
+    ],
+  );
+  try {
+    ok(toSee.next);
+    toSee.next!();
+    await settle();
+    equal(toSee.server.requests.at(-1)!.url, "/games/g-3");
+  } finally {
+    toSee.server.restore();
+  }
   clearStorage();
   setSearch("");
 });
