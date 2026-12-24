@@ -101,6 +101,8 @@ const PAGE = `
   <template id="select-team-template">
     <div class="screen select-team-screen">
       <div class="select-team-title">New Game</div>
+      <div class="select-team-avatar left"></div>
+      <div class="select-team-avatar right"></div>
       <div class="select-team-heading"></div>
       <div class="select-team-strip"><div class="select-team-track"></div></div>
       <div class="select-team-name"></div>
@@ -2737,8 +2739,8 @@ const BOBS_INVITATION = {
   you: 1,
   turn: 1,
   players: [
-    { seat: 0, nickname: "Bob-the-Brave", team: "orcs", color: null },
-    { seat: 1, nickname: "Ada_99", team: null, color: null },
+    { seat: 0, nickname: "Bob-the-Brave", team: "orcs", color: "Cyan" },
+    { seat: 1, nickname: "Ada_99", team: null, color: "Green" },
   ],
 };
 
@@ -2935,6 +2937,17 @@ test("startApp: an invitation's row opens the team picker to answer it, with the
     ]);
     equal(location.search, "?screen=invitation&id=g-1");
     equal(top().querySelector(".select-team-title")!.textContent, "Invitation");
+    // Ada answers in her away pick, Green; Bob invited her in his home
+    // pick, Cyan.
+    deepEqual(
+      [".select-team-avatar.left", ".select-team-avatar.right"].map(
+        (selector) =>
+          top()
+            .querySelector<HTMLElement>(selector)!
+            .style.getPropertyValue("--team-colour"),
+      ),
+      ["rgb(60, 150, 0)", "rgb(0, 225, 200)"],
+    );
     equal(
       top().querySelector(".select-team-current-games")!.textContent,
       "You have no other active games with Bob-the-Brave.",
@@ -3036,6 +3049,14 @@ test("startApp: an invitation's address opens the team picker for it; a game tha
         ? Response.json({ games: [] })
         : new Response("", { status: 404 }),
   );
+  // Every address asked for, to see the picker load the palettes it tints
+  // the avatars from.
+  const asked: string[] = [];
+  const serverFetch = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    asked.push(String(input));
+    return serverFetch(input, init);
+  }) as typeof fetch;
   try {
     await startSignedIn("?screen=invitation&id=g-1", {
       id: "id-1",
@@ -3043,6 +3064,7 @@ test("startApp: an invitation's address opens the team picker for it; a game tha
     });
     await settle();
     deepEqual(frame(), ['new-game "Bob-the-Brave has invited you to play"']);
+    ok(asked.includes("HeroAcademySteam/data/PlayerColors.xml"));
 
     // Already answered: Ada has a team and tiles now.
     one = { game: BOBS_GAME, tiles: ADAS_TILES };
@@ -3053,6 +3075,7 @@ test("startApp: an invitation's address opens the team picker for it; a game tha
     await settle();
     deepEqual(frame(), [`games "Ada_99's Games"`]);
   } finally {
+    globalThis.fetch = serverFetch;
     server.restore();
   }
   await startSignedIn("?screen=invitation&id=g-1", null);

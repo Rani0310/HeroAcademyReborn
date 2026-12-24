@@ -5,6 +5,7 @@ import {
   loadPlayerColors,
   colorChoices,
   playerColor,
+  seatColor,
   tintPixels,
   tintedMask,
 } from "../player-colors.js";
@@ -56,6 +57,16 @@ test("playerColor: each side's default is its palette's first entry", async () =
   equal(playerColor(0)!.name, "Blue");
   equal(playerColor(1)!.name, "Red");
   equal(playerColor(2), null);
+});
+
+test("seatColor: the colour a seat wears with its player's pick for it: home's in seat 0, away's in seat 1, the palette's first for none", async () => {
+  await load();
+  equal(seatColor(0, "Cyan")!.name, "Cyan");
+  equal(seatColor(1, "Green")!.name, "Green");
+  equal(seatColor(0, null)!.name, "Blue");
+  equal(seatColor(1, null)!.name, "Red");
+  // A home colour isn't one away can wear.
+  equal(seatColor(1, "Cyan")!.name, "Red");
 });
 
 test("playerColor: a side's pick wins; none, or one its palette hasn't, is the default", async () => {

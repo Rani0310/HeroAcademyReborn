@@ -949,7 +949,10 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   dresses the player's side in their home pick. Signed out, or with no
   pick, a side wears the first entry of its palette. The games list draws
   the avatars the same way: the player's own in the tab in their home
-  pick, each opponent's in their pick for their seat.
+  pick, each opponent's in their pick for their seat. So does the team
+  picker answering an invitation: the player in their away pick, the one
+  who invited them in their home pick. A new game's and a rematch's
+  picker still show home Blue and away Red.
 
 ## What's a placeholder, not reverse-engineered
 

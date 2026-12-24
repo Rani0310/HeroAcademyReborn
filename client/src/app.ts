@@ -52,7 +52,7 @@ import {
   type SelectTeamOptions,
 } from "./select-team.js";
 import { loadCivs } from "./data-loader.js";
-import { loadPlayerColors } from "./player-colors.js";
+import { loadPlayerColors, seatColor } from "./player-colors.js";
 import { lookupString } from "./strings.js";
 import { PATHS } from "./config.js";
 import { createSettingsScreen } from "./settings.js";
@@ -239,19 +239,35 @@ export function startApp(
   /**
    * The team picker against `opponent` (civs.xml's teams, named from the
    * string table), null for a random one: a new game's, an invitation's or
-   * a rematch's.
+   * a rematch's. With `players` - the player, then the opponent, as their
+   * game has them - each avatar is in its player's pick for their seat
+   * (PlayerColors.xml, loaded alongside civs.xml).
    */
+  /** A player as their game has them: their seat and their pick for it. */
+  type SeatedPlayer = OnlineGame["players"][number];
+
   const createPicker = async (
     opponent: string | null,
     actions: Omit<SelectTeamActions, "back">,
     kind: Pick<SelectTeamOptions, "invitation" | "rematch"> = {},
-  ) =>
-    createSelectTeamScreen(
+    players?: readonly [SeatedPlayer, SeatedPlayer],
+  ) => {
+    const [civs] = await Promise.all([
+      loadCivs(PATHS.civs),
+      players && loadPlayerColors(PATHS.playerColors),
+    ]);
+    return createSelectTeamScreen(
       template("select-team-template"),
       {
         opponent,
         ...kind,
-        teams: [...(await loadCivs(PATHS.civs)).values()].map((civ) => ({
+        ...(players && {
+          colors: [
+            seatColor(players[0].seat, players[0].color)!,
+            seatColor(players[1].seat, players[1].color)!,
+          ] as const,
+        }),
+        teams: [...civs.values()].map((civ) => ({
           name: civ.name,
           displayName: lookupString(`Civ_${civ.name}_DisplayName`),
           emblem: PATHS.data(civ.emblem),
@@ -266,6 +282,7 @@ export function startApp(
       { back: () => void stack.back(), ...actions },
       playPressSound,
     );
+  };
 
   /** Signed out on the server: so here too, and Play will ask to sign in again. */
   const signOutIf = (failure: { signedOut: boolean }) => {
@@ -649,8 +666,11 @@ export function startApp(
         const game = await gameFor(route);
         if (!game) return createGames(signedIn);
         const id = route.id;
+        const { players, you } = game.game;
+        const me = players.find((p) => p.seat === you)!;
+        const inviter = players.find((p) => p.seat !== you)!;
         return createPicker(
-          game.game.players.find((p) => p.seat !== game.game.you)!.nickname,
+          inviter.nickname,
           {
             create: (team) =>
               thenGamesList(
@@ -664,6 +684,9 @@ export function startApp(
               ),
           },
           { invitation: true },
+          // Each avatar in its player's pick for their seat: the player
+          // answering is away, the inviter home.
+          [me, inviter],
         );
       }
       case "rematch":

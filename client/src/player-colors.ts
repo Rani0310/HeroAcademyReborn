@@ -93,6 +93,17 @@ export function playerColor(
 }
 
 /**
+ * The colour a player wears in `seat` with their pick for it, `name` (an
+ * online game's player's `color`): playerColor() for that seat alone.
+ */
+export function seatColor(
+  seat: number,
+  name: string | null,
+): PlayerColor | null {
+  return playerColor(seat, seat === 0 ? [name] : [null, name]);
+}
+
+/**
  * Applies the team colour to one uniform mask's pixels, in place:
  * `mask RGB x colour RGB`, alpha left alone. Straight (non-premultiplied)
  * RGBA, which is both what canvas ImageData holds and what the original's

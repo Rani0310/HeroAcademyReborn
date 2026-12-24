@@ -11,6 +11,7 @@
 // half-transparent and dead for Random (updateInfo:). Create! starts the
 // game with the picked team, or a team picked at random for Random
 // (getCivSelection:).
+import type { PlayerColor } from "./player-colors.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
 
@@ -109,6 +110,14 @@ export interface SelectTeamOptions {
    * with `invitation`.
    */
   rematch?: boolean;
+  /**
+   * The two avatars' colours, when the players' picks are known: the
+   * player's on the left, the opponent's on the right - an invitation's
+   * are its two players' picks for their seats. Without them, the left
+   * is the home side's Blue and the right the away side's Red
+   * (index.html).
+   */
+  colors?: readonly [PlayerColor, PlayerColor];
   /** civs.xml's teams, in its order. */
   teams: Team[];
   /** How many games the player already has going with the opponent, once known (null if it can't be, or for a random one). */
@@ -156,10 +165,14 @@ export function createSelectTeamScreen(
     element.querySelector<T>(selector)!;
   const toast = toaster(find(".toast"));
 
+  options.colors?.forEach(({ r, g, b }, i) =>
+    find(
+      i === 0 ? ".select-team-avatar.left" : ".select-team-avatar.right",
+    ).style.setProperty("--team-colour", `rgb(${r}, ${g}, ${b})`),
+  );
+
   const invitation = options.invitation ?? false;
   if (invitation) {
-    // The player accepting is away, so red, and the inviter home, blue.
-    element.classList.add("invitation");
     // viewDidLoad's type 4: the NavBar's title and the buttons' labels too.
     find(".select-team-title").textContent = "Invitation";
     find(".select-team-heading").textContent =

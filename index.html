@@ -2016,7 +2016,10 @@
          blue and red when the players' own colours aren't known), drawn as
          the games list's avatar is (.games-avatar). The opponent's is
          mirrored, whoever they are, so the two face each other (viewDidLoad
-         scales it by -1, 1: iOS 0x2c0042). */
+         scales it by -1, 1: iOS 0x2c0042). Answering an invitation, each
+         is its player's own pick for their seat instead (select-team.ts
+         sets --team-colour out of PlayerColors.xml): the player answering
+         away, the one who invited them home. */
       .select-team-avatar {
         top: calc((41 * 2 + 30) * var(--u));
         width: calc(100 * var(--u));
@@ -2032,14 +2035,6 @@
         left: calc((32 + 408 * 2) * var(--u));
         transform: scaleX(-1);
         --team-colour: rgb(234, 50, 50);
-      }
-      /* Answering an invitation, the player is the away side, red, and the
-         one who invited them home, blue. */
-      .select-team-screen.invitation .select-team-avatar.left {
-        --team-colour: rgb(234, 50, 50);
-      }
-      .select-team-screen.invitation .select-team-avatar.right {
-        --team-colour: rgb(45, 130, 200);
       }
       /* Finding a random opponent, who they'll be isn't known: the
          original's picture for that, in its own colours. */

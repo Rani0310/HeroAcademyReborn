@@ -15,7 +15,7 @@
 import { MAX_ACTIVE_GAMES } from "@heroacademy/rules";
 import type { Player } from "./account.js";
 import type { OnlineGame, OpenedGame } from "./online.js";
-import { playerColor } from "./player-colors.js";
+import { seatColor } from "./player-colors.js";
 import type { Route } from "./routes.js";
 import type { Screen } from "./screen-stack.js";
 import { lookupString } from "./strings.js";
@@ -329,7 +329,7 @@ export interface GamesList {
  * it): only the list shown before them has none.
  */
 function tint(avatar: HTMLElement, seat: number, name: string | null): void {
-  const colour = playerColor(seat, seat === 0 ? [name] : [null, name]);
+  const colour = seatColor(seat, name);
   if (colour === null) return;
   avatar.style.setProperty(
     "--team-colour",
