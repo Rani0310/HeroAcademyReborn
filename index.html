@@ -2248,6 +2248,105 @@
         background-image: url("HeroAcademySteam/data/UI/Button-186-Glow-hd.png");
       }
 
+      /* The in-game menu behind the board's Settings button, laid out as
+         the iPad app's SettingsLayer is (iOS 0x1947cc, re/README.md "The
+         in-game menu"): screen-sized and taking every touch, over
+         UI/FullScreenFade stretched to 1.05 times the screen and centred
+         on it; its buttons a CCMenu of Button-280s (562x86 -hd pixels),
+         stacked 3 points (6 pixels) into each other and the stack centred
+         on the screen. Each label is in the HeaderFont, white (the binary
+         sets no colour, shadow or outline), at 26 points shrinking to 10
+         (dom-ui.ts) in a 254x26-point box centred 1 point below the
+         button's middle: 508x52 at (27, 21). The whole menu fades in over
+         0.15s as it opens, and out over 0.15s as Close shuts it. */
+      #game-menu {
+        position: absolute;
+        z-index: 3;
+        inset: 0;
+        display: none;
+      }
+      #game-menu.visible {
+        display: block;
+        animation: game-menu-fade-in 0.15s linear;
+      }
+      #game-menu.closing {
+        animation: game-menu-fade-out 0.15s linear forwards;
+      }
+      #game-menu.closing button {
+        pointer-events: none;
+      }
+      @keyframes game-menu-fade-in {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @keyframes game-menu-fade-out {
+        from {
+          opacity: 1;
+        }
+        to {
+          opacity: 0;
+        }
+      }
+      .game-menu-fade {
+        position: absolute;
+        left: -2.5%;
+        top: -2.5%;
+        width: 105%;
+        height: 105%;
+        background-image: url("HeroAcademySteam/data/UI/FullScreenFade-hd.png");
+        background-size: 100% 100%;
+      }
+      .game-menu-buttons {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+      .game-menu-buttons button {
+        position: relative;
+        flex: none;
+        width: calc(562 * var(--u));
+        height: calc(86 * var(--u));
+        padding: 0;
+        border: none;
+        outline: none;
+        -webkit-appearance: none;
+        appearance: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/Button-280-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+      }
+      .game-menu-buttons button + button {
+        margin-top: calc(-6 * var(--u));
+      }
+      .game-menu-buttons button:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-280-Glow-hd.png");
+      }
+      .game-menu-label {
+        position: absolute;
+        left: calc(27 * var(--u));
+        top: calc(21 * var(--u));
+        width: calc(508 * var(--u));
+        height: calc(52 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .game-menu-text {
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(var(--label-size, 52) * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        color: rgb(255, 255, 255);
+      }
+
       /* --- "Loading Game..." -------------------------------------------- */
 
       /* The iPad app's loading indicator (see client/src/loading-hud.ts and
@@ -2726,8 +2825,9 @@
 
     <!-- The board draws its own chrome, its buttons included (see
          client/src/render.ts), so this is just the canvas and what goes
-         over it: the puzzle script's notes, and the card a win brings up -
-         filled in by client/src/dom-ui.ts. -->
+         over it: the puzzle script's notes, the card a win brings up,
+         Submit's confirmation and the Settings button's menu - filled in
+         by client/src/dom-ui.ts. -->
     <template id="board-template">
       <div class="screen board-screen">
         <canvas id="board" width="960" height="720"></canvas>
@@ -2744,9 +2844,20 @@
           <button class="submit-confirm-submit"></button>
           <button class="submit-confirm-cancel"></button>
         </div>
+        <div id="game-menu">
+          <div class="game-menu-fade"></div>
+          <div class="game-menu-buttons"></div>
+        </div>
         <div class="toast" role="status" aria-live="polite"></div>
         <template id="ending-choice-template">
           <button></button>
+        </template>
+        <template id="game-menu-button-template">
+          <button>
+            <span class="game-menu-label">
+              <span class="game-menu-text"></span>
+            </span>
+          </button>
         </template>
       </div>
     </template>

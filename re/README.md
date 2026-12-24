@@ -2366,9 +2366,62 @@ the user's screenshot of each.
 - **Steam** has only Settings, and a cancel button.
 - **In the remake** a challenge shows Settings whatever its script says, and
   no Chat, there being nobody to talk to (the user's choice, 2026-12-19);
-  every other board has all four. Only Back does anything; the others say
-  they aren't built yet. `puzzle002`'s arrow at Help isn't drawn until it
-  does.
+  every other board has all four. Back leaves, and Settings opens the
+  in-game menu (below); Help and Chat say they aren't built yet.
+  `puzzle002`'s arrow at Help isn't drawn until it does.
+
+### The in-game menu (iOS, traced 2026-12-22)
+
+Settings' press (`0xd472c`) makes a `SettingsLayer` (`0x1958a4` ->
+`0x1947cc`, RTTI `13SettingsLayer`, a `CCLayerColor`) and adds it to the
+scene at z 10000. The user's screenshot of the original shows Replay,
+Resign, Training, Sound: OFF, Partial Undo: ON and Close.
+
+- **The layer.** Screen-sized, colour (255, 255, 255, 255) but blended
+  `GL_ZERO, GL_ONE` (`+0x154`/`+0x158`), so it draws nothing. Its touch
+  handler (`0x195ca0`) answers yes to every touch, so nothing behind it
+  gets one. It runs a 0.15s `CCFadeIn` on itself as it opens (`0x194fe8`).
+- **The fade.** `UI/FullScreenFade.png`, centred, scaled to 1.05 times the
+  screen on each axis (the 1.05 at `0x195304`/`0x195344`), at z -10.
+- **The buttons**, in this order, each a `CCMenuItemImage` of
+  `UI/Button-280.png` and `UI/Button-280-Glow.png` (the builder
+  `0x195380`; Sound and Partial Undo are built inline the same way):
+  1. Replay, or "Replay (Resets Actions)" when the game's vtable `+0x50`
+     says the player has acted this turn. Always there.
+  2. Resign, when the game isn't over (`0xe2708`, `+0xa50`) and the local
+     player's server record (`0x3f0d8`, looked up by the game's id) has
+     status 1. Otherwise Delete, and then Rematch after Training. A
+     challenge has no server record, so it would get Delete and Rematch.
+  3. Training.
+  4. Sound: ON / OFF, from the same setting as the main menu's Settings
+     (`0x19d6b8`).
+  5. Partial Undo: ON / OFF, from `iTactics_PartialUndo`, which is off
+     unless set (`0x1957f4`).
+  6. Close.
+- **The stack.** A `CCMenu` of them, `alignItemsVerticallyWithPadding(-3)`
+  (`0x194fb8`), at the menu's default place, the screen's centre. So the
+  562x86 -hd buttons stand 80 pixels apart, overlapping by 6.
+- **The labels.** The game's label (`0x21af10`): the text in a 254x26
+  point box, centred (alignment 1), in Localized.cfg's headerFont, at 26
+  points shrinking to 10. No colour is set, so white. Each is the button's
+  child at its centre less 1 point (lower on screen).
+- **The presses.** Every one plays `sound/Generic_Push_Button.mp3`. Sound
+  turns the setting over first (`0x19d674`), then plays it, then relabels
+  (`0x1956f0`). Close and Replay fade the layer out over 0.15s and then
+  remove it (`0x195bb8`: `CCFadeOut`, then a call to remove it). Resign,
+  Delete and Rematch remove it at once (`0x1fdc64`) and then act. Training
+  (`0x25e758`) leaves it up.
+
+**In the remake** (`index.html`'s `#game-menu`, `dom-ui.ts`'s
+`showGameMenu`, `bootstrap.ts`'s `openGameMenu`): an online game shows
+Replay, then Resign while it's going, or Delete and Rematch once it's over.
+A challenge shows only Training, Sound, Partial Undo and Close. That's the
+user's choice (2026-12-22), since Replay could only reset the turn there,
+and Delete and Rematch mean nothing. Sound, Rematch and Close work. The
+rest say they aren't built yet and leave the menu up. Partial Undo always
+reads OFF, as the home screen's Settings does. The whole menu fades in and
+out, the fade included. Whether the original's fade reaches its children
+(a `CCLayerColor`'s cascading opacity) isn't confirmed on a device.
 
 ### The player banners (confirmed 2026-10-31)
 
