@@ -38,8 +38,9 @@ const GAME_SITE = "http://localhost:8420";
 const DATA = {
   teams: ["humans", "orcs"],
   decks: new Map([
-    ["humans", ["knight", "knight", "archer", "wizard", "cleric"]],
-    ["orcs", ["axe", "axe", "witch", "spear"]],
+    // Mostly gear, so only the opening deal's forcing puts units first.
+    ["humans", ["potion", "knight", "sword", "potion", "archer", "armor"]],
+    ["orcs", ["potion", "potion", "axe", "potion", "witch", "potion"]],
   ]),
   rackSize: 3,
   boards: 7,
@@ -54,6 +55,16 @@ const DATA = {
     "spear",
   ]),
   victoryUnits: new Set(["MediumCrystal"]),
+  initialUnitWeighting: 2,
+  units: new Set([
+    "knight",
+    "archer",
+    "wizard",
+    "cleric",
+    "axe",
+    "witch",
+    "spear",
+  ]),
 };
 
 /** A unit on a turn's board, standing at full health. */
@@ -257,6 +268,8 @@ describe("the games API", () => {
       [...tiles.rack, ...tiles.deck].sort(),
       [...DATA.decks.get("humans")!].sort(),
     );
+    // DATA's initialUnitWeighting units come first, as the original deals.
+    assert.ok(tiles.rack.includes("archer") && tiles.rack.includes("knight"));
     const bobsOne = await call(`/games/${game.id}`, bob);
     assert.equal(bobsOne.status, 200);
     // Only whether Ada holds a unit that keeps her in: she does.
@@ -458,6 +471,10 @@ describe("the games API", () => {
       assert.deepEqual(
         [...tiles.rack, ...tiles.deck].sort(),
         [...DATA.decks.get(team)!].sort(),
+      );
+      assert.equal(
+        tiles.rack.filter((t: string) => DATA.units.has(t)).length,
+        2,
       );
     }
   });
@@ -704,6 +721,7 @@ describe("the games API", () => {
       [...tiles.rack, ...tiles.deck].sort(),
       [...DATA.decks.get("orcs")!].sort(),
     );
+    assert.ok(tiles.rack.includes("axe") && tiles.rack.includes("witch"));
     // Once only.
     const again = await call(`/games/${body.game.id}/accept`, bob, {
       method: "POST",
@@ -1670,28 +1688,64 @@ describe("the games API", () => {
     }
   });
 
-  it("deals a new game's rack with the randomness given, from the creator's team's deck", async () => {
-    // Always the first tile left in the deck.
+  it("deals a new game's rack, the accepting player's and a matched player's, with the randomness given, from each one's team's deck", async () => {
+    // Each draw takes the first of the tiles it may.
     const firstBase = await serve({ random: () => 0 });
+    let id = "";
     const dealt = async (team: string) => {
       const response = await fetch(`${firstBase}/games`, {
         method: "POST",
         headers: { authorization: `Bearer ${await tokenFor(ada)}` },
         body: JSON.stringify({ opponent: "Bob-the-Brave", team }),
       });
-      const { game } = (await response.json()) as { game: { id: string } };
-      const one = await fetch(`${firstBase}/games/${game.id}`, {
+      ({
+        game: { id },
+      } = (await response.json()) as { game: { id: string } });
+      const one = await fetch(`${firstBase}/games/${id}`, {
         headers: { authorization: `Bearer ${await tokenFor(ada)}` },
       });
       return ((await one.json()) as { tiles: unknown }).tiles;
     };
+    // The first two units, then the first tile of all; then the rack's
+    // shuffle, which with randomness of 0 moves the first slot's tile to
+    // the end.
     assert.deepEqual(await dealt("orcs"), {
-      rack: ["axe", "axe", "witch"],
-      deck: ["spear"],
+      rack: ["witch", "potion", "axe"],
+      deck: ["potion", "potion", "potion"],
     });
     assert.deepEqual(await dealt("humans"), {
-      rack: ["knight", "knight", "archer"],
-      deck: ["wizard", "cleric"],
+      rack: ["archer", "potion", "knight"],
+      deck: ["sword", "potion", "armor"],
+    });
+    const accepted = await fetch(`${firstBase}/games/${id}/accept`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await tokenFor(bob)}` },
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    assert.equal(accepted.status, 200);
+    const bobs = await fetch(`${firstBase}/games/${id}`, {
+      headers: { authorization: `Bearer ${await tokenFor(bob)}` },
+    });
+    assert.deepEqual(((await bobs.json()) as { tiles: unknown }).tiles, {
+      rack: ["witch", "potion", "axe"],
+      deck: ["potion", "potion", "potion"],
+    });
+    const queued = await fetch(`${firstBase}/matchmaking`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${await tokenFor(ada)}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    assert.equal(queued.status, 201);
+    const { game } = (await queued.json()) as { game: { id: string } };
+    const waiting = await fetch(`${firstBase}/games/${game.id}`, {
+      headers: { authorization: `Bearer ${await tokenFor(ada)}` },
+    });
+    assert.deepEqual(((await waiting.json()) as { tiles: unknown }).tiles, {
+      rack: ["witch", "potion", "axe"],
+      deck: ["potion", "potion", "potion"],
     });
   });
 

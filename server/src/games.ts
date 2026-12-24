@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import {
   MAX_ACTIVE_GAMES,
+  dealOpeningRack,
   refillHand,
   winnerOf,
   type Rack,
@@ -81,17 +82,30 @@ export interface Tiles {
   deck: string[];
 }
 
+/** What an opening deal needs of the game data. */
+export type OpeningData = Pick<
+  GameData,
+  "rackSize" | "initialUnitWeighting" | "units"
+>;
+
 /**
- * Deals an opening rack of `rackSize` tiles from a team's whole `deck`, at
- * random (rules' refillHand, as the board's own deal does), leaving the
- * rest as the deck.
+ * Deals an opening rack from a team's whole `deck` as the original opens a
+ * match (rules' dealOpeningRack, as the board's own deal does): `data`'s
+ * initialUnitWeighting units, then any tile, no bamboo, and the rack
+ * shuffled. The rest is left as the deck.
  */
 export function dealOpening(
   deck: readonly string[],
-  rackSize: number,
+  data: OpeningData,
   rng: Rng,
 ): Tiles {
-  const dealt = refillHand(deck, [], rackSize, rng);
+  const dealt = dealOpeningRack(
+    deck,
+    data.rackSize,
+    data.initialUnitWeighting,
+    (tile) => data.units.has(tile),
+    rng,
+  );
   return { rack: dealt.hand, deck: dealt.deck };
 }
 
@@ -494,7 +508,8 @@ export type TurnData = Pick<
 /**
  * Takes `accountId`'s turn in game `id`: the original's Submit. The tiles
  * they put back go back in their deck, their rack is topped back up from it
- * at random (rules' refillHand, as the end of a turn does), the board is
+ * at random (rules' refillHand, as the end of a turn does) - not with the
+ * tiles they just put back, unless nothing else is left - the board is
  * kept as they left it - with the board it began as (the last turn's) and
  * what they did on it - and it's the other player's turn. Only on their
  * own turn, with a team, in a game still going; and they can only put
@@ -545,6 +560,7 @@ export async function takeTurn(
       turn.rack,
       data.rackSize,
       rng,
+      turn.returned,
     );
     const { rows: theirs } = await tx.query<{
       rack: Rack | null;

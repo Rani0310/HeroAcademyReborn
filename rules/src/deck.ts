@@ -87,26 +87,157 @@ export function drawTile(
  * happens at the end of a turn. Gaps are filled left to right, so a tile
  * played out of the middle is replaced where it stood. Stops early when
  * the deck runs out, leaving the remaining slots empty.
+ *
+ * `swapped` names the tiles put back through the door this turn, each as
+ * often as it went back. The original's fill (0x4592c0) skips them: its
+ * skip list takes the tile of every Swap in the turn's actions (Game+0x50,
+ * 0x4593b8). So a tile swapped away doesn't come straight back out. The
+ * chest only holds names, so one copy of the deck's per swapped tile is
+ * left out of each draw - which copy can't matter. When a draw finds
+ * nothing else left, the original clears its list and draws again, and
+ * so does this, for the rest of the fill.
  */
 export function refillHand(
   deck: readonly string[],
   rack: Rack,
   rackSize: number,
   rng: Rng,
+  swapped: readonly string[] = [],
 ): DeckDraw {
   let remaining = [...deck];
+  let skipping = swapped;
   const filled: Rack = [...rack];
   while (filled.length < rackSize) filled.push(null);
   const drawn: { slot: number; tile: string }[] = [];
   for (let slot = 0; slot < rackSize; slot++) {
     if (filled[slot] != null) continue;
-    const result = drawTile(remaining, rng);
-    if (result.tile === null) break;
-    remaining = result.deck;
-    filled[slot] = result.tile;
-    drawn.push({ slot, tile: result.tile });
+    let drawable = notSkipped(remaining, skipping);
+    if (drawable.length === 0 && skipping.length > 0) {
+      skipping = [];
+      drawable = notSkipped(remaining, skipping);
+    }
+    if (drawable.length === 0) break;
+    const pick = Math.min(
+      Math.floor(rng() * drawable.length),
+      drawable.length - 1,
+    );
+    // `pick` is inside `drawable`, and each entry is an index of a tile
+    // still in `remaining` - asserted, as drawTile does.
+    const tile = remaining.splice(drawable[pick] as number, 1)[0] as string;
+    filled[slot] = tile;
+    drawn.push({ slot, tile });
   }
   return { deck: remaining, hand: filled, drawn };
+}
+
+/**
+ * The indices of `deck`'s tiles a draw may take: all but one copy per
+ * entry in `skipped` (the first copies - they're all alike).
+ */
+function notSkipped(
+  deck: readonly string[],
+  skipped: readonly string[],
+): number[] {
+  const left = [...skipped];
+  return deck.flatMap((tile, index) => {
+    const at = left.indexOf(tile);
+    if (at < 0) return [index];
+    left.splice(at, 1);
+    return [];
+  });
+}
+
+/**
+ * The one tile the original keeps out of an opening rack, by name: the
+ * Shaolin's bamboo blocker. It's a `<Type>unit</Type>` like any hero, but
+ * the opening deal (rack fill 0x4592c0, with its "initial" flag set)
+ * puts every bamboo tile in the deck on a skip list before it draws.
+ */
+export const OPENING_RACK_SKIPPED = "bamboo";
+
+/**
+ * Deals a game's opening rack of `rackSize` tiles from a team's whole
+ * `deck`, the way the original's rack fill (0x4592c0) does it at the start
+ * of a match:
+ *
+ * - The first `forcedUnits` draws (settings.xml's
+ *   `<initialUnitWeighting>`, 3) only take tiles `isUnit` says are units
+ *   (`<Type>unit</Type>`). A forced draw that finds no unit is just used
+ *   up: the slot is filled by the next draw instead.
+ * - The rest take any tile.
+ * - No draw takes OPENING_RACK_SKIPPED (bamboo), until a free draw finds
+ *   nothing else left. Then the original clears its skip list and draws
+ *   again, and so does this.
+ * - The rack fills from slot 0 up, so the units are dealt into the
+ *   leftmost slots, and then the whole rack is shuffled (shuffleRack, the
+ *   original's 0x4596a8). So the units end up anywhere on it.
+ *
+ * The original takes the topmost matching tile of a shuffled deck. Here
+ * each draw is one uniform pick among the matching tiles, which comes out
+ * the same.
+ *
+ * Only an opening deal is like this: the end-of-turn fill (refillHand)
+ * draws any tile but the ones swapped away that turn.
+ */
+export function dealOpeningRack(
+  deck: readonly string[],
+  rackSize: number,
+  forcedUnits: number,
+  isUnit: (tile: string) => boolean,
+  rng: Rng,
+): DeckDraw {
+  let remaining = [...deck];
+  const dealt: Rack = Array.from({ length: rackSize }, () => null);
+  let forced = forcedUnits;
+  let skipping = true;
+  let slot = 0;
+  while (slot < rackSize) {
+    const unitsOnly = forced > 0;
+    if (unitsOnly) forced--;
+    const matching = remaining.flatMap((tile, index) =>
+      (skipping && tile === OPENING_RACK_SKIPPED) ||
+      (unitsOnly && !isUnit(tile))
+        ? []
+        : [index],
+    );
+    if (matching.length === 0) {
+      if (unitsOnly) continue;
+      if (!skipping) break;
+      skipping = false;
+      continue;
+    }
+    const pick = Math.min(
+      Math.floor(rng() * matching.length),
+      matching.length - 1,
+    );
+    // `pick` is inside `matching`, and each entry is an index of a tile
+    // still in `remaining` - asserted, as drawTile does.
+    dealt[slot] = remaining.splice(matching[pick] as number, 1)[0] as string;
+    slot++;
+  }
+  const hand = shuffleRack(dealt, rng);
+  const drawn = hand.flatMap((tile, at) =>
+    tile === null ? [] : [{ slot: at, tile }],
+  );
+  return { deck: remaining, hand, drawn };
+}
+
+/**
+ * Shuffles a rack's slots, empty ones too, the way the original does the
+ * opening rack (FUN_00454910): from the last slot down to the second, each
+ * swaps places with a slot picked uniformly from the first up to itself
+ * (Fisher-Yates). Returns a new rack; `rack` is left as it was.
+ */
+export function shuffleRack(rack: Rack, rng: Rng): Rack {
+  const shuffled = [...rack];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.min(Math.floor(rng() * (i + 1)), i);
+    [shuffled[i], shuffled[j]] = [
+      shuffled[j] as string | null,
+      shuffled[i] as string | null,
+    ];
+  }
+  return shuffled;
 }
 
 /**
@@ -117,9 +248,11 @@ export function refillHand(
  * No replacement is drawn here. The slot simply sits empty for the rest
  * of the turn: the door holds the tile, and only when the turn ends does
  * the rack refill (refillHand), tiles flying back out of the door into
- * the gaps they left.
- * So a tile swapped away can come back out later, since it goes back into
- * the same pile everything else is drawn from.
+ * the gaps.
+ * That refill doesn't take the tiles swapped away this turn, unless
+ * nothing else is left (refillHand's `swapped`). On a later turn they can
+ * come back out, since they went back into the same pile everything else
+ * is drawn from.
  *
  * A slot that isn't on the rack, or is already empty, changes nothing.
  */

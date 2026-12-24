@@ -445,7 +445,7 @@ export function createGamesApi({
               accountId,
               route.id,
               team,
-              dealOpening(data.decks.get(team)!, data.rackSize, random),
+              dealOpening(data.decks.get(team)!, data, random),
             ),
             route.id,
           );
@@ -466,7 +466,7 @@ export function createGamesApi({
           accountId,
           team,
           pickBoard(data.boards),
-          dealOpening(data.decks.get(team)!, data.rackSize, random),
+          dealOpening(data.decks.get(team)!, data, random),
         );
         if (found.ok) {
           send(201, { status: found.status, game: found.game });
@@ -496,7 +496,7 @@ export function createGamesApi({
         opponent,
         team,
         pickBoard(data.boards),
-        dealOpening(data.decks.get(team)!, data.rackSize, random),
+        dealOpening(data.decks.get(team)!, data, random),
         typeof rematchOf === "string" ? rematchOf : null,
       );
       if (result.ok) {
