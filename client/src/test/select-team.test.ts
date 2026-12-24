@@ -243,7 +243,10 @@ test("a random opponent: titled New Game, headed Find a random opponent, Search!
   const { screen, find, flush, created, backed, declined } = picker({
     opponent: null,
     currentGames: Promise.resolve(3),
+    // The player's colour; the opponent isn't known.
+    colors: [{ name: "Cyan", r: 0, g: 225, b: 200 }, null],
   });
+  deepEqual(tints(find), ["rgb(0, 225, 200)", ""]);
   equal(find(".select-team-title").textContent, "New Game");
   equal(find(".select-team-heading").textContent, "Find a random opponent");
   equal(find(".select-team-create").textContent, "Search!");

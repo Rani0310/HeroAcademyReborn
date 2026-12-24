@@ -263,15 +263,15 @@ export function startApp(
   /**
    * The team picker against `opponent` (civs.xml's teams, named from the
    * string table), null for a random one: a new game's, an invitation's or
-   * a rematch's. With `seats` - the player's, then the opponent's - each
-   * avatar is in its player's pick for their seat (PlayerColors.xml,
-   * loaded alongside civs.xml).
+   * a rematch's. With `seats` - the player's, then the opponent's, null
+   * for a random one - each avatar is in its player's pick for their seat
+   * (PlayerColors.xml, loaded alongside civs.xml).
    */
   const createPicker = async (
     opponent: string | null,
     actions: Omit<SelectTeamActions, "back">,
     kind: Pick<SelectTeamOptions, "invitation" | "rematch"> = {},
-    seats?: Promise<readonly [Seat, Seat]>,
+    seats?: Promise<readonly [Seat, Seat | null]>,
   ) => {
     const [civs, players] = await Promise.all([
       loadCivs(PATHS.civs),
@@ -288,7 +288,7 @@ export function startApp(
         ...(players && {
           colors: [
             seatColor(players[0].seat, players[0].color)!,
-            seatColor(players[1].seat, players[1].color)!,
+            players[1] && seatColor(players[1].seat, players[1].color)!,
           ] as const,
         }),
         teams: [...civs.values()].map((civ) => ({
@@ -789,7 +789,18 @@ export function startApp(
         // As for a new game.
         await menu;
         return player
-          ? createPicker(null, { create: searchForOpponent })
+          ? createPicker(
+              null,
+              { create: searchForOpponent },
+              {},
+              // Which seat the player gets isn't known till they're
+              // matched: they're shown in their primary colour, their
+              // home pick.
+              learning.then(() => [
+                { seat: 0, color: knownColors?.home ?? null },
+                null,
+              ]),
+            )
           : createHome();
       case "challenges":
         return createChallengesScreen(

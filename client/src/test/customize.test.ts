@@ -53,7 +53,7 @@ const TEMPLATE = `
       </div>
       <div class="customize-sections" hidden></div>
       <div class="customize-avatar-card" hidden>
-        <img class="customize-avatar" alt="">
+        <div class="customize-avatar"></div>
         <div class="customize-avatar-caption"></div>
       </div>
       <div class="customize-color-panel" hidden>
@@ -302,14 +302,20 @@ test("colors: a row per side, the palette's first color free and the rest boxed,
   equal(screen.element.querySelectorAll(".customize-chip canvas").length, 5);
 });
 
-test("colors: the card shows the game's own always-unlocked default avatar", async () => {
-  const { find } = await colors();
-  ok(!find(".customize-avatar-card").hidden);
-  equal(
-    find(".customize-avatar").getAttribute("src"),
-    "HeroAcademySteam/data/UI/Avatars/Knight_v0.jpg",
-  );
-  equal(find(".customize-avatar-caption").textContent, "Current Avatar");
+test("colors: the card shows the player's avatar in their primary colour, their home pick - the home side's first with none - and changes as they pick another, not an away one", async () => {
+  const tint = (find: (selector: string) => HTMLElement) =>
+    find(".customize-avatar").style.getPropertyValue("--team-colour");
+  const fresh = await colors();
+  ok(!fresh.find(".customize-avatar-card").hidden);
+  equal(fresh.find(".customize-avatar-caption").textContent, "Current Avatar");
+  equal(tint(fresh.find), "rgb(45, 130, 200)");
+
+  const { find, swatchNamed } = await colors({ home: "Purple", away: "Green" });
+  equal(tint(find), "rgb(140, 0, 150)");
+  swatchNamed(0, "Cyan").click();
+  equal(tint(find), "rgb(0, 225, 200)");
+  swatchNamed(1, "Red").click();
+  equal(tint(find), "rgb(0, 225, 200)");
 });
 
 test("colors: lit from the player's picks as the server has them", async () => {

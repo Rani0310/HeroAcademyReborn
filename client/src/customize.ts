@@ -86,15 +86,6 @@ export async function loadUniformColors(
 }
 
 /**
- * The avatar shown on the card cut into the left strip. AvatarPacks.xml's
- * Council Basic Pack is the one marked `<AlwaysUnlocked/>`, and Knight_v0
- * is its first entry - so this is the game's own default portrait, not a
- * pick invented here. There is no avatar selection yet (see the note at
- * the top), so it never changes.
- */
-const DEFAULT_AVATAR = `${ASSET_ROOT}/Avatars/Knight_v0.jpg`;
-
-/**
  * The four rows, labelled with the game's own strings. `toast` is what the
  * three that aren't built say instead; Uniform Color, with none, opens
  * Uniform Colors.
@@ -198,8 +189,10 @@ export function createCustomizeScreen(
   title.textContent = "Uniform Colors";
   help("Pick a color for each side; your units wear it on the board.");
 
+  // The player's avatar (index.html draws it), in their primary colour,
+  // their home pick (renderRow).
   const card = show(".customize-avatar-card");
-  card.querySelector(".customize-avatar")!.setAttribute("src", DEFAULT_AVATAR);
+  const avatar = find(".customize-avatar");
   card.querySelector(".customize-avatar-caption")!.textContent =
     "Current Avatar";
 
@@ -266,7 +259,13 @@ export function createCustomizeScreen(
       group.remove();
     }
 
-    const current = playerColor(player, [shown.home, shown.away]);
+    const current = playerColor(player, [shown.home, shown.away])!;
+    if (player === 0) {
+      avatar.style.setProperty(
+        "--team-colour",
+        `rgb(${current.r}, ${current.g}, ${current.b})`,
+      );
+    }
     const free = document.createElement("div");
     free.className = "customize-swatch-group";
     const boxed = document.createElement("div");
@@ -278,7 +277,7 @@ export function createCustomizeScreen(
       addSwatch(
         i === 0 ? free : boxed,
         color,
-        color.name === current?.name,
+        color.name === current.name,
         () => pick(player, color.name),
       );
     });

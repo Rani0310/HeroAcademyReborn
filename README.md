@@ -957,8 +957,10 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   player in their home pick and the opponent in their away pick (asked of
   the server, `GET /players/<nickname>/colors`); answering an invitation,
   the player in their away pick and the one who invited them in their
-  home pick. Finding a random opponent, whose seats aren't known yet, it
-  shows home Blue and away Red.
+  home pick. Finding a random opponent, whose seats aren't known yet, the
+  player is in their primary colour, their home pick, and the opponent is
+  the unknown picture. Uniform Colors shows the player's avatar in their
+  home pick too, changing as they pick.
 
 ## What's a placeholder, not reverse-engineered
 

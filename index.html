@@ -714,10 +714,33 @@
         align-items: center;
       }
 
+      /* The player's avatar: for now everyone's knight, AvatarPacks.xml's
+         Council Basic Pack (the one marked <AlwaysUnlocked/>) and its first
+         entry, Knight_v0 - the art, then its _Color companion over it,
+         tinted in the player's primary colour, their home pick
+         (customize.ts sets --team-colour out of PlayerColors.xml, and
+         changes it as they pick): the companion multiplied by the colour,
+         keeping its own alpha (autoColorizedImageNamed:color:). */
       .customize-avatar {
+        position: relative;
         width: calc(162 * var(--u));
         height: calc(162 * var(--u));
-        display: block;
+        background-image: url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg");
+        background-size: 100% 100%;
+      }
+      .customize-avatar::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
+            100% 100%,
+          var(--team-colour);
+        background-blend-mode: multiply;
+        -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
+          0 0 / 100% 100%;
+        mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0
+          0 / 100% 100%;
       }
 
       .customize-avatar-caption {
@@ -2020,8 +2043,10 @@
          is its player's own pick for their seat instead (select-team.ts
          sets --team-colour out of PlayerColors.xml): a new game's or a
          rematch's maker home and the opponent away, an invitation's
-         answerer away and the one who invited them home. Only a random
-         opponent's picker, whose seats aren't known, keeps these. */
+         answerer away and the one who invited them home. Finding a random
+         opponent, whose seats aren't known yet, the player is in their
+         primary colour, their home pick, and the opponent is the unknown
+         picture. */
       .select-team-avatar {
         top: calc((41 * 2 + 30) * var(--u));
         width: calc(100 * var(--u));
@@ -3014,7 +3039,7 @@
 
         <!-- Uniform Colors. -->
         <div class="customize-avatar-card" hidden>
-          <img class="customize-avatar" alt="" />
+          <div class="customize-avatar"></div>
           <div class="customize-avatar-caption"></div>
         </div>
 

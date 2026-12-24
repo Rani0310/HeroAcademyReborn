@@ -113,11 +113,12 @@ export interface SelectTeamOptions {
   /**
    * The two avatars' colours, when the players' picks are known: the
    * player's on the left, the opponent's on the right - an invitation's
-   * are its two players' picks for their seats. Without them, the left
-   * is the home side's Blue and the right the away side's Red
-   * (index.html).
+   * are its two players' picks for their seats - or null for a random
+   * opponent's, who isn't known (drawn in its own colours, index.html).
+   * Without them, the left is the home side's Blue and the right the away
+   * side's Red (index.html).
    */
-  colors?: readonly [PlayerColor, PlayerColor];
+  colors?: readonly [PlayerColor, PlayerColor | null];
   /** civs.xml's teams, in its order. */
   teams: Team[];
   /** How many games the player already has going with the opponent, once known (null if it can't be, or for a random one). */
@@ -165,11 +166,15 @@ export function createSelectTeamScreen(
     element.querySelector<T>(selector)!;
   const toast = toaster(find(".toast"));
 
-  options.colors?.forEach(({ r, g, b }, i) =>
+  options.colors?.forEach((colour, i) => {
+    if (colour === null) return;
     find(
       i === 0 ? ".select-team-avatar.left" : ".select-team-avatar.right",
-    ).style.setProperty("--team-colour", `rgb(${r}, ${g}, ${b})`),
-  );
+    ).style.setProperty(
+      "--team-colour",
+      `rgb(${colour.r}, ${colour.g}, ${colour.b})`,
+    );
+  });
 
   const invitation = options.invitation ?? false;
   if (invitation) {

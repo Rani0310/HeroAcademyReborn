@@ -133,7 +133,7 @@ const PAGE = `
       <div class="customize-title"></div>
       <div class="customize-sections" hidden></div>
       <div class="customize-avatar-card" hidden>
-        <img class="customize-avatar" alt="">
+        <div class="customize-avatar"></div>
         <div class="customize-avatar-caption"></div>
       </div>
       <div class="customize-color-panel" hidden>
@@ -964,7 +964,7 @@ async function openTeamPicker(
   return server;
 }
 
-test("startApp: a new game's team picker, and a rematch's, dress you in your home pick and the opponent in their away pick, asked of the server; one that can't say leaves them in the away side's first - told you're signed out, it forgets you", async () => {
+test("startApp: a new game's team picker, and a rematch's, dress you in your home pick and the opponent in their away pick, asked of the server; one that can't say leaves them in the away side's first - told you're signed out, it forgets you; a random opponent's dresses you in your home pick", async () => {
   const tints = () =>
     [".select-team-avatar.left", ".select-team-avatar.right"].map((selector) =>
       top()
@@ -999,6 +999,14 @@ test("startApp: a new game's team picker, and a rematch's, dress you in your hom
     await startSignedIn("?screen=rematch&id=g-1&opponent=Bob-the-Brave", ada);
     await settle();
     deepEqual(tints(), ["rgb(0, 225, 200)", "rgb(60, 150, 0)"]);
+    deepEqual(server.playerColorRequests, ["Bob-the-Brave", "Bob-the-Brave"]);
+
+    // Finding a random opponent, Ada's seat isn't known yet: she's in her
+    // primary colour, her home pick, and the opponent unknown - and no one's
+    // colours are asked for.
+    await startSignedIn("?screen=random-opponent", ada);
+    await settle();
+    deepEqual(tints(), ["rgb(0, 225, 200)", ""]);
     deepEqual(server.playerColorRequests, ["Bob-the-Brave", "Bob-the-Brave"]);
 
     theirs = () => new Response("down", { status: 503 });

@@ -685,11 +685,10 @@ test("the Customize screens' art - every file their rules, template and customiz
     ...[...template.content.querySelectorAll("img[src]")].map((img) =>
       img.getAttribute("src")!,
     ),
-    // customize.ts's swatch fill and default avatar.
+    // customize.ts's swatch fill.
     "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
-    "HeroAcademySteam/data/UI/Avatars/Knight_v0.jpg",
   ];
-  equal(files.length, 18);
+  equal(files.length, 21);
   for (const file of files) {
     ok(readRoot(file), file);
     ok(served(file), `${file} is served`);
