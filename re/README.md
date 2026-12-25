@@ -4107,8 +4107,9 @@ disassembly:
   - It moves each one by his knockback, one at a time. A negative knockback
     is toward him and a positive one away, on each axis by the sign of the
     offset, so diagonals move diagonally.
-  - A unit stops at the board's edge or at a standing unit, including one
-    an earlier pull just moved. KO'd bodies don't block.
+  - A unit stops at the board's edge or at another unit, including one an
+    earlier pull just moved. A KO'd body blocks like a standing unit
+    (corrected 2026-12-24; see "What a push may enter").
   - Crystals (NotKnockbackable) never move, and a unit his hits killed
     outright is skipped.
 - **The clip** (`FUN_0042d720` at `0x42e4c1`-`0x42e516`). It counts the
@@ -5143,8 +5144,8 @@ disassembly:
     last column, otherwise toward the unit's own side (player 0 left,
     anyone else right).
 - **How far** (`FUN_00450b20`): up to the power's knockback, a square at a
-  time, stopping before a square the unit can't enter (the move check,
-  vtable `0x8c`, not traced). A type without the knockbackable flag
+  time, stopping before a square the unit can't enter (the board's check,
+  vtable `0x8c`; see "What a push may enter"). A type without the knockbackable flag
   (`+0x198 & 0x80`, cleared by `<NotKnockbackable/>`: the crystals) never
   moves. The resolver then writes each unit's new square into its hit
   record (`+0x20`/`+0x24`).
@@ -5210,15 +5211,15 @@ about each square, stopping before the first it refuses (`0x450c5b`).
   - state 1 (the dock): the deploy-tile check `FUN_00445610`.
   - states 6-8: refused.
 
-Not ported. The remake lets a push pass over and land on a body: the
-attack shove's `resolveShove` uses `unitAt`, which skips bodies, and
-`sweepAside`'s blocker test skips them too. The deploy-zone ban is
-ported (2026-12-18): `resolveShove`, `magnetPull` and `sweepAside` stop a
-unit still standing before the other side's zone, and push a body (one
-the hit knocked out first, state 9 at `0x449099` before the knockback
-at `0x4473a4`) in without it. Pain Train's typhoon lines come out the
-same either way, because the farthest unit moves first. The bodies at 3,3
-and 5,3 slide clear before the engineer reaches them.
+Ported in full in `rules/src/combat.ts`: `resolveShove`, `magnetPull` and
+`sweepAside` all stop before a body (2026-12-24), whichever side it's on
+and whether the unit pushed is standing or a body itself. A push never
+stomps: a stomp takes the unit out of the grid (slot `0x80`, called by
+`FUN_0044f810` at `0x44f86e`), and a knockout (`FUN_00448ee0`) doesn't. So
+a unit already stomped or killed outright is in nobody's way. The
+deploy-zone ban (2026-12-18) stops a unit still standing before the other
+side's zone, and a body (one the hit knocked out first, state 9 at
+`0x449099` before the knockback at `0x4473a4`) is pushed in without it.
 
 ### The TF2 train (confirmed 2026-10-25)
 
