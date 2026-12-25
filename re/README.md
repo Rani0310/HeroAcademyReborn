@@ -928,9 +928,10 @@ bar striped. Read from raw disassembly:
   Before the equip, `FUN_0044cc70` calls the board's vfunc `+0xdc`
   (`FUN_00478a10`, vtable `0x5211d4`) with the proto, the caster and −1. It
   runs `FUN_0044c7b0(unit, proto, caster, 0)` on every unit, which takes
-  the first matching buff from that caster off (`0x44c7f8`-`0x44c858`). A
-  second Monk hit on the same unit replaces the first, and a hit on
-  another unit moves it.
+  the first matching buff from that caster off (`0x44c7f8`-`0x44c858`), so
+  a hit on another unit moves it. A hit on a unit already wearing one, his
+  or another Monk's, never gets this far (see "When a hit's debuff goes
+  on").
 - **The bar** (`FUN_00486eb0(percent, animate, delay, maxPercent)`). The
   four flag-1 calls store max(flag 0) ÷ max(flag 1) as `maxPercent`. The
   fill is `percent × min(maxPercent, 100) × 0.01` (`0x486f0f`-`0x486f3a`):
@@ -1055,19 +1056,44 @@ less (`0x4aeb9e`). So the original's rack is empty there. The remake's
 loader turns 0 into 1 (`parseHand`); not fixed yet. It's the only count
 of 0 in the shipped data.
 
-### A hit's debuff doesn't go on twice (read 2026-12-24)
+### When a hit's debuff goes on (read 2026-12-24, both builds 2026-12-25)
 
-A hit's AttachProto goes on through `FUN_0044bef0`, whose can-equip check
-`FUN_0044b7d0` calls the slot check `FUN_0044b8d0` (`0x44b89b`). For each
-equipped item (state 7) of the same type it refuses the new one, unless the
-new one's type has `ReplaceEquip` or `MultiEquip` (`+0x19c & 6`,
-`0x44babe`). `physicalWeaknessDebuff` (the Annihilator) and `weakenBuff`
-(the Priestess) have neither. The Annihilator's hit is magic and its debuff
-is only used up by physical damage, so further blasts leave the one -50.
+For each AttachProto of the attack, the resolver (Steam `0x446f65`-`0x446fce`,
+iOS `0x110278`-`0x110346`):
 
-Ported in `rules/src/combat.ts` `resolveHits`. Not applied to
-`monkDebuff`, which has neither flag either: by this check a second Monk's
-would be refused while the first's is on, but the remake lets them stack.
+1. Skips it if the unit isn't the one aimed at (unless AOEAttach), or wore
+   a `shield` when hit. It doesn't look at the damage done.
+2. Runs the slot check itself (`FUN_0044b8d0` at `0x446f96`; iOS `0x114bc8`
+   at `0x1102f2`). An equipped item (state 7) of the same type refuses the
+   new one, whoever put it there, unless the new one's type has
+   `ReplaceEquip` or `MultiEquip` (`+0x19c & 6`). A refusal skips the rest.
+3. Calls the attach (`FUN_0044cc70`; iOS `0x114d80`). OnePerCaster's removal
+   is in there, so it happens only once the slot check has passed.
+4. That equips it through `FUN_0044bef0`, whose check `FUN_0044b7d0` refuses
+   a `NotEquippable` unit (the crystals, the phantom, the bamboo) unless the
+   item has `OverrideEquippableFlag` (`0x44b818`-`0x44b82b`; iOS
+   `0x10b38e`-`0x10b39e`), and a knocked-out one.
+
+| Debuff | A second on the same unit | On a crystal |
+| --- | --- | --- |
+| `physicalWeaknessDebuff` (Annihilator) | refused | goes on |
+| `comboDebuff` | one per caster (MultiEquip) | goes on |
+| `poisonerDebuff` | replaces (and any damage uses it up) | refused |
+| `weakenBuff` (Priestess) | refused | refused |
+| `monkDebuff` | refused, from any Monk | refused |
+
+The flags are the Steam `database.xml`'s: the iOS copy of that file isn't in
+the repo. The rule was read in both builds.
+
+Checked by running the originals' code in the Unicorn CPU emulator:
+`re/scripts/emulate_debuffs_steam.py` runs steps 2-4, and
+`re/scripts/emulate_debuffs_ios.py` the slot check. Each lists what it
+stands in for; damage and HP aren't run.
+
+So far only the Annihilator's and the Priestess's refusals are ported
+(`rules/src/combat.ts` `resolveHits`). `monkDebuff` still stacks across
+Monks, and `poisonerDebuff`, `weakenBuff` and `monkDebuff` still go on
+`NotEquippable` units.
 
 ### A hit that knocks its unit out puts nothing on it (confirmed 2026-11-08)
 
