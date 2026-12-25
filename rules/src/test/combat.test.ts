@@ -705,6 +705,46 @@ test("knockback: a lethal hit still knocks the (now KO'd) unit back", () => {
   deepEqual(result.hits[0].knockbackTo, { x: 4, y: 2 });
 });
 
+test("knockback: a body holds its square against a pull or a push, whichever side it's on and whether or not the hit knocks its unit out", () => {
+  const strike = (
+    knockback: number,
+    hitpoints: number,
+    lying: { player: number; x: number } | null,
+  ) => {
+    // The impaler's kind: it strikes from two squares off.
+    const attacker = createUnit(
+      "a",
+      unitStats({ power: 300, maxRange: 2, attack: { knockback } }),
+      0,
+      2,
+      2,
+    );
+    const target = createUnit("t", unitStats({ hitpoints }), 1, 4, 2);
+    const units = [attacker, target];
+    if (lying) {
+      const fallen = createUnit("f", unitStats(), lying.player, lying.x, 2);
+      fallen.hp = 0;
+      fallen.knockedOut = true;
+      units.push(fallen);
+    }
+    const state = gameState(units);
+    const result = resolveAttack(state, attacker.id, target.id);
+    applyAttackResult(state, result);
+    equal(target.knockedOut, hitpoints <= 300);
+    deepEqual(result.stomped, [], "a push never stomps");
+    return target.x;
+  };
+  for (const hitpoints of [800, 100]) {
+    equal(strike(-1, hitpoints, null), 3, "pulled into an empty square");
+    equal(strike(2, hitpoints, null), 6, "pushed over empty squares");
+    for (const player of [0, 1]) {
+      equal(strike(-1, hitpoints, { player, x: 3 }), 4, "not pulled");
+      equal(strike(2, hitpoints, { player, x: 5 }), 4, "not pushed");
+      equal(strike(2, hitpoints, { player, x: 6 }), 5, "stops before it");
+    }
+  }
+});
+
 test("knockback: a unit left standing stops before the other side's deploy zone, but one the hit knocks out is pushed into it as a body", () => {
   const attacker = createUnit(
     "a",
@@ -2877,6 +2917,53 @@ test("resolveAreaCast: a body already lying in the blast is pushed with the unit
   deepEqual(vapor.pushedBodies, []);
 });
 
+test("resolveAreaCast: a cast's push stops before a body - one that doesn't move, or one it knocked out itself - but not one it stomped", () => {
+  const lying = (player: number, x: number, y: number) => {
+    const unit = createUnit("f", unitStats(), player, x, y);
+    unit.hp = 0;
+    unit.knockedOut = true;
+    return unit;
+  };
+  // The caster's own body isn't pushed; it holds 6,1.
+  const ours = lying(0, 6, 1);
+  const pushed = createUnit("p", unitStats(), 1, 4, 1);
+  const swept = typhoon(gameState([ours, pushed]), { x: 2, y: 2 });
+  deepEqual(landings(swept, [pushed]), ["5,1"]);
+
+  const hardCast = (
+    units: Parameters<typeof gameState>[0],
+    vaporize: boolean,
+  ) =>
+    resolveAreaCast(
+      gameState(units),
+      { x: 2, y: 2 },
+      {
+        casterPlayer: 0,
+        power: 100,
+        damageType: "Magic",
+        aoeRadius: 10,
+        aoeUsesGridDistance: false,
+        aoeFriendlyFire: false,
+        knockback: 2,
+        attachOnHit: [],
+        vaporize,
+      },
+    );
+  // Knocked out against the edge, it's a body on 8,3.
+  const weakling = createUnit("w", unitStats({ hitpoints: 100 }), 1, 8, 3);
+  const behind = createUnit("b", unitStats(), 1, 6, 3);
+  const felled = hardCast([weakling, behind], false);
+  ok(felled.hits.find((h) => h.unitId === weakling.id)!.knockedOut);
+  deepEqual(landings(felled, [behind]), ["7,3"]);
+
+  // A body the cast vaporizes is gone before anyone is pushed.
+  const dust = lying(1, 8, 4);
+  const past = createUnit("q", unitStats(), 1, 6, 4);
+  const cleared = hardCast([dust, past], true);
+  deepEqual(cleared.stomped, [dust.id]);
+  deepEqual(landings(cleared, [past]), ["8,4"]);
+});
+
 test("resolveAreaCast: a cast with no push, or a pull, moves nobody", () => {
   const unit = createUnit("u", unitStats(), 1, 6, 2);
   for (const knockback of [0, -1]) {
@@ -4289,7 +4376,7 @@ test("magnet pull: units after one square go one at a time, in the board's order
   );
 });
 
-test("magnet pull: a unit the spin knocked out lies in the way of nobody, and one it killed outright is gone", () => {
+test("magnet pull: a unit the spin knocked out still holds its square, and one it killed outright is gone", () => {
   // A made-up spin two squares wide.
   const chief = spinner(4, 2);
   chief.stats.aoeRadius = 2;
@@ -4299,11 +4386,12 @@ test("magnet pull: a unit the spin knocked out lies in the way of nobody, and on
     "s",
     unitStats({ hitpoints: 100, diesOnKnockOut: true }),
     1,
-    6,
+    5,
     1,
   );
+  const corner = createUnit("c", unitStats(), 1, 6, 0);
   const result = resolveAttack(
-    gameState([chief, target, behind, skeleton]),
+    gameState([chief, target, behind, skeleton, corner]),
     chief.id,
     target.id,
   );
@@ -4313,13 +4401,44 @@ test("magnet pull: a unit the spin knocked out lies in the way of nobody, and on
       [target.id, true],
       [behind.id, false],
       [skeleton.id, true],
+      [corner.id, false],
     ],
   );
-  // The fallen target's square is free to be pulled onto; the skeleton
-  // isn't pulled at all.
+  // Nobody is pulled onto the fallen target; the skeleton's square is free,
+  // and it isn't pulled itself.
   deepEqual(
     result.pulled.map((p) => [p.unitId, p.to.x, p.to.y]),
-    [[behind.id, 5, 2]],
+    [[corner.id, 5, 1]],
+  );
+});
+
+test("magnet pull: nobody is pulled onto a body already lying there, standing or a body themselves", () => {
+  const chief = spinner(4, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 3);
+  const inRow = createUnit("r", unitStats(), 1, 6, 2);
+  const fallen = body(1, 2, 2);
+  const result = resolveAttack(
+    // One body on either side of him: one of theirs, one of his own.
+    gameState([chief, target, inRow, fallen, body(1, 5, 2), body(0, 3, 2)]),
+    chief.id,
+    target.id,
+  );
+  deepEqual(result.pulled, []);
+});
+
+test("magnet pull: a body his attack stomped is off the board - not pulled, and in nobody's way", () => {
+  const chief = spinner(4, 2);
+  const stomped = body(1, 5, 2);
+  const inRow = createUnit("r", unitStats(), 1, 6, 2);
+  const result = resolveAttack(
+    gameState([chief, stomped, inRow]),
+    chief.id,
+    stomped.id,
+  );
+  deepEqual(result.stomped, [stomped.id]);
+  deepEqual(
+    result.pulled.map((p) => [p.unitId, p.to.x, p.to.y]),
+    [[inRow.id, 5, 2]],
   );
 });
 
