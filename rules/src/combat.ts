@@ -330,8 +330,10 @@ export interface AreaCastResult {
  * `origin`: `+distance` moves it directly away from `origin`, `-distance`
  * pulls it toward `origin`. A unit sitting on `origin` has no direction
  * and doesn't move. Walks one tile at a time, stopping before it leaves
- * the board or enters an occupied tile, so the result is always a legal
- * empty tile (possibly the starting one, meaning "couldn't move").
+ * the board or enters an occupied tile - a knocked-out body holds its tile
+ * against a push as a standing unit does (FUN_00452fc0, see re/README.md
+ * "What a push may enter") - so the result is always a legal empty tile
+ * (possibly the starting one, meaning "couldn't move").
  *
  * `origin` is the attacker's tile for an ordinary knockback and the
  * impact tile for a radial one (radialKnockback) - that's the only
@@ -367,8 +369,7 @@ function resolveShove(
   for (let i = 0; i < Math.abs(distance); i++) {
     const next = { x: pos.x + step.x, y: pos.y + step.y };
     if (!inBounds(state.board, next.x, next.y)) break;
-    const blocker = unitAt(state, next.x, next.y);
-    if (blocker && blocker.id !== unit.id) break;
+    if (state.units.some((u) => u.x === next.x && u.y === next.y)) break;
     if (standing && inOtherSidesZone(state, unit, next.x, next.y)) break;
     pos = next;
   }
@@ -1170,8 +1171,8 @@ function resolveHits(
  * same order chainArc's ties follow), each landing before the next, so the
  * first to a square takes it; a unit beside him has nowhere to go. A
  * `<NotKnockbackable/>` unit (a crystal) never moves, and one the hits
- * killed outright is gone. Standing units block, as for any shove, and a
- * unit still standing stops before the other side's deploy zone (see
+ * killed outright is gone. Units block, standing or knocked out, as for
+ * any shove, and a unit still standing stops before the other side's deploy zone (see
  * inOtherSidesZone); a body doesn't. It
  * reads the board as his hits left it: an `<AutoKnockback/>` unit his blow
  * knocked back a square is gathered, and pulled, from there.
@@ -1189,13 +1190,15 @@ function magnetPull(
     hits.flatMap((h) => (h.knockbackTo ? [[h.unitId, h.knockbackTo]] : [])),
   );
   const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
-  const blocked = (x: number, y: number, mover: Unit) =>
-    state.units.some((u) => {
-      if (u === mover || u.knockedOut || knockedOut.has(u.id)) return false;
+  const onBoard = state.units.filter(
+    (u) => !(knockedOut.has(u.id) && u.stats.diesOnKnockOut),
+  );
+  const blocked = (x: number, y: number) =>
+    onBoard.some((u) => {
       const at = posOf(u);
       return at.x === x && at.y === y;
     });
-  const caught = state.units
+  const caught = onBoard
     .filter(
       (u) =>
         u.player !== attacker.player &&
@@ -1211,7 +1214,6 @@ function magnetPull(
   const toward = Math.sign(spec.knockback);
   for (const unit of caught) {
     if (unit.stats.notKnockbackable) continue;
-    if (knockedOut.has(unit.id) && unit.stats.diesOnKnockOut) continue;
     const from = posOf(unit);
     const standing = !unit.knockedOut && !knockedOut.has(unit.id);
     const step = {
@@ -1222,7 +1224,7 @@ function magnetPull(
     for (let i = 0; i < Math.abs(spec.knockback); i++) {
       const next = { x: pos.x + step.x, y: pos.y + step.y };
       if (!inBounds(state.board, next.x, next.y)) break;
-      if (blocked(next.x, next.y, unit)) break;
+      if (blocked(next.x, next.y)) break;
       if (standing && inOtherSidesZone(state, unit, next.x, next.y)) break;
       pos = next;
     }
@@ -1350,9 +1352,16 @@ export function resolveAttack(
     ? { from: { x: attacker.x, y: attacker.y }, to: landing }
     : null;
   // A MagnetRange attacker then draws in every enemy around him - unless
-  // he lunged (0x44758b).
+  // he lunged (0x44758b). A body his attack stomped is off the board by
+  // then, so it's neither pulled nor in the way.
   const pulled =
-    spec.magnetRange > 0 && !landing ? magnetPull(view, striker, hits) : [];
+    spec.magnetRange > 0 && !landing
+      ? magnetPull(
+          { ...view, units: view.units.filter((u) => !stomped.includes(u.id)) },
+          striker,
+          hits,
+        )
+      : [];
   // Stomping a body of the other side's sets off its Bloodrage before
   // anything is hit (FUN_0044f810, called at 0x4465fa for the aimed-at body
   // and from FUN_00448960 for a lunge's landing).
@@ -1571,16 +1580,13 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
  *   and from within it back toward the unit's own side (player 0's is the
  *   left) - or away from the board edge when the cast is on one
  *   (0x4361e1-0x43620d).
- * - Up to `distance` squares, one at a time, stopping before the edge or a
- *   standing unit (FUN_00450b20). A `<NotKnockbackable/>` unit (a crystal)
+ * - Up to `distance` squares, one at a time, stopping before the edge or
+ *   another unit, standing or knocked out (FUN_00450b20). A `<NotKnockbackable/>` unit (a crystal)
  *   never moves; one the cast killed outright or stomped (`gone`) is off
  *   the board, so it neither moves nor blocks (the sweep skips a unit no
  *   longer on the board), and a unit it knocked out is a body, which is
  *   pushed. A unit still standing also stops before the other side's
- *   deploy zone (see inOtherSidesZone); a body doesn't. That a body
- *   doesn't block
- *   follows the remake's rule for an attack's shove (unitAt); the
- *   original's move check (vtable 0x8c) isn't traced.
+ *   deploy zone (see inOtherSidesZone); a body doesn't.
  *
  * Every unit the cast landed on is pushed, whatever a shield did with its
  * hit: the executor lists each one after its damage (0x42c6fc). So is a
@@ -1597,9 +1603,9 @@ function sweepAside(
 ): Map<number, GridPos> {
   const moved = new Map<number, GridPos>();
   const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
-  const blocked = (x: number, y: number, mover: Unit) =>
+  const blocked = (x: number, y: number) =>
     state.units.some((u) => {
-      if (u === mover || u.knockedOut || down.has(u.id)) return false;
+      if (gone.has(u.id)) return false;
       const at = posOf(u);
       return at.x === x && at.y === y;
     });
@@ -1625,7 +1631,7 @@ function sweepAside(
     for (let i = 0; i < distance; i++) {
       const next = { x: pos.x + step, y: pos.y };
       if (!inBounds(state.board, next.x, next.y)) break;
-      if (blocked(next.x, next.y, unit)) break;
+      if (blocked(next.x, next.y)) break;
       if (standing && inOtherSidesZone(state, unit, next.x, next.y)) break;
       pos = next;
     }
@@ -1764,6 +1770,7 @@ export function resolveAreaCast(
     });
   }
   const gone = new Set([
+    ...bodies.map((u) => u.id),
     ...autoStomped.map((u) => u.id),
     ...knockedOut.filter((u) => u.stats.diesOnKnockOut).map((u) => u.id),
   ]);
