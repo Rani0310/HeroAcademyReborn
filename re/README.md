@@ -1055,6 +1055,20 @@ less (`0x4aeb9e`). So the original's rack is empty there. The remake's
 loader turns 0 into 1 (`parseHand`); not fixed yet. It's the only count
 of 0 in the shipped data.
 
+### A hit's debuff doesn't go on twice (read 2026-12-24)
+
+A hit's AttachProto goes on through `FUN_0044bef0`, whose can-equip check
+`FUN_0044b7d0` calls the slot check `FUN_0044b8d0` (`0x44b89b`). For each
+equipped item (state 7) of the same type it refuses the new one, unless the
+new one's type has `ReplaceEquip` or `MultiEquip` (`+0x19c & 6`,
+`0x44babe`). `physicalWeaknessDebuff` (the Annihilator) and `weakenBuff`
+(the Priestess) have neither. The Annihilator's hit is magic and its debuff
+is only used up by physical damage, so further blasts leave the one -50.
+
+Ported in `rules/src/combat.ts` `resolveHits`. Not applied to
+`monkDebuff`, which has neither flag either: by this check a second Monk's
+would be refused while the first's is on, but the remake lets them stack.
+
 ### A hit that knocks its unit out puts nothing on it (confirmed 2026-11-08)
 
 The user's checks of the original: The Runaround's (126) poisoner knocks

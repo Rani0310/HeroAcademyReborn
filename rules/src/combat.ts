@@ -959,13 +959,20 @@ function resolveHits(
           : [];
       for (const buffSpec of attaches) {
         const sourceUnitId = attachSourceId ?? unit.id;
-        // A second combo debuff from the same caster doesn't go on
-        // (OnePerCasterPerUnit, FUN_0044b8d0).
+        // The original's slot check (FUN_0044b8d0) refuses a second buff of
+        // a type the unit still wears once this hit's damage has burned
+        // what it burns: the annihilator's magic blast leaves its own
+        // physicalWeaknessDebuff on, so another adds nothing. Only the
+        // combo debuff (MultiEquip) goes on beside another, and then not
+        // one from the same caster (OnePerCasterPerUnit). The Monk's is
+        // left to stack across Monks, as it did before this check.
         if (
-          buffSpec.onePerCasterPerUnit &&
-          unit.buffs.some(
+          !buffSpec.onePerCaster &&
+          buffsAfter(unit.buffs, removedHere, []).some(
             (b) =>
-              b.spec.name === buffSpec.name && b.sourceUnitId === sourceUnitId,
+              b.spec.name === buffSpec.name &&
+              (!buffSpec.onePerCasterPerUnit ||
+                b.sourceUnitId === sourceUnitId),
           )
         ) {
           continue;

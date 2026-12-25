@@ -1452,6 +1452,93 @@ test("buff: an onDamagedPhysical debuff survives a magic hit", () => {
   ok(!result.consumed.some((c) => c.buffName === "physicalWeaknessDebuff"));
 });
 
+test("buff: the annihilator's debuff doesn't stack - more blasts, from it or another, leave one, so a drill on an armored unit does 780", () => {
+  const bazooka = (y: number) =>
+    createUnit(
+      "bazooka",
+      unitStats({
+        power: 300,
+        damageType: "Magic",
+        attack: { attachOnHit: [physicalWeakness()] },
+      }),
+      0,
+      2,
+      y,
+    );
+  const first = bazooka(2);
+  const second = bazooka(3);
+  // The Shadow: no Defense of its own, 20 from the armor it wears.
+  const target = createUnit(
+    "sh-shadow",
+    unitStats({ hitpoints: 9000 }),
+    1,
+    3,
+    2,
+  );
+  const armor = buffSpec({
+    name: "armor",
+    effects: [{ kind: "modifyStat", stat: "defense", mode: "add", value: 20 }],
+  });
+  target.buffs = [{ spec: armor, sourceUnitId: target.id }];
+  const state = gameState([first, second, target]);
+
+  const attached = [first, first, second].map((attacker) => {
+    const result = resolveAttack(state, attacker.id, target.id);
+    applyAttackResult(state, result);
+    return [
+      result.attached.length,
+      result.events.filter((e) => e.type === "buffAttached").length,
+    ];
+  });
+  deepEqual(attached, [
+    [1, 1],
+    [0, 0],
+    [0, 0],
+  ]);
+  deepEqual(
+    findUnit(state, target.id).buffs.map((b) => [b.spec.name, b.sourceUnitId]),
+    [
+      ["armor", target.id],
+      ["physicalWeaknessDebuff", first.id],
+    ],
+  );
+
+  const drill = resolveAreaCast(
+    state,
+    { x: 3, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 600,
+      damageType: "physical",
+      aoeRadius: 0,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 0,
+      attachOnHit: [],
+    },
+  );
+  equal(drill.hits[0].damage, 780); // 20 - 50 = -30 Defense: 600 * 1.3
+});
+
+test("buff: a physical hit that burns the debuff puts its own one on in its place", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { attachOnHit: [physicalWeakness()] } }),
+    0,
+    2,
+    2,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 2000 }), 1, 3, 2);
+  target.buffs = [{ spec: physicalWeakness(), sourceUnitId: 999 }];
+  const state = gameState([attacker, target]);
+
+  applyAttackResult(state, resolveAttack(state, attacker.id, target.id));
+  deepEqual(
+    findUnit(state, target.id).buffs.map((b) => b.sourceUnitId),
+    [attacker.id],
+  );
+});
+
 test("buff: a barrier absorbs the hit whole and is consumed, no damage or knockback", () => {
   const attacker = createUnit(
     "a",
