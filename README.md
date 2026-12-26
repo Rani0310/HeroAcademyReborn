@@ -683,7 +683,9 @@ opponent holds such a unit (`opponentHolding`), never what.
 Every change to a game (started, accepted, declined, a turn taken)
 gives it the next number from one sequence (`game_changes`), one change
 at a time (a lock held until it's saved, `ONE_CHANGE_AT_A_TIME`), so a
-number is never saved after a higher one and missed. A player's version
+number is never saved after a higher one and missed. If a change's
+connection dies half way, the database ends it after 10s
+(`TRANSACTION_IDLE_LIMIT`) and the next goes ahead. A player's version
 is the highest among their games (0 with none). The
 game asks for `GET /games?after=` the version it last had (0 to begin
 with), which the server holds open: it answers as soon as one of the
