@@ -49,6 +49,15 @@ export interface Tokens {
 export const RENEW_EARLY_MS = 60_000;
 
 /**
+ * How long a renewal gets before it's given up on as lost, its connection
+ * dead: every request waits on it, so one that never ended would stop them
+ * all. Long, as the server can take a minute to wake (Render's free plan),
+ * and a renewal that got there after all has spent its refresh token: the
+ * player would have to sign in again.
+ */
+export const RENEW_LIMIT_MS = 120_000;
+
+/**
  * The player signed in on this browser, or null. Anything stored that
  * isn't a player (or storage the browser won't let us read) counts as
  * nobody.
@@ -336,6 +345,7 @@ async function renew(
         refresh_token: held.refresh,
         client_id: CLIENT_ID,
       }),
+      signal: AbortSignal.timeout(RENEW_LIMIT_MS),
     });
   } catch {
     return { ok: false, reason: "unreachable" };

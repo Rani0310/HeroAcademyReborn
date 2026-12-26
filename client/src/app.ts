@@ -79,6 +79,15 @@ export const BEGIN_BATTLE_SOUND = "sound/UI_Front_End_Begin_Battle.mp3";
 export const GAMES_WAIT_RETRY_MS = 5_000;
 
 /**
+ * How long the watch on the player's games gives a wait before giving up
+ * on it as lost: the server answers one within 25 seconds, whatever
+ * happens (GAMES_WAIT_MS, games-api.ts), but a connection can die without
+ * a word - a laptop asleep, a phone changing networks - and the wait would
+ * never end.
+ */
+export const GAMES_WAIT_LIMIT_MS = 40_000;
+
+/**
  * Wires up index.html and shows the screen its address names, with
  * `startBoard` starting each board's game and `pause` waiting a while
  * (app-main.ts hands in the real ones). Returns the stack, for tests to
@@ -281,6 +290,34 @@ export function startApp(
   let watching: AbortController | null = null;
 
   /**
+   * One of watchGames's waits, past `version`, given up on once `stop` says
+   * so or it's been out for GAMES_WAIT_LIMIT_MS. A device asleep stops its
+   * timers too, so that's looked at again by the clock as the page comes
+   * back into view, or the network back.
+   */
+  const waitOnce = async (version: number, stop: AbortSignal) => {
+    const wait = new AbortController();
+    const asked = Date.now();
+    const giveUp = () => wait.abort();
+    const back = () => {
+      if (Date.now() - asked >= GAMES_WAIT_LIMIT_MS) giveUp();
+    };
+    stop.addEventListener("abort", giveUp);
+    AbortSignal.timeout(GAMES_WAIT_LIMIT_MS).addEventListener("abort", giveUp);
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("online", back);
+    const answer = await waitForGames(
+      browserSignInDeps(),
+      version,
+      wait.signal,
+    );
+    stop.removeEventListener("abort", giveUp);
+    document.removeEventListener("visibilitychange", back);
+    window.removeEventListener("online", back);
+    return answer;
+  };
+
+  /**
    * While a player's signed in, keeps their games as the server has them -
    * waited on the server for, each time any of them changes (started,
    * accepted, declined, a turn taken), from before the first - and tells
@@ -288,8 +325,8 @@ export function startApp(
    * handleNotification:foreground:, 0x2a6391), whose board opens its game
    * again for a push about it, and whose games list keeps one for its next
    * look (re/README.md "Pushes"; games.ts TOLD_GAMES_TICK_MS). A wait that
-   * ran out asks again at once; one that failed, GAMES_WAIT_RETRY_MS later;
-   * signed out, it stops (signOutIf).
+   * ran out asks again at once; one that failed, or was given up on
+   * (waitOnce), GAMES_WAIT_RETRY_MS later; signed out, it stops (signOutIf).
    */
   const watchGames = () => {
     // Started signed out only: at the start, or signing in.
@@ -297,11 +334,7 @@ export function startApp(
     void (async () => {
       let version = 0;
       for (;;) {
-        const answer = await waitForGames(
-          browserSignInDeps(),
-          version,
-          stop.signal,
-        );
+        const answer = await waitOnce(version, stop.signal);
         if (stop.signal.aborted) return;
         if (answer.ok) {
           if (answer.value) {

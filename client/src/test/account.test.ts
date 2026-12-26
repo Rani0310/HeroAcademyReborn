@@ -614,6 +614,35 @@ test("accessToken: an unreachable or failing server keeps the tokens for another
   clearStorage();
 });
 
+test("accessToken: a renewal that never ends is given up on after 2 minutes, keeping the tokens for another try", async () => {
+  const limit = new AbortController();
+  const limits: number[] = [];
+  mock.method(AbortSignal, "timeout", (ms: number) => {
+    limits.push(ms);
+    return limit.signal;
+  });
+  clearStorage();
+  rememberTokens(SIGNED_IN);
+  const lost = renewals(
+    () =>
+      new Promise((_, reject) =>
+        limit.signal.addEventListener("abort", () =>
+          reject(limit.signal.reason),
+        ),
+      ),
+    RENEWED,
+  );
+  lost.setTime(SIGNED_IN.expiresAt);
+  const renewing = accessToken(lost.deps);
+  equal(lost.requests[0]!.init.signal, limit.signal);
+  deepEqual(limits, [120_000]);
+  limit.abort();
+  deepEqual(await renewing, { ok: false, reason: "unreachable" });
+  deepEqual(rememberedTokens(), SIGNED_IN);
+  deepEqual(await accessToken(lost.deps), { ok: true, token: "at-2" });
+  clearStorage();
+});
+
 test("accessToken: a renewal refused on a browser that won't store anything drops the page's copy", async () => {
   const restore = breakStorage();
   try {

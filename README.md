@@ -686,7 +686,11 @@ game asks for `GET /games?after=` the version it last had (0 to begin
 with), which the server holds open: it answers as soon as one of the
 player's games changes (at once if one already has), or with 204 and
 nothing after `GAMES_WAIT_MS` (25s, under the half-minute a proxy leaves
-a quiet request alone), for the game to ask again. A change wakes the
+a quiet request alone), for the game to ask again. The game gives up on
+one still out after 40s (`GAMES_WAIT_LIMIT_MS`: its connection died, in a
+sleep say) and asks again 5s later, checking by the clock too as the page
+or the network comes back; a token renewal gets 2 minutes
+(`RENEW_LIMIT_MS`). A change wakes the
 requests waiting on either player through an event emitter in this
 server's own memory (the `changes` option), so a second copy of the
 server behind the same address wouldn't hear the first's changes:

@@ -2637,6 +2637,68 @@ test("startApp: Next Game never opens a game that's no longer the player's turn,
   setSearch("");
 });
 
+test("startApp: a wait on the player's games that never ends - its connection dead - is given up on after 40s, or as soon as the page or the network's back from a sleep that long, and asked again 5s later; one not out that long is left be", async () => {
+  const { GAMES_WAIT_LIMIT_MS } = await import("../app.js");
+  const limits: { ms: number; end: () => void }[] = [];
+  // Put back by hand: this file's mocks last till its end.
+  const { timeout } = AbortSignal;
+  AbortSignal.timeout = (ms) => {
+    const limit = new AbortController();
+    limits.push({ ms, end: () => limit.abort() });
+    return limit.signal;
+  };
+  const { now: realNow } = Date;
+  let now = 1_000_000;
+  Date.now = () => now;
+  const server = fakeGamesServer(() => new Response("", { status: 404 }));
+  const back = [
+    () => document.dispatchEvent(new Event("visibilitychange")),
+    () => window.dispatchEvent(new Event("online")),
+  ];
+  pauses.length = 0;
+  /** The wait out, the `count`th, given up on by `how`: another follows a pause. */
+  const givenUp = async (count: number, how: () => void) => {
+    equal(server.waits.length, count);
+    how();
+    await settle();
+    ok(server.waits[count - 1]!.signal.aborted);
+    equal(pauses.length, count);
+    equal(pauses[count - 1]!.ms, 5000);
+    pauses[count - 1]!.end();
+    await settle();
+    equal(server.waits.length, count + 1);
+    ok(!server.waits[count]!.signal.aborted);
+  };
+  try {
+    await startSignedIn("", ADA);
+    await settle();
+    equal(GAMES_WAIT_LIMIT_MS, 40_000);
+    deepEqual(
+      limits.map((limit) => limit.ms),
+      [40_000],
+    );
+    await givenUp(1, limits[0]!.end);
+    let count = 2;
+    for (const come of back) {
+      now += 39_999;
+      come();
+      await settle();
+      ok(!server.waits[count - 1]!.signal.aborted, "not out that long");
+      now += 1;
+      await givenUp(count++, come);
+    }
+    // One that's over doesn't end the next.
+    limits[0]!.end();
+    await settle();
+    ok(!server.waits.at(-1)!.signal.aborted);
+  } finally {
+    server.restore();
+    AbortSignal.timeout = timeout;
+    Date.now = realNow;
+  }
+  clearStorage();
+});
+
 test("startApp: an answer cut off part way doesn't end the watch on the player's games: it asks again 5s later, and Next Game follows what it hears", async () => {
   const answers: (() => Response)[] = [
     () =>
