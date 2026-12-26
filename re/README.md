@@ -1090,10 +1090,12 @@ Checked by running the originals' code in the Unicorn CPU emulator:
 `re/scripts/emulate_debuffs_ios.py` the slot check. Each lists what it
 stands in for; damage and HP aren't run.
 
-So far only the Annihilator's and the Priestess's refusals are ported
-(`rules/src/combat.ts` `resolveHits`). `monkDebuff` still stacks across
-Monks, and `poisonerDebuff`, `weakenBuff` and `monkDebuff` still go on
-`NotEquippable` units.
+Ported 2026-12-25, the whole table (`rules/src/combat.ts` `resolveHits`).
+So a Monk's hit on a unit wearing a Monk's debuff is damage only, and
+knocking that unit out leaves the debuff on the body.
+
+Not ported: a hit that does no damage still puts its debuffs on in the
+original (step 1), and doesn't in ours.
 
 ### A hit that knocks its unit out puts nothing on it (confirmed 2026-11-08)
 
@@ -1111,6 +1113,10 @@ gave it when the shadow knocks it out: no second.
   attack's AttachProto has it.
 - OnePerCaster's removal comes before the equip (`0x44cd37`), so the
   Monk's knocking-out hit still takes his debuff off its last wearer.
+- The Priestess's `weakenBuff` too, checked 2026-12-25 after a report that
+  ours should go on: run in the emulator, both builds' equip check refuses
+  it on a knocked-out unit (iOS `0x10b32c`, at `0x10b4ee`-`0x10b502`), and
+  lets it on one still standing.
 - What the unit already wears stays: the knockout takes no buffs off, and
   the KnockedOut reaction (`0x44a6b8`) hides no auras. Only a Death does
   (see the stomp section).

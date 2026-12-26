@@ -255,6 +255,7 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     onePerCasterPerUnit: info ? hasChild(info, "OnePerCasterPerUnit") : false,
     onePerCaster: info ? hasChild(info, "OnePerCaster") : false,
     diesWithCaster: info ? hasChild(info, "DiesWithCaster") : false,
+    overrideEquippable: hasChild(entityEl, "OverrideEquippableFlag"),
   };
 }
 

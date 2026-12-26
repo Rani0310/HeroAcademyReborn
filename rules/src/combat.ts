@@ -965,10 +965,11 @@ function resolveHits(
         // what it burns: the annihilator's magic blast leaves its own
         // physicalWeaknessDebuff on, so another adds nothing. Only the
         // combo debuff (MultiEquip) goes on beside another, and then not
-        // one from the same caster (OnePerCasterPerUnit). The Monk's is
-        // left to stack across Monks, as it did before this check.
+        // one from the same caster (OnePerCasterPerUnit). A refusal skips
+        // all below too, so a Monk hitting a unit that wears a Monk's
+        // debuff, his own or another's, only does damage: his own stays
+        // where it is, even on a unit this knocks out.
         if (
-          !buffSpec.onePerCaster &&
           buffsAfter(unit.buffs, removedHere, []).some(
             (b) =>
               b.spec.name === buffSpec.name &&
@@ -981,7 +982,7 @@ function resolveHits(
         // A <OnePerCaster/> one (the Monk's debuff) first takes its
         // caster's last one off whoever wears it, so a caster has one out
         // at a time (FUN_0044cc70 at 0x44cd37, the board's FUN_00478a10 ->
-        // FUN_0044c7b0).
+        // FUN_0044c7b0). That's never this unit: one on it was refused above.
         if (buffSpec.onePerCaster) {
           for (const other of state.units) {
             if (
@@ -991,13 +992,11 @@ function resolveHits(
                   b.sourceUnitId === sourceUnitId,
               )
             ) {
-              const removal = {
+              consumed.push({
                 unitId: other.id,
                 buffName: buffSpec.name,
                 sourceUnitId,
-              };
-              if (other.id === unit.id) removedHere.push(removal);
-              else consumed.push(removal);
+              });
               buffEvents.push({
                 type: "buffConsumed",
                 unitId: other.id,
@@ -1009,9 +1008,13 @@ function resolveHits(
         // A hit that knocks its unit out puts nothing on it: the equip
         // routine refuses a body for anything without <CanRevive>
         // (FUN_0044b7d0 at 0x44b8a6-0x44b8b5, type +0x198 & 4), and no
-        // attack's AttachProto has it. OnePerCaster's removal above comes
-        // first (FUN_0044cc70 at 0x44cd37), so it still happens.
+        // attack's AttachProto has it. It refuses a NotEquippable unit (a
+        // crystal, the phantom, the bamboo) too, for anything without
+        // <OverrideEquippableFlag/> (0x44b818-0x44b82b): the Monk's, the
+        // Poisoner's and the Priestess's debuffs. OnePerCaster's removal
+        // above comes first (FUN_0044cc70 at 0x44cd37), so it still happens.
         if (hpAfter <= 0) continue;
+        if (unit.stats.notEquippable && !buffSpec.overrideEquippable) continue;
         attachedHere.push({ unitId: unit.id, spec: buffSpec, sourceUnitId });
         buffEvents.push({
           type: "buffAttached",
@@ -2010,19 +2013,15 @@ function applyHits(
   return died;
 }
 
-/** `buffs` once `removals` are taken off (as dropBuffs takes them) and `attachments` put on, in that order - what a hit unit wears after it. */
+/** `buffs` once `removals` are taken off (one of that name for each, whoever put it there: what the hit's damage uses up) and `attachments` put on, in that order - what a hit unit wears after it. */
 function buffsAfter(
   buffs: readonly ActiveBuff[],
   removals: readonly BuffRemoval[],
   attachments: readonly BuffAttachment[],
 ): ActiveBuff[] {
   const after = buffs.slice();
-  for (const { buffName, sourceUnitId } of removals) {
-    const i = after.findIndex(
-      (b) =>
-        b.spec.name === buffName &&
-        (sourceUnitId === undefined || b.sourceUnitId === sourceUnitId),
-    );
+  for (const { buffName } of removals) {
+    const i = after.findIndex((b) => b.spec.name === buffName);
     if (i !== -1) after.splice(i, 1);
   }
   for (const { spec, sourceUnitId } of attachments) {

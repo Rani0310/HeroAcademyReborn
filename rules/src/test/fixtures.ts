@@ -29,6 +29,7 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    overrideEquippable: false,
     ...over,
   };
 }

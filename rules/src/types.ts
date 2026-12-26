@@ -98,7 +98,8 @@ export interface BuffSpec {
    * `<OnePerCaster/>` (BuffInfo `+0x20`, parsed at 0x48cd44; monkDebuff,
    * and the shield and spottingBuff items): its caster has one out at a
    * time. An attack's hit that puts one on (the Monk's debuff) takes the
-   * caster's last one off every unit first (FUN_0044cc70 at 0x44cd37), and
+   * caster's last one off every unit first (FUN_0044cc70 at 0x44cd37) -
+   * unless its unit already wears one, which refuses it outright - and
    * so does the heal's attach (0x448073; the dwarf engineer's shield). The
    * knockout routine (0x44fb19) checks it too, but nothing shipped goes on
    * that way; the dock's equip doesn't.
@@ -113,6 +114,13 @@ export interface BuffSpec {
    * stomped or killed off the board without a knockout doesn't take it.
    */
   diesWithCaster: boolean;
+  /**
+   * `<OverrideEquippableFlag/>` (the entity's own tag, not `<BuffInfo>`'s):
+   * an attack can put it on a unit whose type is `notEquippable` - the
+   * combo and Annihilator debuffs can go on a crystal, the Monk's,
+   * Poisoner's and Priestess's can't (FUN_0044b7d0 at 0x44b818-0x44b82b).
+   */
+  overrideEquippable: boolean;
 }
 
 /**
@@ -683,7 +691,7 @@ export interface UnitStats {
   notSelectable: boolean;
   /** `<SelectableOnlyOnTileRack/>` (type flag `+0x198` bit 5, `0x4901fa`): a touch picks it up in the rack, but not on the board (`FUN_004433d0`). The bamboo. */
   selectableOnlyOnTileRack: boolean;
-  /** `<NotEquippable/>`: gear and buffs from the dock can't go on it - the crystals, the phantom, the TF2 buildings, the bamboo. */
+  /** `<NotEquippable/>`: gear and buffs can't go on it, from the dock or an attack's hit, unless they have `<OverrideEquippableFlag/>` - the crystals, the phantom, the TF2 buildings, the bamboo. */
   notEquippable: boolean;
   /**
    * A `<BuffInfo Range="n">` on the unit's own entity: an aura its living

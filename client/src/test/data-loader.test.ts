@@ -197,7 +197,7 @@ const DB = `<database>
   <entity name="b_dmg"><Type>buff</Type><BuffInfo><ConsumeType>Damaged</ConsumeType></BuffInfo></entity>
   <entity name="b_dmgp"><Type>buff</Type><BuffInfo><ConsumeType>DamagedPhysical</ConsumeType></BuffInfo></entity>
   <entity name="bloodrageBuff"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType><ConsumesAllOthers/></BuffInfo></entity>
-  <entity name="comboDebuff"><Type>buff</Type><BuffInfo><Effect type="Combo"/><ConsumeType>EndOfTurn</ConsumeType><OnePerCasterPerUnit/></BuffInfo></entity>
+  <entity name="comboDebuff"><Type>buff</Type><BuffInfo><Effect type="Combo"/><ConsumeType>EndOfTurn</ConsumeType><OnePerCasterPerUnit/></BuffInfo><OverrideEquippableFlag/></entity>
   <entity name="armorlike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect></BuffInfo></entity>
   <entity name="monklike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">0.75</Effect><OnePerCaster/></BuffInfo></entity>
   <entity name="shieldlike"><Type>buff</Type><BuffInfo><Effect type="barrier">1</Effect><ConsumeType>Triggered</ConsumeType><OnePerCaster/><DiesWithCaster/></BuffInfo></entity>
@@ -312,6 +312,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    overrideEquippable: false,
   });
   deepEqual(buffs.get("poison"), {
     name: "poison",
@@ -331,6 +332,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    overrideEquippable: false,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -343,6 +345,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    overrideEquippable: false,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -380,6 +383,10 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
   // <DiesWithCaster/>: the engineer's shield, and only where it's written.
   equal(buffs.get("shieldlike")!.diesWithCaster, true);
   equal(buffs.get("monklike")!.diesWithCaster, false);
+  // <OverrideEquippableFlag/>, outside the <BuffInfo>: the combo debuff can
+  // go on a crystal, the Monk's can't.
+  equal(buffs.get("comboDebuff")!.overrideEquippable, true);
+  equal(buffs.get("monklike")!.overrideEquippable, false);
   // Gear's max HP: armor's MaxHitpoints x1.1.
   deepEqual(buffs.get("armorlike")!.effects, [
     { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 1.1 },
@@ -603,6 +610,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       onePerCasterPerUnit: false,
       onePerCaster: false,
       diesWithCaster: false,
+      overrideEquippable: false,
     },
     range: 1,
   });
@@ -826,6 +834,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    overrideEquippable: false,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some
