@@ -808,8 +808,8 @@ function resolveHits(
   events: GameEvent[];
   attached: BuffAttachment[];
   consumed: BuffRemoval[];
-  /** HP actually taken off, summed over every hit - a kill only counts what its target had left. */
-  hpRemoved: number;
+  /** HP a leech feeds on: what the hits actually took off, summed - a kill only counts what its target had left, and a crystal or other `<Inanimate/>` unit counts for nothing. */
+  leechable: number;
   /** What the units' spikes send back at the striker, summed over every hit - see spikesFraction. Only an attack uses it. */
   spikesBack: number;
   /** Whether any hit was a backstab (see isBackstab). */
@@ -841,7 +841,7 @@ function resolveHits(
   // don't get stacked onto the same one in a corner case.
   const shoveClaimed = new Set<string>();
   const hits: Hit[] = [];
-  let hpRemoved = 0;
+  let leechable = 0;
   let spikesBack = 0;
   let backstab = false;
 
@@ -933,9 +933,10 @@ function resolveHits(
         ? Math.min(maxHpOf(unit), Math.max(0, hpBefore - damage))
         : hpBefore;
     // The leech takes what the damage function returned (FUN_00448a70),
-    // not what the buffs below take on top.
+    // not what the buffs below take on top - and nothing off a crystal or
+    // any other <Inanimate/> unit (0x447353-0x447371; iOS 0x110a06-0x110a5e).
     const taken = hpBefore - hpAfter;
-    hpRemoved += taken;
+    if (!unit.stats.victoryUnit && !unit.stats.inanimate) leechable += taken;
 
     // Its consume and attach events follow its damage event.
     const buffEvents: GameEvent[] = [];
@@ -1183,7 +1184,7 @@ function resolveHits(
     hits.push(hit);
   }
 
-  return { hits, events, attached, consumed, hpRemoved, spikesBack, backstab };
+  return { hits, events, attached, consumed, leechable, spikesBack, backstab };
 }
 
 /**
@@ -1341,7 +1342,7 @@ export function resolveAttack(
     events: hitEvents,
     attached,
     consumed,
-    hpRemoved,
+    leechable,
     spikesBack,
     backstab,
   } = resolveHits(
@@ -1450,7 +1451,7 @@ export function resolveAttack(
     // takes the same amount on top.
     gained = soulsGained(attacker, aimedAtBody.length);
     // Off the HP the hits actually took, truncated (0044768f).
-    net += Math.trunc(hpRemoved * spec.leechPct) + gained * SOUL_LEECH_MAX_HP;
+    net += Math.trunc(leechable * spec.leechPct) + gained * SOUL_LEECH_MAX_HP;
   }
   if (net > 0) {
     // Then onto a multiple of 5 like any HP change, up to the max HP the
