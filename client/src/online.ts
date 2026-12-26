@@ -391,7 +391,14 @@ async function call<T>(
   }
   // No content: an answer with nothing to say (a wait that saw nothing).
   if (response.status === 204) return { ok: true, value: read(null) };
-  if (response.ok) return { ok: true, value: read(await response.json()) };
+  if (response.ok) {
+    // An answer cut off part way is the server out of reach, too: thrown,
+    // it would end the watch on the player's games for good (app.ts).
+    const answer = (await response.json().catch(() => null)) as unknown;
+    return answer === null
+      ? { ok: false, message: FAILED_TO_CONNECT, signedOut: false }
+      : { ok: true, value: read(answer) };
+  }
   if (response.status === 401) return signedOut();
   // A refusal carries the server's words for it, or a code the game words
   // itself; anything else (a server error, or a page that isn't the API's)

@@ -303,9 +303,11 @@ screen. The board is a screen of the stack too - see below.
   sounds `Generic_Push_Button` and opens the player's first game on their
   own turn, in their games as last heard from the server (`0x419cf0`; an
   invitation to answer counts), behind "Loading Game...", in the board's
-  place. A game that comes round to the player while the board's up puts
-  Next Game up there and then. A send that fails asks again, saying
-  why. Not built yet: the confirmation's "Submit With Taunt" (taunts),
+  place. If the server says that game isn't on their turn any more (the
+  page's games can be behind), it isn't opened: the next one's tried. A
+  game that comes round to the player while the board's up puts Next Game
+  up there and then, and it goes down again once there's none left. A send
+  that fails asks again, saying why. Not built yet: the confirmation's "Submit With Taunt" (taunts),
   its grow-in, and the in-game menu's Replay to watch the last turn
   again. An invitation the player hasn't answered opens the
   team picker in its invitation form instead (the original's

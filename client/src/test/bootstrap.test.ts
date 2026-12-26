@@ -1091,8 +1091,8 @@ test("on the player's own turn, a next game is asked about once their turn's sen
   }
 });
 
-test("told the player's games have changed, a board on the opponent's turn with no Next Game up asks again whether there's one; not with Next Game up, nor on the player's own turn", async () => {
-  const answers: ((() => void) | null)[] = [null, () => {}];
+test("told the player's games have changed, a board on the opponent's turn asks again whether there's a next one, and Next Game goes up or down with the answer; not on the player's own turn", async () => {
+  const answers: ((() => void) | null)[] = [null, () => {}, null];
   let asks = 0;
   const { running, game } = await started({
     matchBoard: 1,
@@ -1113,9 +1113,11 @@ test("told the player's games have changed, a board on the opponent's turn with 
   await settle();
   equal(asks, 2);
   equal(game.nextGameShown, true);
+  // It's gone since: Next Game goes down again.
   running.gamesChanged();
   await settle();
-  equal(asks, 2, "Next Game's up already");
+  equal(asks, 3);
+  equal(game.nextGameShown, false);
   running.stop();
 
   let mine = 0;

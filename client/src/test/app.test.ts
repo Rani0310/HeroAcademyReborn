@@ -1,7 +1,13 @@
 import { test, before, after, mock } from "node:test";
 import { deepEqual, equal, notEqual, ok } from "node:assert/strict";
 
-import { clearStorage, mockFetch, setBody, setSearch } from "./test-utils.js";
+import {
+  clearStorage,
+  cutOff,
+  mockFetch,
+  setBody,
+  setSearch,
+} from "./test-utils.js";
 import { markCompleted } from "../progress.js";
 import { PLAYER_KEY, SIGN_IN_CHANNEL, TOKENS_KEY } from "../account.js";
 import { LOCAL_ACCOUNTS_SERVER } from "../config.js";
@@ -2509,13 +2515,11 @@ test("startApp: a board's Next Game goes to a game won on the opponent's turn th
   ]);
   seen.server.restore();
   equal(seen.next, null);
-  const toSee = await waitingWithNextGame(
-    [
-      WAITING_ON_BOB,
-      { ...ADAS_OTHER_GAMES[0], outcome: "won", winner: 1, notify: true },
-      ADAS_OTHER_GAMES[1],
-    ],
-  );
+  const toSee = await waitingWithNextGame([
+    WAITING_ON_BOB,
+    { ...ADAS_OTHER_GAMES[0], outcome: "won", winner: 1, notify: true },
+    ADAS_OTHER_GAMES[1],
+  ]);
   try {
     ok(toSee.next);
     toSee.next!();
@@ -2528,13 +2532,15 @@ test("startApp: a board's Next Game goes to a game won on the opponent's turn th
   setSearch("");
 });
 
-test("startApp: Next Game to a game that's over by the time it's fetched, or won't fetch, leaves the board as it is; to an invitation, it opens the invitation", async () => {
+test("startApp: Next Game passes over a game that's over by the time it's fetched, and one that won't fetch leaves the board as it is; to an invitation, it opens the invitation", async () => {
   const fetches: Response[] = [
     Response.json({
       game: { ...WAITING_ON_BOB, id: "g-2", turn: 1, complete: true },
       tiles: ADAS_TILES,
       board: null,
     }),
+    // Then g-5, the next on her turn, each time it's pressed.
+    new Response("", { status: 500 }),
     new Response("", { status: 500 }),
   ];
   const { server, next } = await waitingWithNextGame(
@@ -2569,6 +2575,108 @@ test("startApp: Next Game to a game that's over by the time it's fetched, or won
     deepEqual(frame(), [`new-game "Bob-the-Brave has invited you to play"`]);
   } finally {
     invited.server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Next Game never opens a game that's no longer the player's turn, whatever their games as last watched say: it goes on to one that is, or - with none left - stays, and the board's told", async () => {
+  // Out of date: g-2 has been played since, and g-3's ending seen.
+  const lost = { ...ADAS_OTHER_GAMES[0], outcome: "won", winner: 0 };
+  const stale = [
+    WAITING_ON_BOB,
+    { ...lost, notify: true },
+    { ...ADAS_OTHER_GAMES[2], notify: false },
+  ];
+  const now: Record<string, unknown> = {
+    "/games/g-3": { ...lost, notify: false },
+    "/games/g-2": { ...WAITING_ON_BOB, id: "g-2", turn: 0, turnCount: 2 },
+    "/games/g-5": { ...WAITING_ON_BOB, id: "g-5", turn: 1, board: 4 },
+  };
+  const answer = (url: string) =>
+    Response.json({ game: now[url], tiles: ADAS_TILES, board: LAST_TURN });
+
+  const one = await waitingWithNextGame(
+    [...stale, ADAS_OTHER_GAMES[3]],
+    answer,
+  );
+  try {
+    one.next!();
+    // Each game's fetched after the one before.
+    await settle();
+    await settle();
+    const opened = games.at(-1)!;
+    notEqual(opened, one.board);
+    deepEqual(
+      [opened.options.matchBoard, opened.options.yourTurn],
+      [4, true],
+      "g-5, the only one still hers",
+    );
+    opened.load();
+    await settle();
+    ok(location.search.includes("id=g-5"));
+  } finally {
+    one.server.restore();
+  }
+
+  const none = await waitingWithNextGame(stale, answer);
+  try {
+    const { changes } = none.board;
+    none.next!();
+    // Each game's fetched after the one before.
+    await settle();
+    await settle();
+    equal(games.at(-1), none.board, "no board opened");
+    ok(location.search.includes("id=g-1"));
+    ok(none.board.changes > changes, "told");
+    equal(await none.board.options.nextGame!(), null, "none left to go to");
+  } finally {
+    none.server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: an answer cut off part way doesn't end the watch on the player's games: it asks again 5s later, and Next Game follows what it hears", async () => {
+  const answers: (() => Response)[] = [
+    () =>
+      Response.json({
+        games: [WAITING_ON_BOB, ADAS_OTHER_GAMES[2]],
+        version: 1,
+      }),
+    cutOff,
+    // g-2 played since.
+    () =>
+      Response.json({
+        games: [WAITING_ON_BOB, { ...ADAS_OTHER_GAMES[2], turn: 0 }],
+        version: 2,
+      }),
+  ];
+  const server = fakeGamesServer(
+    fetchesOfG1({ game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null }),
+    () => answers.shift()?.() ?? new Promise<Response>(() => {}),
+  );
+  pauses.length = 0;
+  try {
+    await startSignedIn("?screen=game&id=g-1", ADA);
+    await settle();
+    const board = games.at(-1)!;
+    board.load();
+    await settle();
+    ok(await board.options.nextGame!(), "g-2's there to go to");
+    deepEqual(
+      pauses.map((p) => p.ms),
+      [5000],
+    );
+    pauses[0]!.end();
+    await settle();
+    deepEqual(
+      server.waits.map((wait) => wait.after),
+      [0, 1, 1, 2],
+    );
+    equal(await board.options.nextGame!(), null);
+  } finally {
+    server.restore();
   }
   clearStorage();
   setSearch("");

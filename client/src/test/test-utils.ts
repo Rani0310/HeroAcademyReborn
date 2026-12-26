@@ -175,3 +175,12 @@ export function breakStorage(): () => void {
     if (real) Object.defineProperty(globalThis, "localStorage", real);
   };
 }
+
+/** An answer from a server whose connection drops part way through it: its headers came, its body never all does. */
+export function cutOff(): Response {
+  return new Response(
+    new ReadableStream({
+      start: (body) => body.error(new TypeError("network error")),
+    }),
+  );
+}

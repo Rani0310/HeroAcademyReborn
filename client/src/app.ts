@@ -25,6 +25,7 @@ import {
   FAILED_TO_RETRIEVE,
   matchEnding,
   openRoute,
+  sectionOf,
 } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
 import {
@@ -271,6 +272,11 @@ export function startApp(
   let latestGames: OnlineGame[] | null = null;
   /** The screens up that show the player's games, each told as they change. */
   const gamesListeners = new Set<(games: OnlineGame[]) => void>();
+  /** Keeps `games` as the player's latest, and tells the screens showing them. */
+  const gamesAre = (games: OnlineGame[]) => {
+    latestGames = games;
+    for (const listener of [...gamesListeners]) listener(games);
+  };
   /** The watch on the player's games (watchGames), while it runs. */
   let watching: AbortController | null = null;
 
@@ -299,8 +305,8 @@ export function startApp(
         if (stop.signal.aborted) return;
         if (answer.ok) {
           if (answer.value) {
-            ({ version, games: latestGames } = answer.value);
-            for (const listener of [...gamesListeners]) listener(latestGames);
+            version = answer.value.version;
+            gamesAre(answer.value.games);
           }
           continue;
         }
@@ -328,27 +334,33 @@ export function startApp(
    * invitation to answer among them - or null if there's none (or none
    * had yet: the board asks again as they come in). Going there fetches it
    * behind "Loading Game..." and opens it in the board's place, as the
-   * original swaps its board's game (0x47f490); one that can't be fetched,
-   * or is over by then, leaves the board as it is.
+   * original swaps its board's game (0x47f490); one that can't be fetched
+   * leaves the board as it is. Those games can be behind the server's, so
+   * one that turns out not to be on the player's turn any more is never
+   * opened (it'd only play their own turn back): it's noted as it now is,
+   * and the next is tried.
    */
-  const nextGameFrom =
-    (id: string) => async (): Promise<(() => void) | null> => {
-      const next = latestGames?.find(
-        (game) =>
-          game.id !== id &&
-          (game.notify || (!game.complete && game.turn === game.you)),
-      );
-      if (!next) return null;
-      return () =>
-        void (async () => {
-          const game = await fetchGame(next.id);
-          if (typeof game === "string") return;
-          const to = openRoute(game);
-          if (typeof to === "string") return;
-          opened.set(next.id, game);
-          void stack.replace(to);
-        })();
+  const nextGameFrom = (id: string) => {
+    const nextGame = () =>
+      latestGames?.find((game) => game.id !== id && sectionOf(game) === 0);
+    const goToNext = async () => {
+      for (let next = nextGame(); next; next = nextGame()) {
+        const fetched = await fetchGame(next.id);
+        // Nor anywhere to go if they've been signed out meanwhile.
+        if (typeof fetched === "string" || !latestGames) return;
+        const { game } = fetched;
+        if (sectionOf(game) === 0) {
+          opened.set(game.id, fetched);
+          // On the player's turn, it always has a screen to open.
+          void stack.replace(openRoute(fetched) as Route);
+          return;
+        }
+        gamesAre(latestGames.map((one) => (one.id === game.id ? game : one)));
+      }
     };
+    return async (): Promise<(() => void) | null> =>
+      nextGame() ? () => void goToNext() : null;
+  };
 
   /** What a board's own buttons do: back, and Next Challenge's swap. */
   const boardActions = {
@@ -493,11 +505,9 @@ export function startApp(
         // the server's told, so the list has it with the finished games.
         // Nothing waits on it; if it fails, it's told again next time.
         if (game.game.notify) {
-          void seenOnlineGame(browserSignInDeps(), route.id).then(
-            (answer) => {
-              if (!answer.ok) signOutIf(answer);
-            },
-          );
+          void seenOnlineGame(browserSignInDeps(), route.id).then((answer) => {
+            if (!answer.ok) signOutIf(answer);
+          });
         }
         const { players, you } = game.game;
         const me = players.find((p) => p.seat === you)!;

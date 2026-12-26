@@ -200,8 +200,8 @@ export interface RunningGame {
   hidden(): void;
   /**
    * The player's games have changed (one came onto their turn, say): a
-   * board on the opponent's turn with no Next Game up asks again whether
-   * there's one to go to (GameOptions.nextGame).
+   * board on the opponent's turn asks again whether there's a next one to
+   * go to (GameOptions.nextGame), and Next Game goes up or down with it.
    */
   gamesChanged(): void;
 }
@@ -499,13 +499,14 @@ export async function startGame(
   /**
    * Asks the app whether there's a game of the player's on their own turn
    * to go to (options.nextGame), and puts Next Game up in Submit's place
-   * if there is.
+   * if there is, or takes it down if there isn't (any more).
    */
   const askForNextGame = () => {
     void options.nextGame?.().then((open) => {
-      if (stopped || !open) return;
-      openNextGame = open;
-      game.setNextGame(true);
+      if (stopped) return;
+      // Kept if there's none now, for a press on it already under way.
+      openNextGame = open ?? openNextGame;
+      game.setNextGame(open !== null);
     });
   };
   const submit = options.submit;
@@ -901,9 +902,7 @@ export async function startGame(
       game.silenceGameOver();
     },
     gamesChanged() {
-      if (game.submitState === "waiting" && !game.nextGameShown) {
-        askForNextGame();
-      }
+      if (game.submitState === "waiting") askForNextGame();
     },
   };
 }

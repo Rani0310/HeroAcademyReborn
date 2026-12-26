@@ -22,7 +22,7 @@ import {
   type SignInResult,
 } from "../account.js";
 import { LIVE_ACCOUNTS_SERVER, LOCAL_ACCOUNTS_SERVER } from "../config.js";
-import { breakStorage, clearStorage, mockFetch } from "./test-utils.js";
+import { breakStorage, clearStorage, cutOff, mockFetch } from "./test-utils.js";
 
 const SERVER = "https://auth.example.com";
 const RETURN = "https://play.example.com/signed-in.html";
@@ -599,6 +599,7 @@ test("accessToken: an unreachable or failing server keeps the tokens for another
     () => Promise.reject(new TypeError("Failed to fetch")),
     () => new Response("down", { status: 503 }),
     () => new Response("oops", { status: 500 }),
+    cutOff,
   ]) {
     clearStorage();
     rememberTokens(SIGNED_IN);

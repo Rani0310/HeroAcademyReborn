@@ -23,7 +23,7 @@ import {
 } from "../online.js";
 import { TOO_MANY_GAMES_KEY } from "../games.js";
 import { loadStrings, lookupString } from "../strings.js";
-import { clearStorage, mockFetch } from "./test-utils.js";
+import { clearStorage, cutOff, mockFetch } from "./test-utils.js";
 
 const SERVER = "https://api.example.com";
 const NOW = 1_700_000_000_000;
@@ -137,6 +137,7 @@ test("lookUpPlayer: an unreachable or failing server is the original's failed-to
     () => new Response("<html>Bad Gateway</html>", { status: 502 }),
     () => new Response("<html>Not Found</html>", { status: 404 }),
     () => Response.json({ error: "x" }, { status: 400 }),
+    cutOff,
   ]) {
     rememberTokens(TOKENS);
     const { deps } = server(answer);

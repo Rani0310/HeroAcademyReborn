@@ -348,7 +348,10 @@ async function renew(
     return { ok: false, reason: "signed-out" };
   }
   if (!response.ok) return { ok: false, reason: "unreachable" };
-  const fresh = tokensFrom(await response.json(), deps.now());
+  // Cut off part way, it's as good as never having got through.
+  const answer = await response.json().catch(() => null);
+  if (!answer) return { ok: false, reason: "unreachable" };
+  const fresh = tokensFrom(answer, deps.now());
   rememberTokens(fresh);
   return { ok: true, token: fresh.access };
 }
