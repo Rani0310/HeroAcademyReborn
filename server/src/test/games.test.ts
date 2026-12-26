@@ -1639,6 +1639,84 @@ describe("games", () => {
     });
   });
 
+  it("gives every change to a game its number under one lock, held till it's saved: so numbers are saved in order, and a list told of one can't have missed a lower one", async () => {
+    // PGlite is a single Postgres session, so it can't show one change
+    // saved while another's under way; this pins that the lock's taken by
+    // the query that gives each number, or first thing in its transaction.
+    const BOBS: Tiles = { rack: ["orc", "axe", null], deck: ["witch"] };
+    const locks = (text: string) =>
+      text.includes("(SELECT pg_advisory_xact_lock(8430003)) AS one_change");
+    let numbered = 0;
+    const checked = (queryable: Queryable): Queryable => {
+      const before: string[] = [];
+      return {
+        query: (text, params) => {
+          if (/nextval\('game_changes'\)|INSERT INTO games /.test(text)) {
+            numbered++;
+            assert.ok(locks(text) || locks(before[0] ?? ""), text);
+          }
+          before.push(text);
+          return queryable.query(text, params);
+        },
+      };
+    };
+    const recording: Database = {
+      ...db,
+      query: (text, params) => checked(db).query(text, params),
+      transaction: (work) => db.transaction((tx) => work(checked(tx))),
+    };
+    const once = async <T>(what: string, change: () => Promise<T>) => {
+      numbered = 0;
+      const result = await change();
+      assert.equal(numbered, 1, what);
+      return result;
+    };
+
+    const start = () =>
+      startGame(recording, ada.id, "Bob-the-Brave", "humans", 0, TILES);
+    const game = await once("starting", start);
+    assert.ok(game.ok);
+    const { id } = game.game;
+    await once("accepting", () =>
+      acceptGame(recording, bob.id, id, "orcs", BOBS),
+    );
+    const units = [unit(3, 1, "MediumCrystal", 6, 0)];
+    const won = await once("a turn", () =>
+      takeTurn(
+        recording,
+        bob.id,
+        id,
+        {
+          rack: BOBS.rack,
+          returned: [],
+          board: { units, ap: 0 },
+          actions: [],
+        },
+        DATA,
+        () => 0,
+      ),
+    );
+    assert.ok(won.ok && won.game.complete);
+    await once("seeing it end", () => seenEnding(recording, ada.id, id));
+
+    const invitation = await start();
+    assert.ok(invitation.ok);
+    await once("declining", () =>
+      declineGame(recording, bob.id, invitation.game.id),
+    );
+    // Looks for one waiting, then starts one: a number each, if it's used.
+    const waiting = await findOpponent(recording, ada.id, "humans", 1, TILES);
+    assert.ok(waiting.ok);
+    assert.equal(waiting.status, "queued");
+    await once("joining", () =>
+      findOpponent(recording, bob.id, "orcs", 1, BOBS),
+    );
+    const given = await findOpponent(db, ada.id, "humans", 1, TILES);
+    assert.ok(given.ok);
+    await once("giving up", () => cancelGame(recording, ada.id, given.game.id));
+    await once("timing out", () => sweepGames(recording));
+  });
+
   describe("seeing how a game ended (notify, seenEnding)", () => {
     const BOBS: Tiles = {
       rack: ["orc", "axe", null],
@@ -1761,9 +1839,10 @@ describe("games", () => {
       const game = await accepted();
       assert.ok((await turn(bob, game, without(1))).ok);
       // Both left to see it, as nothing else does.
-      await db.query("UPDATE game_players SET notify = true WHERE game_id = $1", [
-        game.id,
-      ]);
+      await db.query(
+        "UPDATE game_players SET notify = true WHERE game_id = $1",
+        [game.id],
+      );
       assert.deepEqual(await seenEnding(db, bob.id, game.id), { ok: true });
       assert.deepEqual(await toSee(game), [true, false]);
     });

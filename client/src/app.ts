@@ -25,6 +25,7 @@ import {
   FAILED_TO_RETRIEVE,
   matchEnding,
   openRoute,
+  sectionOf,
 } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
 import {
@@ -37,7 +38,7 @@ import {
   listOnlineGames,
   lookUpPlayer,
   openOnlineGame,
-  sendOnlineTurn,
+  submitOnlineTurn,
   startOnlineGame,
   waitForGames,
   type Answer,
@@ -76,6 +77,15 @@ export const BEGIN_BATTLE_SOUND = "sound/UI_Front_End_Begin_Battle.mp3";
  * pushes.
  */
 export const GAMES_WAIT_RETRY_MS = 5_000;
+
+/**
+ * How long the watch on the player's games gives a wait before giving up
+ * on it as lost: the server answers one within 25 seconds, whatever
+ * happens (GAMES_WAIT_MS, games-api.ts), but a connection can die without
+ * a word - a laptop asleep, a phone changing networks - and the wait would
+ * never end.
+ */
+export const GAMES_WAIT_LIMIT_MS = 40_000;
 
 /**
  * Wires up index.html and shows the screen its address names, with
@@ -271,8 +281,41 @@ export function startApp(
   let latestGames: OnlineGame[] | null = null;
   /** The screens up that show the player's games, each told as they change. */
   const gamesListeners = new Set<(games: OnlineGame[]) => void>();
+  /** Keeps `games` as the player's latest, and tells the screens showing them. */
+  const gamesAre = (games: OnlineGame[]) => {
+    latestGames = games;
+    for (const listener of [...gamesListeners]) listener(games);
+  };
   /** The watch on the player's games (watchGames), while it runs. */
   let watching: AbortController | null = null;
+
+  /**
+   * One of watchGames's waits, past `version`, given up on once `stop` says
+   * so or it's been out for GAMES_WAIT_LIMIT_MS. A device asleep stops its
+   * timers too, so that's looked at again by the clock as the page comes
+   * back into view, or the network back.
+   */
+  const waitOnce = async (version: number, stop: AbortSignal) => {
+    const wait = new AbortController();
+    const asked = Date.now();
+    const giveUp = () => wait.abort();
+    const back = () => {
+      if (Date.now() - asked >= GAMES_WAIT_LIMIT_MS) giveUp();
+    };
+    stop.addEventListener("abort", giveUp);
+    AbortSignal.timeout(GAMES_WAIT_LIMIT_MS).addEventListener("abort", giveUp);
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("online", back);
+    const answer = await waitForGames(
+      browserSignInDeps(),
+      version,
+      wait.signal,
+    );
+    stop.removeEventListener("abort", giveUp);
+    document.removeEventListener("visibilitychange", back);
+    window.removeEventListener("online", back);
+    return answer;
+  };
 
   /**
    * While a player's signed in, keeps their games as the server has them -
@@ -282,8 +325,8 @@ export function startApp(
    * handleNotification:foreground:, 0x2a6391), whose board opens its game
    * again for a push about it, and whose games list keeps one for its next
    * look (re/README.md "Pushes"; games.ts TOLD_GAMES_TICK_MS). A wait that
-   * ran out asks again at once; one that failed, GAMES_WAIT_RETRY_MS later;
-   * signed out, it stops (signOutIf).
+   * ran out asks again at once; one that failed, or was given up on
+   * (waitOnce), GAMES_WAIT_RETRY_MS later; signed out, it stops (signOutIf).
    */
   const watchGames = () => {
     // Started signed out only: at the start, or signing in.
@@ -291,16 +334,12 @@ export function startApp(
     void (async () => {
       let version = 0;
       for (;;) {
-        const answer = await waitForGames(
-          browserSignInDeps(),
-          version,
-          stop.signal,
-        );
+        const answer = await waitOnce(version, stop.signal);
         if (stop.signal.aborted) return;
         if (answer.ok) {
           if (answer.value) {
-            ({ version, games: latestGames } = answer.value);
-            for (const listener of [...gamesListeners]) listener(latestGames);
+            version = answer.value.version;
+            gamesAre(answer.value.games);
           }
           continue;
         }
@@ -328,27 +367,33 @@ export function startApp(
    * invitation to answer among them - or null if there's none (or none
    * had yet: the board asks again as they come in). Going there fetches it
    * behind "Loading Game..." and opens it in the board's place, as the
-   * original swaps its board's game (0x47f490); one that can't be fetched,
-   * or is over by then, leaves the board as it is.
+   * original swaps its board's game (0x47f490); one that can't be fetched
+   * leaves the board as it is. Those games can be behind the server's, so
+   * one that turns out not to be on the player's turn any more is never
+   * opened (it'd only play their own turn back): it's noted as it now is,
+   * and the next is tried.
    */
-  const nextGameFrom =
-    (id: string) => async (): Promise<(() => void) | null> => {
-      const next = latestGames?.find(
-        (game) =>
-          game.id !== id &&
-          (game.notify || (!game.complete && game.turn === game.you)),
-      );
-      if (!next) return null;
-      return () =>
-        void (async () => {
-          const game = await fetchGame(next.id);
-          if (typeof game === "string") return;
-          const to = openRoute(game);
-          if (typeof to === "string") return;
-          opened.set(next.id, game);
-          void stack.replace(to);
-        })();
+  const nextGameFrom = (id: string) => {
+    const nextGame = () =>
+      latestGames?.find((game) => game.id !== id && sectionOf(game) === 0);
+    const goToNext = async () => {
+      for (let next = nextGame(); next; next = nextGame()) {
+        const fetched = await fetchGame(next.id);
+        // Nor anywhere to go if they've been signed out meanwhile.
+        if (typeof fetched === "string" || !latestGames) return;
+        const { game } = fetched;
+        if (sectionOf(game) === 0) {
+          opened.set(game.id, fetched);
+          // On the player's turn, it always has a screen to open.
+          void stack.replace(openRoute(fetched) as Route);
+          return;
+        }
+        gamesAre(latestGames.map((one) => (one.id === game.id ? game : one)));
+      }
     };
+    return async (): Promise<(() => void) | null> =>
+      nextGame() ? () => void goToNext() : null;
+  };
 
   /** What a board's own buttons do: back, and Next Challenge's swap. */
   const boardActions = {
@@ -493,11 +538,9 @@ export function startApp(
         // the server's told, so the list has it with the finished games.
         // Nothing waits on it; if it fails, it's told again next time.
         if (game.game.notify) {
-          void seenOnlineGame(browserSignInDeps(), route.id).then(
-            (answer) => {
-              if (!answer.ok) signOutIf(answer);
-            },
-          );
+          void seenOnlineGame(browserSignInDeps(), route.id).then((answer) => {
+            if (!answer.ok) signOutIf(answer);
+          });
         }
         const { players, you } = game.game;
         const me = players.find((p) => p.seat === you)!;
@@ -550,7 +593,7 @@ export function startApp(
                 sending = true;
                 return hud
                   .during(
-                    sendOnlineTurn(browserSignInDeps(), route.id, turn),
+                    submitOnlineTurn(browserSignInDeps(), game.game, turn),
                     "Submitting...",
                   )
                   .then((answer) => {

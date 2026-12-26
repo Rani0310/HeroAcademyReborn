@@ -303,9 +303,14 @@ screen. The board is a screen of the stack too - see below.
   sounds `Generic_Push_Button` and opens the player's first game on their
   own turn, in their games as last heard from the server (`0x419cf0`; an
   invitation to answer counts), behind "Loading Game...", in the board's
-  place. A game that comes round to the player while the board's up puts
-  Next Game up there and then. A send that fails asks again, saying
-  why. Not built yet: the confirmation's "Submit With Taunt" (taunts),
+  place. If the server says that game isn't on their turn any more (the
+  page's games can be behind), it isn't opened: the next one's tried. A
+  game that comes round to the player while the board's up puts Next Game
+  up there and then, and it goes down again once there's none left. A send
+  that fails asks again, saying why - unless the turn turns out to be on
+  the server after all, only its answer lost, when the board goes on as if
+  it had been answered (`submitOnlineTurn`). Opening a game and sending a
+  turn are given up on after a minute (`REQUEST_LIMIT_MS`). Not built yet: the confirmation's "Submit With Taunt" (taunts),
   its grow-in, and the in-game menu's Replay to watch the last turn
   again. An invitation the player hasn't answered opens the
   team picker in its invitation form instead (the original's
@@ -676,13 +681,21 @@ with "Submit Victory!", told by `GET /games/<id>` only whether the
 opponent holds such a unit (`opponentHolding`), never what.
 
 Every change to a game (started, accepted, declined, a turn taken)
-gives it the next number from one sequence (`game_changes`), and a
-player's version is the highest among their games (0 with none). The
+gives it the next number from one sequence (`game_changes`), one change
+at a time (a lock held until it's saved, `ONE_CHANGE_AT_A_TIME`), so a
+number is never saved after a higher one and missed. If a change's
+connection dies half way, the database ends it after 10s
+(`TRANSACTION_IDLE_LIMIT`) and the next goes ahead. A player's version
+is the highest among their games (0 with none). The
 game asks for `GET /games?after=` the version it last had (0 to begin
 with), which the server holds open: it answers as soon as one of the
 player's games changes (at once if one already has), or with 204 and
 nothing after `GAMES_WAIT_MS` (25s, under the half-minute a proxy leaves
-a quiet request alone), for the game to ask again. A change wakes the
+a quiet request alone), for the game to ask again. The game gives up on
+one still out after 40s (`GAMES_WAIT_LIMIT_MS`: its connection died, in a
+sleep say) and asks again 5s later, checking by the clock too as the page
+or the network comes back; a token renewal gets 2 minutes
+(`RENEW_LIMIT_MS`). A change wakes the
 requests waiting on either player through an event emitter in this
 server's own memory (the `changes` option), so a second copy of the
 server behind the same address wouldn't hear the first's changes:

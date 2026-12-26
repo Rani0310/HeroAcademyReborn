@@ -32,6 +32,15 @@ export const FAILED_TO_CONNECT =
   "Failed to connect to the server.\nPlease try again later.";
 
 /**
+ * How long a request gets before it's given up on as lost, its connection
+ * dead, so what waits on it ("Loading Game...", "Submitting...") doesn't
+ * wait for good: about as long as the server can take to wake (Render's
+ * free plan). Only where asking again does no harm: asking for something,
+ * or sending a turn (submitOnlineTurn).
+ */
+export const REQUEST_LIMIT_MS = 60_000;
+
+/**
  * Looks up the player called `nickname` before a game is started with
  * them, as the original's Create Game does (Game/getUserRecordByNickname):
  * their nickname as they spell it, or why not ("Invalid player name.",
@@ -45,7 +54,7 @@ export function lookUpPlayer(
   return call(
     deps,
     `/players/${encodeURIComponent(nickname)}`,
-    {},
+    { limited: true },
     (body) => (body as { player: { nickname: string } }).player.nickname,
     nickname,
   );
@@ -97,7 +106,7 @@ export function listOnlineGames(
   return call(
     deps,
     "/games",
-    {},
+    { limited: true },
     (body) => (body as { games: OnlineGame[] }).games,
   );
 }
@@ -166,12 +175,50 @@ export function sendOnlineTurn(
     deps,
     `/games/${encodeURIComponent(id)}/turn`,
     {
+      limited: true,
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(turn),
     },
     (body) => body as TurnTaken,
   );
+}
+
+/**
+ * Sends the player's turn in `game`, as it was opened (sendOnlineTurn),
+ * and makes sure of how it went. A send that fails can have reached the
+ * server all the same, only its answer lost: so the game's looked at, and
+ * if the turn's in, it's answered as taken. If it isn't, or that can't be
+ * told either, it's the failure, and it can be sent again: the server
+ * takes it once only, and a second send's refusal is looked into the same
+ * way.
+ */
+export async function submitOnlineTurn(
+  deps: ServerDeps,
+  game: OnlineGame,
+  turn: Turn,
+): Promise<Answer<TurnTaken>> {
+  const sent = await sendOnlineTurn(deps, game.id, turn);
+  if (sent.ok || sent.signedOut) return sent;
+  const opened = await openOnlineGame(deps, game.id);
+  if (!opened.ok) return sent;
+  const { game: now, tiles, board } = opened.value;
+  const since = now.turnCount - game.turnCount;
+  // The last turn's theirs only if it did the same: they could have taken
+  // another on another device. With the opponent's in as well, theirs is
+  // no longer there to tell, and the board opens again for it (app.ts).
+  const taken =
+    since > 1 || (since === 1 && sameJson(board!.actions, turn.actions));
+  return taken ? { ok: true, value: { game: now, tiles: tiles! } } : sent;
+}
+
+/** Whether `a` and `b` say the same as JSON, whatever order their keys are in: the database keeps its own. */
+function sameJson(a: unknown, b: unknown): boolean {
+  const sorted = (_key: string, value: unknown) =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort())
+      : value;
+  return JSON.stringify(a, sorted) === JSON.stringify(b, sorted);
 }
 
 /**
@@ -185,7 +232,7 @@ export function openOnlineGame(
   return call(
     deps,
     `/games/${encodeURIComponent(id)}`,
-    {},
+    { limited: true },
     (body) => body as OpenedGame,
   );
 }
@@ -360,14 +407,15 @@ export function seenOnlineGame(
 }
 
 /**
- * One request to the server, with the token, its answer read by `read`.
+ * One request to the server, with the token, its answer read by `read` -
+ * given up on after REQUEST_LIMIT_MS, if it's `limited`.
  * `opponent` is the player a request about one asked for, by the name it
  * used, for the words of a refusal that names them.
  */
 async function call<T>(
   deps: ServerDeps,
   path: string,
-  init: RequestInit,
+  { limited = false, ...init }: RequestInit & { limited?: boolean },
   read: (body: unknown) => T,
   opponent?: string,
 ): Promise<Answer<T>> {
@@ -381,6 +429,8 @@ async function call<T>(
   try {
     response = await deps.fetch(`${deps.server}${path}`, {
       ...init,
+      // From when it's sent: a token renewed first has its own limit.
+      ...(limited ? { signal: AbortSignal.timeout(REQUEST_LIMIT_MS) } : {}),
       headers: {
         ...(init.headers as Record<string, string>),
         authorization: `Bearer ${token.token}`,
@@ -391,7 +441,14 @@ async function call<T>(
   }
   // No content: an answer with nothing to say (a wait that saw nothing).
   if (response.status === 204) return { ok: true, value: read(null) };
-  if (response.ok) return { ok: true, value: read(await response.json()) };
+  if (response.ok) {
+    // An answer cut off part way is the server out of reach, too: thrown,
+    // it would end the watch on the player's games for good (app.ts).
+    const answer = (await response.json().catch(() => null)) as unknown;
+    return answer === null
+      ? { ok: false, message: FAILED_TO_CONNECT, signedOut: false }
+      : { ok: true, value: read(answer) };
+  }
   if (response.status === 401) return signedOut();
   // A refusal carries the server's words for it, or a code the game words
   // itself; anything else (a server error, or a page that isn't the API's)
