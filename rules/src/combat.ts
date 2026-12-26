@@ -890,32 +890,37 @@ function resolveHits(
     );
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -
-    // no damage, no knockback, no on-hit debuff. Not one already gone with
-    // its caster, knocked out by a hit before this one.
+    // no damage, no knockback, no on-hit debuff. That goes for a hit its
+    // unit's Defense/Resist takes all of too: the damage function doesn't
+    // look at what's left before it spends the shield (0x448b9e-0x448bfe;
+    // iOS 0x1145a6-0x1145f4), only at whether the hit had anything in it to start
+    // with (0x448ab1). Not one already gone with its caster, knocked out by
+    // a hit before this one.
     let blockedByBarrier = false;
-    if (damage > 0 && barrierCharges(unit) > 0) {
-      const barrier = unit.buffs.find(
-        (b) =>
-          b.spec.consume === "triggered" &&
-          b.spec.effects.some((e) => e.kind === "barrier") &&
-          !casterDown.some(
-            (r) =>
-              r.unitId === unit.id &&
-              r.buffName === b.spec.name &&
-              r.sourceUnitId === b.sourceUnitId,
-          ),
-      );
-      if (barrier) {
-        damage = 0;
-        blockedByBarrier = true;
-        consumed.push({ unitId: unit.id, buffName: barrier.spec.name });
-        events.push({ type: "blocked", unitId: unit.id });
-        events.push({
-          type: "buffConsumed",
-          unitId: unit.id,
-          buffName: barrier.spec.name,
-        });
-      }
+    const barrier =
+      barrierCharges(unit) > 0
+        ? unit.buffs.find(
+            (b) =>
+              b.spec.consume === "triggered" &&
+              b.spec.effects.some((e) => e.kind === "barrier") &&
+              !casterDown.some(
+                (r) =>
+                  r.unitId === unit.id &&
+                  r.buffName === b.spec.name &&
+                  r.sourceUnitId === b.sourceUnitId,
+              ),
+          )
+        : undefined;
+    if (incoming >= 1 && barrier) {
+      damage = 0;
+      blockedByBarrier = true;
+      consumed.push({ unitId: unit.id, buffName: barrier.spec.name });
+      events.push({ type: "blocked", unitId: unit.id });
+      events.push({
+        type: "buffConsumed",
+        unitId: unit.id,
+        buffName: barrier.spec.name,
+      });
     }
 
     // A hit that does anything goes through the HP pool (FUN_00448a70 at
@@ -934,14 +939,24 @@ function resolveHits(
 
     // Its consume and attach events follow its damage event.
     const buffEvents: GameEvent[] = [];
-    if (hpAfter < hpBefore) {
+    // Behind a barrier there are none (0x446f81). Without one they come
+    // whatever the damage: a hit its unit's Defense/Resist takes all of
+    // still puts its debuffs on - nothing between the damage function and
+    // the AttachProto loop looks at what it did (0x446ef6-0x446f65; iOS
+    // 0x110140-0x110278).
+    if (!barrier) {
       const removedHere: BuffRemoval[] = [];
       const attachedHere: BuffAttachment[] = [];
       // Taking damage burns the target's on-damage buffs
-      // (poisonerDebuff, physicalWeaknessDebuff, beer)...
+      // (poisonerDebuff, physicalWeaknessDebuff, beer), and so does a hit
+      // its Defense/Resist takes all of (0x448e4d-0x448e57) - but not one
+      // that had nothing in it to start with (0x448ab1)...
       for (const buff of unit.buffs) {
         const c = buff.spec.consume;
-        if (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical)) {
+        if (
+          incoming >= 1 &&
+          (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical))
+        ) {
           removedHere.push({ unitId: unit.id, buffName: buff.spec.name });
           buffEvents.push({
             type: "buffConsumed",
@@ -960,13 +975,21 @@ function resolveHits(
           : [];
       for (const buffSpec of attaches) {
         const sourceUnitId = attachSourceId ?? unit.id;
-        // A second combo debuff from the same caster doesn't go on
-        // (OnePerCasterPerUnit, FUN_0044b8d0).
+        // The original's slot check (FUN_0044b8d0) refuses a second buff of
+        // a type the unit still wears once this hit's damage has burned
+        // what it burns: the annihilator's magic blast leaves its own
+        // physicalWeaknessDebuff on, so another adds nothing. Only the
+        // combo debuff (MultiEquip) goes on beside another, and then not
+        // one from the same caster (OnePerCasterPerUnit). A refusal skips
+        // all below too, so a Monk hitting a unit that wears a Monk's
+        // debuff, his own or another's, only does damage: his own stays
+        // where it is, even on a unit this knocks out.
         if (
-          buffSpec.onePerCasterPerUnit &&
-          unit.buffs.some(
+          buffsAfter(unit.buffs, removedHere, []).some(
             (b) =>
-              b.spec.name === buffSpec.name && b.sourceUnitId === sourceUnitId,
+              b.spec.name === buffSpec.name &&
+              (!buffSpec.onePerCasterPerUnit ||
+                b.sourceUnitId === sourceUnitId),
           )
         ) {
           continue;
@@ -974,7 +997,7 @@ function resolveHits(
         // A <OnePerCaster/> one (the Monk's debuff) first takes its
         // caster's last one off whoever wears it, so a caster has one out
         // at a time (FUN_0044cc70 at 0x44cd37, the board's FUN_00478a10 ->
-        // FUN_0044c7b0).
+        // FUN_0044c7b0). That's never this unit: one on it was refused above.
         if (buffSpec.onePerCaster) {
           for (const other of state.units) {
             if (
@@ -984,13 +1007,11 @@ function resolveHits(
                   b.sourceUnitId === sourceUnitId,
               )
             ) {
-              const removal = {
+              consumed.push({
                 unitId: other.id,
                 buffName: buffSpec.name,
                 sourceUnitId,
-              };
-              if (other.id === unit.id) removedHere.push(removal);
-              else consumed.push(removal);
+              });
               buffEvents.push({
                 type: "buffConsumed",
                 unitId: other.id,
@@ -1002,9 +1023,13 @@ function resolveHits(
         // A hit that knocks its unit out puts nothing on it: the equip
         // routine refuses a body for anything without <CanRevive>
         // (FUN_0044b7d0 at 0x44b8a6-0x44b8b5, type +0x198 & 4), and no
-        // attack's AttachProto has it. OnePerCaster's removal above comes
-        // first (FUN_0044cc70 at 0x44cd37), so it still happens.
+        // attack's AttachProto has it. It refuses a NotEquippable unit (a
+        // crystal, the phantom, the bamboo) too, for anything without
+        // <OverrideEquippableFlag/> (0x44b818-0x44b82b): the Monk's, the
+        // Poisoner's and the Priestess's debuffs. OnePerCaster's removal
+        // above comes first (FUN_0044cc70 at 0x44cd37), so it still happens.
         if (hpAfter <= 0) continue;
+        if (unit.stats.notEquippable && !buffSpec.overrideEquippable) continue;
         attachedHere.push({ unitId: unit.id, spec: buffSpec, sourceUnitId });
         buffEvents.push({
           type: "buffAttached",
@@ -1064,12 +1089,13 @@ function resolveHits(
         hpBefore,
         hpAfter,
       });
-      events.push(...buffEvents);
     }
+    events.push(...buffEvents);
 
     // Knockback applies whether or not the hit was lethal - a killed unit
     // slides to the new tile as it falls (the client rides the KnockedOut
-    // clip over the same from/to). Only a hit that took HP shoves: the
+    // clip over the same from/to). Only a hit whose damage took HP shoves
+    // (not the Monk's debuff bringing HP down to the new max): the
     // resolver calls the applier only then (FUN_004460d0, `local_cc > 0`
     // before 0x4473a4), so one a barrier ate, or too weak to hurt, moves
     // nobody. A <NotKnockbackable/> unit (a crystal) never moves.
@@ -1090,7 +1116,7 @@ function resolveHits(
         manhattanDistance(striker, unit) <= 1
       );
     const autoShove = !!striker && unit.stats.autoKnockback && !knockedOut;
-    if ((ownShove || autoShove) && damage > 0 && !unit.stats.notKnockbackable) {
+    if ((ownShove || autoShove) && taken > 0 && !unit.stats.notKnockbackable) {
       // An AutoKnockback unit on a radial blast's impact square has no way
       // out from there, so it goes away from the striker (FUN_00450a60).
       const origin =
@@ -2003,19 +2029,15 @@ function applyHits(
   return died;
 }
 
-/** `buffs` once `removals` are taken off (as dropBuffs takes them) and `attachments` put on, in that order - what a hit unit wears after it. */
+/** `buffs` once `removals` are taken off (one of that name for each, whoever put it there: what the hit's damage uses up) and `attachments` put on, in that order - what a hit unit wears after it. */
 function buffsAfter(
   buffs: readonly ActiveBuff[],
   removals: readonly BuffRemoval[],
   attachments: readonly BuffAttachment[],
 ): ActiveBuff[] {
   const after = buffs.slice();
-  for (const { buffName, sourceUnitId } of removals) {
-    const i = after.findIndex(
-      (b) =>
-        b.spec.name === buffName &&
-        (sourceUnitId === undefined || b.sourceUnitId === sourceUnitId),
-    );
+  for (const { buffName } of removals) {
+    const i = after.findIndex((b) => b.spec.name === buffName);
     if (i !== -1) after.splice(i, 1);
   }
   for (const { spec, sourceUnitId } of attachments) {

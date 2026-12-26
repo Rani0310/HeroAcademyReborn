@@ -928,9 +928,10 @@ bar striped. Read from raw disassembly:
   Before the equip, `FUN_0044cc70` calls the board's vfunc `+0xdc`
   (`FUN_00478a10`, vtable `0x5211d4`) with the proto, the caster and −1. It
   runs `FUN_0044c7b0(unit, proto, caster, 0)` on every unit, which takes
-  the first matching buff from that caster off (`0x44c7f8`-`0x44c858`). A
-  second Monk hit on the same unit replaces the first, and a hit on
-  another unit moves it.
+  the first matching buff from that caster off (`0x44c7f8`-`0x44c858`), so
+  a hit on another unit moves it. A hit on a unit already wearing one, his
+  or another Monk's, never gets this far (see "When a hit's debuff goes
+  on").
 - **The bar** (`FUN_00486eb0(percent, animate, delay, maxPercent)`). The
   four flag-1 calls store max(flag 0) ÷ max(flag 1) as `maxPercent`. The
   fill is `percent × min(maxPercent, 100) × 0.01` (`0x486f0f`-`0x486f3a`):
@@ -1055,6 +1056,53 @@ less (`0x4aeb9e`). So the original's rack is empty there. The remake's
 loader turns 0 into 1 (`parseHand`); not fixed yet. It's the only count
 of 0 in the shipped data.
 
+### When a hit's debuff goes on (read 2026-12-24, both builds 2026-12-25)
+
+For each AttachProto of the attack, the resolver (Steam `0x446f65`-`0x446fce`,
+iOS `0x110278`-`0x110346`):
+
+1. Skips it if the unit isn't the one aimed at (unless AOEAttach), or wore
+   a `shield` when hit. It doesn't look at the damage done.
+2. Runs the slot check itself (`FUN_0044b8d0` at `0x446f96`; iOS `0x114bc8`
+   at `0x1102f2`). An equipped item (state 7) of the same type refuses the
+   new one, whoever put it there, unless the new one's type has
+   `ReplaceEquip` or `MultiEquip` (`+0x19c & 6`). A refusal skips the rest.
+3. Calls the attach (`FUN_0044cc70`; iOS `0x114d80`). OnePerCaster's removal
+   is in there, so it happens only once the slot check has passed.
+4. That equips it through `FUN_0044bef0`, whose check `FUN_0044b7d0` refuses
+   a `NotEquippable` unit (the crystals, the phantom, the bamboo) unless the
+   item has `OverrideEquippableFlag` (`0x44b818`-`0x44b82b`; iOS
+   `0x10b38e`-`0x10b39e`), and a knocked-out one.
+
+| Debuff | A second on the same unit | On a crystal |
+| --- | --- | --- |
+| `physicalWeaknessDebuff` (Annihilator) | refused | goes on |
+| `comboDebuff` | one per caster (MultiEquip) | goes on |
+| `poisonerDebuff` | replaces (and any damage uses it up) | refused |
+| `weakenBuff` (Priestess) | refused | refused |
+| `monkDebuff` | refused, from any Monk | refused |
+
+The flags are the Steam `database.xml`'s: the iOS copy of that file isn't in
+the repo. The rule was read in both builds.
+
+Checked by running the originals' code in the Unicorn CPU emulator:
+`re/scripts/emulate_debuffs_steam.py` runs steps 2-4, and
+`re/scripts/emulate_debuffs_ios.py` the slot check. Each lists what it
+stands in for; damage and HP aren't run.
+
+Ported 2026-12-25, the whole table (`rules/src/combat.ts` `resolveHits`).
+So a Monk's hit on a unit wearing a Monk's debuff is damage only, and
+knocking that unit out leaves the debuff on the body.
+
+A hit that does no damage still puts its debuffs on (step 1), ported the
+same day. Nothing between the damage function and the loop looks at the
+damage (`0x446ef6`-`0x446f65`; iOS `0x110140`-`0x110278`). Such a hit also
+uses up the Damaged and DamagedPhysical buffs (`0x448e4d`-`0x448e57`; iOS
+`0x114a6e`-`0x114a7c`), unless it was below 1 before Defense/Resist
+(`0x448ab1`). Behind a `shield` it does neither, but it spends the shield:
+the damage function doesn't look at what Defense/Resist left before it
+takes it off (`0x448b9e`-`0x448bfe`; iOS `0x1145a6`-`0x1145f4`), only at that same "below 1" check.
+
 ### A hit that knocks its unit out puts nothing on it (confirmed 2026-11-08)
 
 The user's checks of the original: The Runaround's (126) poisoner knocks
@@ -1071,6 +1119,14 @@ gave it when the shadow knocks it out: no second.
   attack's AttachProto has it.
 - OnePerCaster's removal comes before the equip (`0x44cd37`), so the
   Monk's knocking-out hit still takes his debuff off its last wearer.
+- The Priestess's `weakenBuff` too, checked 2026-12-25 after a report that
+  ours should go on. `re/scripts/emulate_knockout_debuffs.py` runs both
+  builds' own code from the hit's damage to its debuff, for all five
+  debuffs: the damage knocks the unit out (iOS `0x114360` ... `0x117c1c`),
+  then the equip check refuses the debuff (iOS `0x10b32c`, at
+  `0x10b4ee`-`0x10b502`). The same hit on a unit it leaves standing puts it
+  on, and so does the knocking-out one with `<CanRevive>` added to the
+  debuff. The flags are the Steam `database.xml`'s for both.
 - What the unit already wears stays: the knockout takes no buffs off, and
   the KnockedOut reaction (`0x44a6b8`) hides no auras. Only a Death does
   (see the stomp section).

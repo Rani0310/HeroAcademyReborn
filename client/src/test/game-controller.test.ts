@@ -155,6 +155,7 @@ const buff = (name: string): BuffSpec => ({
   onePerCasterPerUnit: false,
   onePerCaster: false,
   diesWithCaster: false,
+  overrideEquippable: false,
 });
 /** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
 const UBER: BuffSpec = {
@@ -170,6 +171,7 @@ const COMBO: BuffSpec = {
   effects: [{ kind: "combo" }],
   consume: "endOfTurn",
   onePerCasterPerUnit: true,
+  overrideEquippable: true,
 };
 
 /** The Shaolin Monk's debuff: max HP x0.75, its caster's one out at a time. */
@@ -181,6 +183,7 @@ const MONK_DEBUFF: BuffSpec = {
   ],
   onePerCaster: true,
   diesWithCaster: false,
+  overrideEquippable: false,
 };
 
 /** The Engineer's shield: a barrier, spent on the next hit. */
@@ -2957,6 +2960,7 @@ test("a hit that changes no health shows no health bar", async () => {
       onePerCasterPerUnit: false,
       onePerCaster: false,
       diesWithCaster: false,
+      overrideEquippable: false,
     },
     sourceUnitId: orc.id,
   });
@@ -6996,6 +7000,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       onePerCasterPerUnit: false,
       onePerCaster: false,
       diesWithCaster: false,
+      overrideEquippable: false,
     },
     sourceUnitId: orc.id,
   });

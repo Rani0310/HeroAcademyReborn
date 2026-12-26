@@ -1315,6 +1315,7 @@ const physicalWeakness = (): BuffSpec =>
     aura: "ArmorDebuff",
     consume: "onDamagedPhysical",
     effects: [{ kind: "modifyStat", stat: "defense", mode: "add", value: -50 }],
+    overrideEquippable: true,
   });
 
 const shield = (): BuffSpec =>
@@ -1490,6 +1491,93 @@ test("buff: an onDamagedPhysical debuff survives a magic hit", () => {
 
   const result = resolveAttack(state, attacker.id, target.id);
   ok(!result.consumed.some((c) => c.buffName === "physicalWeaknessDebuff"));
+});
+
+test("buff: the annihilator's debuff doesn't stack - more blasts, from it or another, leave one, so a drill on an armored unit does 780", () => {
+  const bazooka = (y: number) =>
+    createUnit(
+      "bazooka",
+      unitStats({
+        power: 300,
+        damageType: "Magic",
+        attack: { attachOnHit: [physicalWeakness()] },
+      }),
+      0,
+      2,
+      y,
+    );
+  const first = bazooka(2);
+  const second = bazooka(3);
+  // The Shadow: no Defense of its own, 20 from the armor it wears.
+  const target = createUnit(
+    "sh-shadow",
+    unitStats({ hitpoints: 9000 }),
+    1,
+    3,
+    2,
+  );
+  const armor = buffSpec({
+    name: "armor",
+    effects: [{ kind: "modifyStat", stat: "defense", mode: "add", value: 20 }],
+  });
+  target.buffs = [{ spec: armor, sourceUnitId: target.id }];
+  const state = gameState([first, second, target]);
+
+  const attached = [first, first, second].map((attacker) => {
+    const result = resolveAttack(state, attacker.id, target.id);
+    applyAttackResult(state, result);
+    return [
+      result.attached.length,
+      result.events.filter((e) => e.type === "buffAttached").length,
+    ];
+  });
+  deepEqual(attached, [
+    [1, 1],
+    [0, 0],
+    [0, 0],
+  ]);
+  deepEqual(
+    findUnit(state, target.id).buffs.map((b) => [b.spec.name, b.sourceUnitId]),
+    [
+      ["armor", target.id],
+      ["physicalWeaknessDebuff", first.id],
+    ],
+  );
+
+  const drill = resolveAreaCast(
+    state,
+    { x: 3, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 600,
+      damageType: "physical",
+      aoeRadius: 0,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 0,
+      attachOnHit: [],
+    },
+  );
+  equal(drill.hits[0].damage, 780); // 20 - 50 = -30 Defense: 600 * 1.3
+});
+
+test("buff: a physical hit that burns the debuff puts its own one on in its place", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { attachOnHit: [physicalWeakness()] } }),
+    0,
+    2,
+    2,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 2000 }), 1, 3, 2);
+  target.buffs = [{ spec: physicalWeakness(), sourceUnitId: 999 }];
+  const state = gameState([attacker, target]);
+
+  applyAttackResult(state, resolveAttack(state, attacker.id, target.id));
+  deepEqual(
+    findUnit(state, target.id).buffs.map((b) => b.sourceUnitId),
+    [attacker.id],
+  );
 });
 
 test("buff: a barrier absorbs the hit whole and is consumed, no damage or knockback", () => {
@@ -1830,6 +1918,7 @@ const comboDebuff = buffSpec({
   effects: [{ kind: "combo" }],
   consume: "endOfTurn",
   onePerCasterPerUnit: true,
+  overrideEquippable: true,
 });
 
 /** A Shaolin unit: 200 Power, melee, ComboCapable, leaving a comboDebuff with each hit. */
@@ -1985,24 +2074,22 @@ test("a hit on a unit above its max HP takes it down to the max at least - the H
   deepEqual(hitAt(1100), [0, 1100]);
 });
 
-test("OnePerCaster: the Monk's debuff on another unit comes off the first, a second on the same unit replaces it, and another Monk's stays", () => {
+/** Who put each of a unit's buffs on it. */
+const casters = (u: { buffs: { sourceUnitId: number }[] }) =>
+  u.buffs.map((buff) => buff.sourceUnitId);
+
+test("the Monk's debuff on a new unit comes off the last one he put it on, and a second hit on the same one leaves the one", () => {
   const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
-  const other = shaolin(3, 2, { attachOnHit: [monkDebuff] });
   const a = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 4, 2);
   const b = createUnit("b", unitStats({ hitpoints: 9000 }), 1, 5, 3);
-  const state = gameState([monk, other, a, b]);
-  const sources = (u: { buffs: { sourceUnitId: number }[] }) =>
-    u.buffs.map((buff) => buff.sourceUnitId);
+  const state = gameState([monk, a, b]);
 
   strike(state, monk, a);
-  // The same Monk again: his first comes off as his second goes on, so a
-  // is held to one quarter less, not two.
-  const again = strike(state, monk, a);
-  deepEqual(sources(a), [monk.id]);
-  equal(again.hpAfter, 6750 - 200);
-  strike(state, other, a);
-  deepEqual(sources(a), [monk.id, other.id]);
-  equal(maxHpOf(a), 9000 - 2 * 2250);
+  const again = resolveAttack(state, monk.id, a.id);
+  equal(again.hits[0].hpAfter, 6750 - 200, "just damage");
+  deepEqual([again.attached, again.consumed], [[], []]);
+  applyAttackResult(state, again);
+  deepEqual(casters(a), [monk.id]);
 
   const result = resolveAttack(state, monk.id, b.id);
   ok(
@@ -2014,7 +2101,79 @@ test("OnePerCaster: the Monk's debuff on another unit comes off the first, a sec
     ),
   );
   applyAttackResult(state, result);
-  deepEqual([sources(a), sources(b)], [[other.id], [monk.id]]);
+  deepEqual([casters(a), casters(b)], [[], [monk.id]]);
+});
+
+test("the Monk's debuff doesn't stack: on a unit wearing another Monk's, a Monk only does damage, and his own stays where it is", () => {
+  const [first, second, third] = [
+    shaolin(4, 3, { attachOnHit: [monkDebuff] }),
+    shaolin(3, 2, { attachOnHit: [monkDebuff] }),
+    shaolin(5, 2, { attachOnHit: [monkDebuff] }),
+  ];
+  const a = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const b = createUnit("b", unitStats({ hitpoints: 9000 }), 1, 3, 3);
+  const state = gameState([first, second, third, a, b]);
+
+  strike(state, second, b);
+  strike(state, first, a);
+  equal(strike(state, second, a).hpAfter, 6750 - 200);
+  equal(strike(state, third, a).hpAfter, 6750 - 400);
+  equal(maxHpOf(a), 6750, "one quarter off, not three");
+  deepEqual([casters(a), casters(b)], [[first.id], [second.id]]);
+});
+
+/** database.xml's `poisonerDebuff`: it takes more from every hit until one lands. */
+const poisonerDebuff = buffSpec({
+  name: "poisonerDebuff",
+  aura: "PoisonerDebuff",
+  consume: "onDamaged",
+});
+
+test("a crystal can't wear the Monk's debuff: his hit only does damage, but still takes his last one off its unit", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const a = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 5, 3);
+  const crystal = createUnit(
+    "crystal",
+    unitStats({ hitpoints: 4500, notEquippable: true }),
+    1,
+    4,
+    2,
+  );
+  const state = gameState([monk, a, crystal]);
+  strike(state, monk, a);
+
+  equal(strike(state, monk, crystal).hpAfter, 4500 - 200);
+  equal(maxHpOf(crystal), 4500);
+  deepEqual([casters(a), casters(crystal)], [[], []]);
+});
+
+test("a crystal can't wear the poisoner's or priestess's debuff, but the combo and annihilator ones go on it", () => {
+  const attacker = shaolin(4, 3, {
+    attachOnHit: [
+      comboDebuff,
+      poisonerDebuff,
+      weakenBuff(),
+      physicalWeakness(),
+    ],
+  });
+  const wornBy = (notEquippable: boolean) => {
+    const target = createUnit(
+      "t",
+      unitStats({ hitpoints: 4500, notEquippable }),
+      1,
+      4,
+      2,
+    );
+    strike(gameState([attacker, target]), attacker, target);
+    return target.buffs.map((buff) => buff.spec.name);
+  };
+  deepEqual(wornBy(true), ["comboDebuff", physicalWeakness().name]);
+  deepEqual(wornBy(false), [
+    "comboDebuff",
+    "poisonerDebuff",
+    "weakenBuff",
+    physicalWeakness().name,
+  ]);
 });
 
 /** The Windblade: a chain of one more hop splitting two ways within 1 square, at half, AOEAttach - her combo debuff on every unit she hits. */
@@ -3090,6 +3249,112 @@ test("the Monk's knocking-out hit still takes his debuff off the last unit he pu
   const result = resolveAttack(state, monk.id, low.id);
   applyAttackResult(state, result);
   deepEqual([first.buffs, low.buffs], [[], []]);
+});
+
+test("the Monk knocking out the unit that wears his debuff leaves it on the body", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const low = createUnit("low", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  low.hp = 50;
+  low.buffs.push({ spec: monkDebuff, sourceUnitId: monk.id });
+  equal(strike(gameState([monk, low]), monk, low).knockedOut, true);
+  deepEqual(casters(low), [monk.id]);
+});
+
+test("a hit its unit's Defense takes all of still puts its debuffs on, and uses up what damage does", () => {
+  const attacker = shaolin(4, 3, {
+    attachOnHit: [comboDebuff, physicalWeakness()],
+  });
+  // 100 once the armor debuff it wears has taken 50 off.
+  const target = createUnit("t", unitStats({ defense: 150 }), 1, 4, 2);
+  // An older one of each, from someone else: the hit burns the poison and
+  // the armor debuff, and puts its own armor debuff on in that one's place.
+  target.buffs.push(
+    { spec: poisonerDebuff, sourceUnitId: 98 },
+    { spec: physicalWeakness(), sourceUnitId: 99 },
+  );
+  const state = gameState([attacker, target]);
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 0);
+  deepEqual(
+    result.events
+      .filter((e) => e.type === "buffConsumed" || e.type === "buffAttached")
+      .map((e) => [e.type, e.buffName]),
+    [
+      ["buffConsumed", "poisonerDebuff"],
+      ["buffConsumed", physicalWeakness().name],
+      ["buffAttached", "comboDebuff"],
+      ["buffAttached", physicalWeakness().name],
+    ],
+  );
+  applyAttackResult(state, result);
+  deepEqual(
+    target.buffs.map((b) => [b.spec.name, b.sourceUnitId]),
+    [
+      ["comboDebuff", attacker.id],
+      [physicalWeakness().name, attacker.id],
+    ],
+  );
+});
+
+test("a hit with nothing in it to start with puts its debuffs on too, but uses nothing up", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 0, attack: { attachOnHit: [comboDebuff] } }),
+    0,
+    3,
+    2,
+  );
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  target.buffs.push({ spec: poisonerDebuff, sourceUnitId: 98 });
+  equal(strike(gameState([attacker, target]), attacker, target).damage, 0);
+  deepEqual(
+    target.buffs.map((b) => b.spec.name),
+    ["poisonerDebuff", "comboDebuff"],
+  );
+});
+
+test("a hit its unit's Defense takes all of still spends its shield, which keeps the debuffs off - and one with nothing in it leaves the shield up", () => {
+  const attacker = shaolin(4, 3);
+  const target = createUnit("t", unitStats({ defense: 100 }), 1, 4, 2);
+  target.buffs.push({
+    spec: buffSpec({
+      name: "shield",
+      effects: [{ kind: "barrier", value: 1 }],
+      consume: "triggered",
+    }),
+    sourceUnitId: target.id,
+  });
+  const feeble = createUnit(
+    "feeble",
+    unitStats({ power: 0, attack: { attachOnHit: [comboDebuff] } }),
+    0,
+    3,
+    2,
+  );
+  const state = gameState([attacker, feeble, target]);
+
+  equal(strike(state, feeble, target).blockedByBarrier, false);
+  deepEqual(
+    target.buffs.map((b) => b.spec.name),
+    ["shield"],
+  );
+  const hit = strike(state, attacker, target);
+  deepEqual([hit.blockedByBarrier, hit.damage], [true, 0]);
+  deepEqual(target.buffs, []);
+});
+
+test("the Monk's debuff on a unit whose Defense takes all of his hit still brings it down to the new max, but doesn't shove a scout", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const scout = createUnit(
+    "scout",
+    unitStats({ hitpoints: 1000, defense: 100, autoKnockback: true }),
+    1,
+    4,
+    2,
+  );
+  const hit = strike(gameState([monk, scout]), monk, scout);
+  deepEqual([hit.hpAfter, hit.damage], [750, 250]);
+  equal(hit.knockbackTo, undefined);
 });
 
 // --- Soul Harvest: a power's TransferToAllies --------------------------------
