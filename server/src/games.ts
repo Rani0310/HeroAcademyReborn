@@ -109,6 +109,28 @@ export function dealOpening(
   return { rack: dealt.hand, deck: dealt.deck };
 }
 
+/**
+ * An arbitrary number, like migrations.ts's MIGRATION_LOCK: whoever holds
+ * this lock is the only one changing a game.
+ */
+const CHANGES_LOCK = 8_430_003;
+
+/**
+ * Takes CHANGES_LOCK, from the FROM of a query that gives a game its next
+ * number (games.change, migration 7): before the number's given, and held
+ * till it's saved, so numbers are saved in the order they're given. If
+ * not, a change could be saved after one with a higher number that a
+ * player's already been told of, and never count as news to them
+ * (gamesVersion): the game would stay as it was on their page, a turn
+ * they'd taken still theirs to take.
+ *
+ * Whoever waits for it mustn't hold a row that someone holding it could
+ * want, or each would wait for the other: so it's taken before any game's
+ * or its players' (takeTurn, which holds its game from the start, takes it
+ * first). Accounts, and MATCHMAKING_LOCK, are always held before it.
+ */
+const ONE_CHANGE_AT_A_TIME = `(SELECT pg_advisory_xact_lock(${CHANGES_LOCK})) AS one_change`;
+
 /** How a game ended. */
 export type Outcome = "declined" | "won" | "timed-out";
 
@@ -184,7 +206,7 @@ export async function startGame(
     }
     await tx.query(
       `INSERT INTO games (id, board, creation_method, current_turn_player, rematch_of)
-       VALUES ($1, $2, 'custom', 1, $3)`,
+       SELECT $1, $2::int, 'custom', 1, $3 FROM ${ONE_CHANGE_AT_A_TIME}`,
       [id, board, rematchOf],
     );
     await tx.query(
@@ -256,6 +278,7 @@ export async function findOpponent(
     }
     const { rows } = await tx.query<{ id: string }>(
       `UPDATE games SET created_at = now(), change = nextval('game_changes')
+       FROM ${ONE_CHANGE_AT_A_TIME}
        WHERE id = (
          SELECT g.id FROM games g JOIN game_players p ON p.game_id = g.id
          WHERE NOT g.is_complete AND NOT ${HAS_OPPONENT}
@@ -269,7 +292,7 @@ export async function findOpponent(
     if (joined === undefined) {
       await tx.query(
         `INSERT INTO games (id, board, creation_method, current_turn_player)
-         VALUES ($1, $2, 'matchmade', 1)`,
+         SELECT $1, $2::int, 'matchmade', 1 FROM ${ONE_CHANGE_AT_A_TIME}`,
         [id, board],
       );
     }
@@ -315,6 +338,7 @@ export async function cancelGame(
     const { rows } = await tx.query(
       `UPDATE games g SET is_complete = true, outcome = 'cancelled',
          ended_at = now(), change = nextval('game_changes')
+       FROM ${ONE_CHANGE_AT_A_TIME}
        WHERE g.id = $1 AND NOT g.is_complete AND NOT ${HAS_OPPONENT}
          AND EXISTS (SELECT 1 FROM game_players
                      WHERE game_id = g.id AND account_id = $2)
@@ -531,6 +555,8 @@ export async function takeTurn(
   rng: Rng,
 ): Promise<TurnResult> {
   return db.transaction(async (tx) => {
+    // Before its game's row: see ONE_CHANGE_AT_A_TIME.
+    await tx.query(`SELECT 1 FROM ${ONE_CHANGE_AT_A_TIME}`);
     const { rows } = await tx.query<{
       seat: number;
       rack: Rack;
@@ -654,7 +680,7 @@ export async function acceptGame(
   const { rows } = await db.query(
     `WITH accepted AS (
        UPDATE game_players p SET team = $3, rack = $4::jsonb, deck = $5::jsonb
-       FROM games g
+       FROM games g, ${ONE_CHANGE_AT_A_TIME}
        WHERE ${INVITED_STILL} RETURNING p.game_id
      )
      UPDATE games SET change = nextval('game_changes')
@@ -683,6 +709,7 @@ export async function declineGame(
   const { rows } = await db.query(
     `UPDATE games SET is_complete = true, outcome = 'declined',
        ended_at = now(), change = nextval('game_changes')
+     FROM ${ONE_CHANGE_AT_A_TIME}
      WHERE id = $1 AND EXISTS (
        SELECT 1 FROM game_players p, games g WHERE ${INVITED_STILL}
      ) RETURNING id`,
@@ -714,6 +741,7 @@ export async function seenEnding(
   await db.query(
     `WITH seen AS (
        UPDATE game_players SET notify = false
+       FROM ${ONE_CHANGE_AT_A_TIME}
        WHERE game_id = $1 AND account_id = $2 AND notify RETURNING game_id
      )
      UPDATE games SET change = nextval('game_changes')
@@ -769,6 +797,7 @@ export async function sweepGames(db: Database): Promise<string[]> {
          ELSE 1 - current_turn_player END,
        ended_at = now(),
        change = nextval('game_changes')
+     FROM ${ONE_CHANGE_AT_A_TIME}
      WHERE NOT is_complete AND ${HAS_OPPONENT}
        AND coalesce(last_turn_at, created_at) < now() - $1::interval
      RETURNING id`,

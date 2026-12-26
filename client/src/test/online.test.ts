@@ -16,14 +16,16 @@ import {
   NOT_LOGGED_IN,
   openOnlineGame,
   waitForGames,
+  REQUEST_LIMIT_MS,
   sendOnlineTurn,
   startOnlineGame,
+  submitOnlineTurn,
   type OnlineGame,
   type ServerDeps,
 } from "../online.js";
 import { TOO_MANY_GAMES_KEY } from "../games.js";
 import { loadStrings, lookupString } from "../strings.js";
-import { clearStorage, mockFetch } from "./test-utils.js";
+import { clearStorage, cutOff, mockFetch } from "./test-utils.js";
 
 const SERVER = "https://api.example.com";
 const NOW = 1_700_000_000_000;
@@ -137,6 +139,7 @@ test("lookUpPlayer: an unreachable or failing server is the original's failed-to
     () => new Response("<html>Bad Gateway</html>", { status: 502 }),
     () => new Response("<html>Not Found</html>", { status: 404 }),
     () => Response.json({ error: "x" }, { status: 400 }),
+    cutOff,
   ]) {
     rememberTokens(TOKENS);
     const { deps } = server(answer);
@@ -357,6 +360,108 @@ test("sendOnlineTurn: posts the turn as JSON to the game's turn address (id esca
     authorization: "Bearer at-1",
   });
   deepEqual(JSON.parse(requests[0]!.init.body as string), turn);
+});
+
+test("what's safe to ask again - a game, the list, a player, a turn - is given up on after a minute, from when it's sent; the rest isn't", async () => {
+  equal(REQUEST_LIMIT_MS, 60_000);
+  const { timeout } = AbortSignal;
+  try {
+    for (const [ask, limited] of [
+      [(deps: ServerDeps) => openOnlineGame(deps, "g-1"), true],
+      [(deps: ServerDeps) => listOnlineGames(deps), true],
+      [(deps: ServerDeps) => lookUpPlayer(deps, "Bob"), true],
+      [(deps: ServerDeps) => sendOnlineTurn(deps, "g-1", TURN), true],
+      [(deps: ServerDeps) => startOnlineGame(deps, "Bob", "orcs"), false],
+      [(deps: ServerDeps) => findRandomOpponent(deps, "orcs"), false],
+    ] as const) {
+      rememberTokens(TOKENS);
+      const limit = new AbortController();
+      const limits: number[] = [];
+      AbortSignal.timeout = (ms) => {
+        limits.push(ms);
+        return limit.signal;
+      };
+      const { deps, requests } = server(
+        () => new Response("", { status: 500 }),
+      );
+      await ask(deps);
+      deepEqual(limits, limited ? [60_000] : []);
+      equal(requests[0]!.init.signal, limited ? limit.signal : undefined);
+    }
+  } finally {
+    AbortSignal.timeout = timeout;
+  }
+});
+
+/** A turn of the player's in GAME. */
+const TURN = {
+  rack: ["axe", null],
+  returned: [],
+  board: { ap: 0 },
+  actions: [{ kind: "move", from: [1, 1], to: [2, 1] }],
+};
+
+test("submitOnlineTurn: a send that fails, or is refused, looks at the game: taken if the turn's in, by what it did; if not, or that can't be told, how it failed", async () => {
+  const tiles = { rack: ["axe", "witch"], deck: ["spear"] };
+  const failed = { ok: false, message: FAILED_TO_CONNECT, signedOut: false };
+  const down = () => Promise.reject(new TypeError("Failed to fetch"));
+  const refused = () =>
+    Response.json(
+      { error: "not-your-turn", message: "It isn't your turn in that game." },
+      { status: 409 },
+    );
+  /** The game `turns` on from GAME, the last having done `actions`. */
+  const on = (turns: number, actions: unknown[] = []) => {
+    const game = { ...GAME, turnCount: GAME.turnCount + turns };
+    const board = { seat: 0, board: {}, start: null, actions };
+    return { game, tiles, board: turns === 0 ? null : board };
+  };
+  // Its keys in the database's own order.
+  const ours = [{ to: [2, 1], from: [1, 1], kind: "move" }];
+  const theirs = [{ to: [2, 2], from: [1, 1], kind: "move" }];
+  for (const [what, send, look, expected] of [
+    ["in, its answer lost", down, on(1, ours), "taken"],
+    ["in, sent again", refused, on(1, ours), "taken"],
+    ["in, and the opponent's after", down, on(2, theirs), "taken"],
+    ["never got there", down, on(0), failed],
+    [
+      "another taken on another device",
+      refused,
+      on(1, theirs),
+      { ...failed, message: "It isn't your turn in that game." },
+    ],
+    ["still out of reach", down, null, failed],
+  ] as const) {
+    rememberTokens(TOKENS);
+    const { deps, requests } = server(send, () =>
+      look ? Response.json(look) : down(),
+    );
+    deepEqual(
+      await submitOnlineTurn(deps, GAME, TURN),
+      expected === "taken"
+        ? { ok: true, value: { game: look!.game, tiles } }
+        : expected,
+      what,
+    );
+    deepEqual(
+      requests.map((request) => request.url),
+      [`${SERVER}/games/g-1/turn`, `${SERVER}/games/g-1`],
+      what,
+    );
+  }
+
+  // Answered, or signed out: nothing to look into.
+  rememberTokens(TOKENS);
+  const value = { game: on(1).game, tiles };
+  const taken = server(() => Response.json(value));
+  deepEqual(await submitOnlineTurn(taken.deps, GAME, TURN), {
+    ok: true,
+    value,
+  });
+  equal(taken.requests.length, 1);
+  const out = server(() => new Response("", { status: 401 }));
+  equal((await submitOnlineTurn(out.deps, GAME, TURN)).ok, false);
+  equal(out.requests.length, 1);
 });
 
 test("startOnlineGame: posts the opponent and the team as JSON, and answers with the game", async () => {
