@@ -2876,6 +2876,19 @@ is later than the original, which starts the next action at the done
 while the last one's reactions may still be playing: the user asked for
 each action to play in full (2026-11-16).
 
+**A swap through the door** (action type 10, visuals case `0x43112c`,
+traced 2026-12-26) plays the door's `UI_Game_Chest_Tap.mp3` either way,
+then asks `Game` vfunc `+0x38`. Live, the tile goes into the door.
+Replaying, so for whoever watches the turn back, it shows "Swapped an
+item" (a strings-file key, never naming the tile) with the big attack
+banner's own routine, `FUN_00483570`: the same `BigNotify.fnt` label, "!"
+and motion, but over the middle of the screen (half of `getWinSize`) and
+for a duration of 0.75 (`0x51f768`) instead of 1. It slides for 0.375s,
+holds for 0.375s and fades over 0.15s, and the action's done callback
+(`0x4367f0`) is in the label's sequence, so the next action waits for it.
+The iOS build is the same (`0x146e7c`-`0x146fb4`, calling `0xdfaa4`).
+Ported (`#playSwap` in `client/src/game-controller.ts`).
+
 ### Pushes (iOS build, traced 2026-11-16 and 2026-11-17)
 
 The original heard of its games changing through Apple's push
