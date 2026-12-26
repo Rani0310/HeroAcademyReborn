@@ -449,7 +449,11 @@ clamps the result to `[0, maxHP]`. Its setter `FUN_00449180` rounds the new
 HP to 5 again. A puzzle's `healthFraction` start (`FUN_00477630`) is
 `trunc(maxHP * fraction)` rounded the same way, and knocks the unit out at 0. Leech (`0044768f`) is `trunc(sum of HP actually removed * leechPercentage *
 FUN_0044e260)`. That last factor is TeamBonus, 1.0 for everything shipped.
-Crystals and inanimate targets don't count toward the sum.
+Crystals (`+0x199 & 4`) and `<Inanimate/>` targets (`+0x19e & 8`) don't
+count toward the sum (`0x447353`-`0x447371`; iOS `0x110a06`-`0x110a5e`, the
+same two flags at `+0xa9` and `+0xae`), so an attack on a crystal leeches
+nothing. Ported 2026-12-26 (`rules/src/combat.ts` `resolveHits`'
+`leechable`).
 
 `stat` is never floored, so negative Defense/Resist amplifies damage —
 which is what `poisonerDebuff`/`physicalWeaknessDebuff` (-50) and
@@ -2197,8 +2201,8 @@ the Ability that follows), `#unitPuppet` (the tier, from the consume count
 only), `deploy-targets.ts` `unitDeployTiles()` and `#deploy` (Birth and
 WraithSpawn01). Not ported: bloodrage and `UpgradesPuppet` levels, the
 possible 0.2s Death delay on a deploy stomp (the remake stomps at once), the
-plain `Deploy` clip for every other unit, and leech's crystal exclusion and
-`FUN_0044e260` multiplier.
+plain `Deploy` clip for every other unit, and leech's `FUN_0044e260`
+multiplier.
 
 ### Soul Harvest (confirmed 2026-10-05)
 
@@ -2316,7 +2320,6 @@ Not ported:
   crosses wait);
 - SoulLeech01 on a leeching attacker;
 - a heal clip with no Attack tag landing at 0.52s (the remake uses 0);
-- the leech's own crystal exclusion (see "Wraith consume");
 - friendly fire mixed with a transfer, which no shipped power has.
 
 The crosses are drawn over every unit, as the front smoke puffs are. The
