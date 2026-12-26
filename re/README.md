@@ -1120,9 +1120,13 @@ gave it when the shadow knocks it out: no second.
 - OnePerCaster's removal comes before the equip (`0x44cd37`), so the
   Monk's knocking-out hit still takes his debuff off its last wearer.
 - The Priestess's `weakenBuff` too, checked 2026-12-25 after a report that
-  ours should go on: run in the emulator, both builds' equip check refuses
-  it on a knocked-out unit (iOS `0x10b32c`, at `0x10b4ee`-`0x10b502`), and
-  lets it on one still standing.
+  ours should go on. `re/scripts/emulate_knockout_debuffs.py` runs both
+  builds' own code from the hit's damage to its debuff, for all five
+  debuffs: the damage knocks the unit out (iOS `0x114360` ... `0x117c1c`),
+  then the equip check refuses the debuff (iOS `0x10b32c`, at
+  `0x10b4ee`-`0x10b502`). The same hit on a unit it leaves standing puts it
+  on, and so does the knocking-out one with `<CanRevive>` added to the
+  debuff. The flags are the Steam `database.xml`'s for both.
 - What the unit already wears stays: the knockout takes no buffs off, and
   the KnockedOut reaction (`0x44a6b8`) hides no auras. Only a Death does
   (see the stomp section).
