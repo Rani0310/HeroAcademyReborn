@@ -678,8 +678,10 @@ with "Submit Victory!", told by `GET /games/<id>` only whether the
 opponent holds such a unit (`opponentHolding`), never what.
 
 Every change to a game (started, accepted, declined, a turn taken)
-gives it the next number from one sequence (`game_changes`), and a
-player's version is the highest among their games (0 with none). The
+gives it the next number from one sequence (`game_changes`), one change
+at a time (a lock held until it's saved, `ONE_CHANGE_AT_A_TIME`), so a
+number is never saved after a higher one and missed. A player's version
+is the highest among their games (0 with none). The
 game asks for `GET /games?after=` the version it last had (0 to begin
 with), which the server holds open: it answers as soon as one of the
 player's games changes (at once if one already has), or with 204 and
