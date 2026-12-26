@@ -38,7 +38,7 @@ import {
   listOnlineGames,
   lookUpPlayer,
   openOnlineGame,
-  sendOnlineTurn,
+  submitOnlineTurn,
   startOnlineGame,
   waitForGames,
   type Answer,
@@ -593,7 +593,7 @@ export function startApp(
                 sending = true;
                 return hud
                   .during(
-                    sendOnlineTurn(browserSignInDeps(), route.id, turn),
+                    submitOnlineTurn(browserSignInDeps(), game.game, turn),
                     "Submitting...",
                   )
                   .then((answer) => {

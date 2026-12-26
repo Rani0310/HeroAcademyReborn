@@ -814,7 +814,6 @@ function fakeGamesServer(
     method: string;
     url: string;
     body: unknown;
-    signal?: AbortSignal;
   }[] = [];
   const waits: { after: number; signal: AbortSignal }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -830,7 +829,6 @@ function fakeGamesServer(
         url: path,
         body:
           init?.body === undefined ? undefined : JSON.parse(String(init.body)),
-        ...(init?.signal ? { signal: init.signal } : {}),
       });
     }
     const answered = after ? wait(Number(after[1])) : answer(method, path);
@@ -1464,6 +1462,89 @@ test("startApp: a game's Submit sends the turn to the games server behind Submit
     equal(localStorage.getItem(PLAYER_KEY), null);
   } finally {
     server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a turn sent, or a game opened, whose answer never comes is given up on after 60s: the turn's looked for on the server, and goes on as sent if it's in", async () => {
+  // Put back by hand: this file's mocks last till its end.
+  const { timeout } = AbortSignal;
+  let limits: { ms: number; end: () => void }[] = [];
+  AbortSignal.timeout = (ms) => {
+    const limit = new AbortController();
+    limits.push({ ms, end: () => limit.abort() });
+    return limit.signal;
+  };
+  /** The connection's dead: the request out is given up on once its limit's up. */
+  const runOut = async () => {
+    const { ms, end } = limits.at(-1)!;
+    equal(ms, 60_000);
+    ok(loadingShown());
+    end();
+    await settle();
+  };
+  const turn = {
+    rack: ["axe", null, null],
+    returned: [],
+    board: { ap: 0 },
+    actions: [{ kind: "swap", slot: 1 }],
+  };
+  const tiles = { rack: ["axe", "witch", "spear"], deck: [] };
+  const opened = { game: BOBS_GAME, tiles: ADAS_TILES, board: null };
+  const dead = () => new Promise<Response>(() => {});
+  const opens: (() => Response | Promise<Response>)[] = [
+    dead,
+    () => Response.json(opened),
+    // Looked at after the first send: not in. After the second: in.
+    () => Response.json(opened),
+    () =>
+      Response.json({
+        game: { ...BOBS_GAME, turn: 1, turnCount: 1 },
+        tiles,
+        board: { seat: 0, board: {}, start: null, actions: turn.actions },
+      }),
+  ];
+  const server = fakeGamesServer((_method, url) =>
+    url === "/games"
+      ? Response.json({ games: [BOBS_GAME] })
+      : url === "/games/g-1"
+        ? opens.shift()!()
+        : dead(),
+  );
+  try {
+    await startSignedIn("?screen=games", ADA);
+    await settle();
+    const row = () => top().querySelector(".games-game") as HTMLElement;
+    row().click();
+    await settle();
+    await runOut();
+    ok(!loadingShown(), "Loading Game... is down");
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+
+    // Pressed again, it opens.
+    row().click();
+    await settle();
+    const game = games.at(-1)!;
+    game.load();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+    const lost = game.options.submit!(turn);
+    await settle();
+    await runOut();
+    equal(
+      await lost,
+      "Failed to connect to the server.\nPlease try again later.",
+    );
+    ok(!loadingShown(), "Submitting... is down");
+    const sent = game.options.submit!(turn);
+    await settle();
+    await runOut();
+    deepEqual(await sent, { tiles, ending: null });
+    ok(!loadingShown());
+  } finally {
+    server.restore();
+    AbortSignal.timeout = timeout;
   }
   clearStorage();
   setSearch("");

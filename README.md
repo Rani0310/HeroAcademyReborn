@@ -307,7 +307,10 @@ screen. The board is a screen of the stack too - see below.
   page's games can be behind), it isn't opened: the next one's tried. A
   game that comes round to the player while the board's up puts Next Game
   up there and then, and it goes down again once there's none left. A send
-  that fails asks again, saying why. Not built yet: the confirmation's "Submit With Taunt" (taunts),
+  that fails asks again, saying why - unless the turn turns out to be on
+  the server after all, only its answer lost, when the board goes on as if
+  it had been answered (`submitOnlineTurn`). Opening a game and sending a
+  turn are given up on after a minute (`REQUEST_LIMIT_MS`). Not built yet: the confirmation's "Submit With Taunt" (taunts),
   its grow-in, and the in-game menu's Replay to watch the last turn
   again. An invitation the player hasn't answered opens the
   team picker in its invitation form instead (the original's
