@@ -3260,6 +3260,92 @@ test("the Monk knocking out the unit that wears his debuff leaves it on the body
   deepEqual(casters(low), [monk.id]);
 });
 
+test("a hit its unit's Defense takes all of still puts its debuffs on, and uses up what damage does", () => {
+  const attacker = shaolin(4, 3, {
+    attachOnHit: [comboDebuff, physicalWeakness()],
+  });
+  // 100 once the armor debuff it wears has taken 50 off.
+  const target = createUnit("t", unitStats({ defense: 150 }), 1, 4, 2);
+  // An older one of each, from someone else: the hit burns the poison and
+  // the armor debuff, and puts its own armor debuff on in that one's place.
+  target.buffs.push(
+    { spec: poisonerDebuff, sourceUnitId: 98 },
+    { spec: physicalWeakness(), sourceUnitId: 99 },
+  );
+  const state = gameState([attacker, target]);
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 0);
+  deepEqual(
+    result.events
+      .filter((e) => e.type === "buffConsumed" || e.type === "buffAttached")
+      .map((e) => [e.type, e.buffName]),
+    [
+      ["buffConsumed", "poisonerDebuff"],
+      ["buffConsumed", physicalWeakness().name],
+      ["buffAttached", "comboDebuff"],
+      ["buffAttached", physicalWeakness().name],
+    ],
+  );
+  applyAttackResult(state, result);
+  deepEqual(
+    target.buffs.map((b) => [b.spec.name, b.sourceUnitId]),
+    [
+      ["comboDebuff", attacker.id],
+      [physicalWeakness().name, attacker.id],
+    ],
+  );
+});
+
+test("a hit with nothing in it to start with puts its debuffs on too, but uses nothing up", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 0, attack: { attachOnHit: [comboDebuff] } }),
+    0,
+    3,
+    2,
+  );
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  target.buffs.push({ spec: poisonerDebuff, sourceUnitId: 98 });
+  equal(strike(gameState([attacker, target]), attacker, target).damage, 0);
+  deepEqual(
+    target.buffs.map((b) => b.spec.name),
+    ["poisonerDebuff", "comboDebuff"],
+  );
+});
+
+test("a shield keeps the debuffs off even when its unit's Defense takes all of the hit", () => {
+  const attacker = shaolin(4, 3);
+  const target = createUnit("t", unitStats({ defense: 100 }), 1, 4, 2);
+  target.buffs.push({
+    spec: buffSpec({
+      name: "shield",
+      effects: [{ kind: "barrier", value: 1 }],
+      consume: "triggered",
+    }),
+    sourceUnitId: target.id,
+  });
+  const result = resolveAttack(
+    gameState([attacker, target]),
+    attacker.id,
+    target.id,
+  );
+  deepEqual(result.attached, []);
+});
+
+test("the Monk's debuff on a unit whose Defense takes all of his hit still brings it down to the new max, but doesn't shove a scout", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const scout = createUnit(
+    "scout",
+    unitStats({ hitpoints: 1000, defense: 100, autoKnockback: true }),
+    1,
+    4,
+    2,
+  );
+  const hit = strike(gameState([monk, scout]), monk, scout);
+  deepEqual([hit.hpAfter, hit.damage], [750, 250]);
+  equal(hit.knockbackTo, undefined);
+});
+
 // --- Soul Harvest: a power's TransferToAllies --------------------------------
 
 /** Soul Harvest's own: all of what it took, onto max HP too, revived on the whole share. */

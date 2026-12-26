@@ -893,29 +893,30 @@ function resolveHits(
     // no damage, no knockback, no on-hit debuff. Not one already gone with
     // its caster, knocked out by a hit before this one.
     let blockedByBarrier = false;
-    if (damage > 0 && barrierCharges(unit) > 0) {
-      const barrier = unit.buffs.find(
-        (b) =>
-          b.spec.consume === "triggered" &&
-          b.spec.effects.some((e) => e.kind === "barrier") &&
-          !casterDown.some(
-            (r) =>
-              r.unitId === unit.id &&
-              r.buffName === b.spec.name &&
-              r.sourceUnitId === b.sourceUnitId,
-          ),
-      );
-      if (barrier) {
-        damage = 0;
-        blockedByBarrier = true;
-        consumed.push({ unitId: unit.id, buffName: barrier.spec.name });
-        events.push({ type: "blocked", unitId: unit.id });
-        events.push({
-          type: "buffConsumed",
-          unitId: unit.id,
-          buffName: barrier.spec.name,
-        });
-      }
+    const barrier =
+      barrierCharges(unit) > 0
+        ? unit.buffs.find(
+            (b) =>
+              b.spec.consume === "triggered" &&
+              b.spec.effects.some((e) => e.kind === "barrier") &&
+              !casterDown.some(
+                (r) =>
+                  r.unitId === unit.id &&
+                  r.buffName === b.spec.name &&
+                  r.sourceUnitId === b.sourceUnitId,
+              ),
+          )
+        : undefined;
+    if (damage > 0 && barrier) {
+      damage = 0;
+      blockedByBarrier = true;
+      consumed.push({ unitId: unit.id, buffName: barrier.spec.name });
+      events.push({ type: "blocked", unitId: unit.id });
+      events.push({
+        type: "buffConsumed",
+        unitId: unit.id,
+        buffName: barrier.spec.name,
+      });
     }
 
     // A hit that does anything goes through the HP pool (FUN_00448a70 at
@@ -934,14 +935,24 @@ function resolveHits(
 
     // Its consume and attach events follow its damage event.
     const buffEvents: GameEvent[] = [];
-    if (hpAfter < hpBefore) {
+    // Behind a barrier there are none (0x446f81). Without one they come
+    // whatever the damage: a hit its unit's Defense/Resist takes all of
+    // still puts its debuffs on - nothing between the damage function and
+    // the AttachProto loop looks at what it did (0x446ef6-0x446f65; iOS
+    // 0x110140-0x110278).
+    if (!barrier) {
       const removedHere: BuffRemoval[] = [];
       const attachedHere: BuffAttachment[] = [];
       // Taking damage burns the target's on-damage buffs
-      // (poisonerDebuff, physicalWeaknessDebuff, beer)...
+      // (poisonerDebuff, physicalWeaknessDebuff, beer), and so does a hit
+      // its Defense/Resist takes all of (0x448e4d-0x448e57) - but not one
+      // that had nothing in it to start with (0x448ab1)...
       for (const buff of unit.buffs) {
         const c = buff.spec.consume;
-        if (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical)) {
+        if (
+          incoming >= 1 &&
+          (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical))
+        ) {
           removedHere.push({ unitId: unit.id, buffName: buff.spec.name });
           buffEvents.push({
             type: "buffConsumed",
@@ -1074,12 +1085,13 @@ function resolveHits(
         hpBefore,
         hpAfter,
       });
-      events.push(...buffEvents);
     }
+    events.push(...buffEvents);
 
     // Knockback applies whether or not the hit was lethal - a killed unit
     // slides to the new tile as it falls (the client rides the KnockedOut
-    // clip over the same from/to). Only a hit that took HP shoves: the
+    // clip over the same from/to). Only a hit whose damage took HP shoves
+    // (not the Monk's debuff bringing HP down to the new max): the
     // resolver calls the applier only then (FUN_004460d0, `local_cc > 0`
     // before 0x4473a4), so one a barrier ate, or too weak to hurt, moves
     // nobody. A <NotKnockbackable/> unit (a crystal) never moves.
@@ -1100,7 +1112,7 @@ function resolveHits(
         manhattanDistance(striker, unit) <= 1
       );
     const autoShove = !!striker && unit.stats.autoKnockback && !knockedOut;
-    if ((ownShove || autoShove) && damage > 0 && !unit.stats.notKnockbackable) {
+    if ((ownShove || autoShove) && taken > 0 && !unit.stats.notKnockbackable) {
       // An AutoKnockback unit on a radial blast's impact square has no way
       // out from there, so it goes away from the striker (FUN_00450a60).
       const origin =

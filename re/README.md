@@ -1094,8 +1094,16 @@ Ported 2026-12-25, the whole table (`rules/src/combat.ts` `resolveHits`).
 So a Monk's hit on a unit wearing a Monk's debuff is damage only, and
 knocking that unit out leaves the debuff on the body.
 
-Not ported: a hit that does no damage still puts its debuffs on in the
-original (step 1), and doesn't in ours.
+A hit that does no damage still puts its debuffs on (step 1), ported the
+same day. Nothing between the damage function and the loop looks at the
+damage (`0x446ef6`-`0x446f65`; iOS `0x110140`-`0x110278`). Such a hit also
+uses up the Damaged and DamagedPhysical buffs (`0x448e4d`-`0x448e57`; iOS
+`0x114a6e`-`0x114a7c`), unless it was below 1 before Defense/Resist
+(`0x448ab1`). Behind a `shield` it does neither.
+
+Not ported: a hit of 1 or more that Defense/Resist takes all of still
+spends a `shield` in the original (`0x448b28`-`0x448bfe` doesn't look at
+what's left), and doesn't in ours.
 
 ### A hit that knocks its unit out puts nothing on it (confirmed 2026-11-08)
 
