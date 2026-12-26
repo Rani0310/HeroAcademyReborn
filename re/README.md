@@ -1099,11 +1099,9 @@ same day. Nothing between the damage function and the loop looks at the
 damage (`0x446ef6`-`0x446f65`; iOS `0x110140`-`0x110278`). Such a hit also
 uses up the Damaged and DamagedPhysical buffs (`0x448e4d`-`0x448e57`; iOS
 `0x114a6e`-`0x114a7c`), unless it was below 1 before Defense/Resist
-(`0x448ab1`). Behind a `shield` it does neither.
-
-Not ported: a hit of 1 or more that Defense/Resist takes all of still
-spends a `shield` in the original (`0x448b28`-`0x448bfe` doesn't look at
-what's left), and doesn't in ours.
+(`0x448ab1`). Behind a `shield` it does neither, but it spends the shield:
+the damage function doesn't look at what Defense/Resist left before it
+takes it off (`0x448b9e`-`0x448bfe`; iOS `0x1145a6`-`0x1145f4`), only at that same "below 1" check.
 
 ### A hit that knocks its unit out puts nothing on it (confirmed 2026-11-08)
 

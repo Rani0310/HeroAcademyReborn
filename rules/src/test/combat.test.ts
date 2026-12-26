@@ -3313,7 +3313,7 @@ test("a hit with nothing in it to start with puts its debuffs on too, but uses n
   );
 });
 
-test("a shield keeps the debuffs off even when its unit's Defense takes all of the hit", () => {
+test("a hit its unit's Defense takes all of still spends its shield, which keeps the debuffs off - and one with nothing in it leaves the shield up", () => {
   const attacker = shaolin(4, 3);
   const target = createUnit("t", unitStats({ defense: 100 }), 1, 4, 2);
   target.buffs.push({
@@ -3324,12 +3324,23 @@ test("a shield keeps the debuffs off even when its unit's Defense takes all of t
     }),
     sourceUnitId: target.id,
   });
-  const result = resolveAttack(
-    gameState([attacker, target]),
-    attacker.id,
-    target.id,
+  const feeble = createUnit(
+    "feeble",
+    unitStats({ power: 0, attack: { attachOnHit: [comboDebuff] } }),
+    0,
+    3,
+    2,
   );
-  deepEqual(result.attached, []);
+  const state = gameState([attacker, feeble, target]);
+
+  equal(strike(state, feeble, target).blockedByBarrier, false);
+  deepEqual(
+    target.buffs.map((b) => b.spec.name),
+    ["shield"],
+  );
+  const hit = strike(state, attacker, target);
+  deepEqual([hit.blockedByBarrier, hit.damage], [true, 0]);
+  deepEqual(target.buffs, []);
 });
 
 test("the Monk's debuff on a unit whose Defense takes all of his hit still brings it down to the new max, but doesn't shove a scout", () => {

@@ -890,8 +890,12 @@ function resolveHits(
     );
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -
-    // no damage, no knockback, no on-hit debuff. Not one already gone with
-    // its caster, knocked out by a hit before this one.
+    // no damage, no knockback, no on-hit debuff. That goes for a hit its
+    // unit's Defense/Resist takes all of too: the damage function doesn't
+    // look at what's left before it spends the shield (0x448b9e-0x448bfe;
+    // iOS 0x1145a6-0x1145f4), only at whether the hit had anything in it to start
+    // with (0x448ab1). Not one already gone with its caster, knocked out by
+    // a hit before this one.
     let blockedByBarrier = false;
     const barrier =
       barrierCharges(unit) > 0
@@ -907,7 +911,7 @@ function resolveHits(
               ),
           )
         : undefined;
-    if (damage > 0 && barrier) {
+    if (incoming >= 1 && barrier) {
       damage = 0;
       blockedByBarrier = true;
       consumed.push({ unitId: unit.id, buffName: barrier.spec.name });
