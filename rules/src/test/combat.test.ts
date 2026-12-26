@@ -319,6 +319,52 @@ test("leech: a kill only feeds the HP its target had left", () => {
   equal(result.leechHeal, 50); // half of the 100 it actually took, not of 300
 });
 
+test("leech: a crystal or other inanimate unit feeds it nothing, though a unit caught in the same blast still does", () => {
+  const strike = (
+    over: Parameters<typeof unitStats>[0],
+    { bystander = false } = {},
+  ) => {
+    const attacker = createUnit(
+      "a",
+      unitStats({
+        power: 300,
+        aoeRadius: 1,
+        attack: { leechPct: 0.5, aoeDamageConservation: 1 },
+      }),
+      0,
+      0,
+      0,
+    );
+    attacker.hp = 400;
+    const target = createUnit(
+      "t",
+      unitStats({ hitpoints: 1000, ...over }),
+      1,
+      1,
+      0,
+    );
+    const beside = createUnit("b", unitStats({ hitpoints: 100 }), 1, 2, 0);
+    return resolveAttack(
+      gameState(bystander ? [attacker, target, beside] : [attacker, target]),
+      attacker.id,
+      target.id,
+    );
+  };
+
+  for (const over of [{ victoryUnit: true }, { inanimate: true }]) {
+    const alone = strike(over);
+    equal(alone.hits[0].damage, 300); // the hit itself is as ever
+    equal(alone.leechHeal, 0);
+    equal(alone.attackerHpAfter, 400);
+    ok(!alone.events.some((e) => e.type === "heal"));
+
+    // Only the unit beside it counts: half of the 100 HP it had.
+    const both = strike(over, { bystander: true });
+    equal(both.hits.length, 2);
+    equal(both.leechHeal, 50);
+  }
+});
+
 /** The spike armor's Spikes (database.xml's spikePlate: 33), without its max HP. */
 const spikePlate = (over: Partial<BuffSpec> = {}): BuffSpec =>
   buffSpec({
