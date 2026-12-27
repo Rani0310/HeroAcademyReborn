@@ -124,8 +124,12 @@ import { lookupString } from "./strings.js";
 import {
   BANNER_FONT,
   BANNER_TINT,
+  BIG_ATTACK_BANNER_SECONDS,
+  SWAP_BANNER_KEY,
+  SWAP_BANNER_SECONDS,
   bannerLook,
   bannerNameKey,
+  bannerShownSeconds,
   bannerText,
 } from "./big-attack-banner.js";
 import { markCompleted } from "./progress.js";
@@ -1630,8 +1634,13 @@ export class GameController {
     new Map();
   /** The big-attack banner's font (BigNotify), its page already tinted BANNER_TINT - loaded by start(). Null if it failed to load, in which case no banner is drawn (see loadBitmapFont's no-fallback rule). */
   #bannerFont: { font: BitmapFont; page: CanvasImageSource } | null = null;
-  /** Big attacks' names showing over their attackers - see #attack, big-attack-banner.ts and render.ts's BannerDraw. */
-  #banners: { text: string; x: number; y: number; startMs: number }[] = [];
+  /** Big attacks' names showing over their attackers (see #attack), and a replayed swap's label in the middle of the screen (see #playSwap) - see big-attack-banner.ts and render.ts's BannerDraw. */
+  #banners: {
+    text: string;
+    over: GridPos | null;
+    seconds: number;
+    startMs: number;
+  }[] = [];
   /** Floating damage/heal numbers in flight - advanced/pruned each render(), see #spawnFlyout and render.ts's FlyoutDraw. `startMs` may be in the future (waiting on an impact frame), same as a scheduled cast effect. */
   #flyouts: {
     text: string;
@@ -4172,22 +4181,21 @@ export class GameController {
       return true;
     });
 
-    // Every big-attack name showing - see #banners. Dropped once it has
+    // Every big-attack name or swap label showing - see #banners. Dropped once it has
     // faded out; kept but undrawn if its font never loaded. It starts on
     // the frame it was queued, and the clock never runs backwards (see
     // #renderInner), so `t` is never negative.
     const banners: BannerDraw[] = [];
     this.#banners = this.#banners.filter((b) => {
       const t = (this.#animMs - b.startMs) / 1000;
-      const look = bannerLook(t);
+      const look = bannerLook(t, b.seconds);
       if (!look) return false;
       if (this.#bannerFont) {
         banners.push({
           text: b.text,
           font: this.#bannerFont.font,
           page: this.#bannerFont.page,
-          x: b.x,
-          y: b.y,
+          over: b.over,
           dropPoints: look.dropPoints,
           alpha: look.alpha,
         });
@@ -5587,12 +5595,12 @@ export class GameController {
    * its own, since this player's rack and chest are their own still, and
    * their banner counts what's in them (#unitCount). One that
    * doesn't fit the board warns and is skipped - the board the turn left
-   * goes down at the end either way. A swap through the door shows
-   * nothing: the door's put away, and the tile isn't told.
+   * goes down at the end either way. A swap through the door has only a
+   * label to show - see #playSwap.
    */
   #playAction(action: TurnAction): void {
     if (action.kind === "swap") {
-      this.game.ap -= this.game.settings.actionCosts.Swap ?? 1;
+      this.#playSwap();
       return;
     }
     const skip = () =>
@@ -5636,6 +5644,26 @@ export class GameController {
     } else {
       this.#allyAbility(unit, target);
     }
+  }
+
+  /**
+   * A replayed swap through the door, which is put away: the door's sound,
+   * and "Swapped an item!" in the middle of the screen, never saying which
+   * tile (0x431139 on). The original shows the label only while replaying
+   * (Game vfunc +0x38), so whoever made the swap sees none. The action is
+   * done once the label's gone: its "done" ends the label's own sequence.
+   */
+  #playSwap(): void {
+    this.game.ap -= this.game.settings.actionCosts.Swap ?? 1;
+    playSound(DOOR_SWAP_SOUND);
+    this.#banners.push({
+      text: bannerText(lookupString(SWAP_BANNER_KEY, SWAP_BANNER_KEY)),
+      over: null,
+      seconds: SWAP_BANNER_SECONDS,
+      startMs: this.#animMs,
+    });
+    this.#actionEndsMs =
+      this.#animMs + bannerShownSeconds(SWAP_BANNER_SECONDS) * 1000;
   }
 
   /**
@@ -8078,8 +8106,8 @@ export class GameController {
         text: bannerText(
           lookupString(bannerNameKey(attacker.typeName, alt), ""),
         ),
-        x: attacker.x,
-        y: attacker.y,
+        over: { x: attacker.x, y: attacker.y },
+        seconds: BIG_ATTACK_BANNER_SECONDS,
         startMs: this.#animMs,
       });
     }

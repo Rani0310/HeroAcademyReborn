@@ -893,18 +893,18 @@ export interface HealCrossDraw {
 }
 
 /**
- * A big attack's name over its attacker - the original's own
- * BigNotify.fnt label (see big-attack-banner.ts), already sampled for this
- * frame by game-controller.ts. `x`/`y` are the attacker's board tile;
- * `dropPoints` is how far below its position the label is centred, in
- * cocos points. `page` is the font's page already tinted (BANNER_TINT).
+ * A big attack's name over its attacker, or a replayed swap's "Swapped an
+ * item!" - the original's own BigNotify.fnt label (see
+ * big-attack-banner.ts), already sampled for this frame by
+ * game-controller.ts. `over` is the attacker's board tile, or null for the
+ * middle of the screen; `dropPoints` is how far below that the label is
+ * centred, in cocos points. `page` is the font's page already tinted (BANNER_TINT).
  */
 export interface BannerDraw {
   text: string;
   font: BitmapFont;
   page: CanvasImageSource;
-  x: number;
-  y: number;
+  over: GridPos | null;
   dropPoints: number;
   alpha: number;
 }
@@ -1178,7 +1178,7 @@ export interface RenderState {
   healCrosses: HealCrossDraw[];
   /** HealingCross.png, the plus sign `healCrosses` draw - null if it failed to load, in which case none are drawn. */
   healCrossImage: HTMLImageElement | null;
-  /** Big attacks' names showing this frame - see game-controller.ts's #banners. Empty when none are. */
+  /** Big attacks' names, and a replayed swap's label, showing this frame - see game-controller.ts's #banners. Empty when none are. */
   banners: BannerDraw[];
   /** The academy door beside the dock - null if its art failed to load (nothing is drawn then, no stand-in). */
   door: DoorDraw | null;
@@ -2643,9 +2643,10 @@ export class Renderer {
   }
 
   /**
-   * A big attack's name (see BannerDraw), over everything on the board like
+   * A big attack's name, or a swap's label (see BannerDraw), over everything on the board like
    * the damage numbers - the original adds it to the same layer, at z 1000.
-   * Centred on the attacker's position, `dropPoints` below it, as a
+   * Centred on the attacker's position - a swap's on the middle of the
+   * screen, at the screen's scale - `dropPoints` below it, as a
    * CCLabelBMFont's default (0.5, 0.5) anchor centres it, at the font's own
    * size (no setScale, unlike the numbers' 0.6), then kept
    * BANNER_MARGIN_POINTS inside the screen the way FUN_00483570 clamps it.
@@ -2653,8 +2654,17 @@ export class Renderer {
   #drawBanners(state: RenderState): void {
     const { ctx } = this;
     for (const b of state.banners) {
-      const pxPerUnit = this.#localTileSize(b.x, b.y) / PUPPET_UNITS_PER_TILE;
-      const center = this.#unitPoint({ x: b.x, y: b.y }, -b.dropPoints);
+      const pxPerUnit = b.over
+        ? this.#localTileSize(b.over.x, b.over.y) / PUPPET_UNITS_PER_TILE
+        : this.#designScale();
+      const center = b.over
+        ? this.#unitPoint(b.over, -b.dropPoints)
+        : {
+            x: ctx.canvas.width / 2,
+            y:
+              ctx.canvas.height / 2 +
+              b.dropPoints * HD_PX_PER_POINT * pxPerUnit,
+          };
       const width = measureBitmapText(b.font, b.text) * pxPerUnit;
       const height = b.font.lineHeight * pxPerUnit;
       const margin = BANNER_MARGIN_POINTS * HD_PX_PER_POINT * pxPerUnit;

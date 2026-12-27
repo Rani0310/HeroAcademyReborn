@@ -618,7 +618,9 @@ async function openBoard(
           appeared.flyouts,
         ),
         banners: noteAppearances(
-          state.banners.map((b) => `${b.text} over ${labelAt(b.x, b.y)}`),
+          state.banners.map((b) =>
+            b.over ? `${b.text} over ${labelAt(b.over.x, b.over.y)}` : b.text,
+          ),
           showing.banners,
           appeared.banners,
         ),

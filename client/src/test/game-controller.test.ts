@@ -10929,7 +10929,7 @@ test("a replayed attack, heal or ally ability finds its target on the square it 
   deepEqual(at(dojo.unit("ninja")), [5, 4], "the ninja swaps in");
 });
 
-test("an action that doesn't fit the board warns and is skipped, and the rest still plays: a swap through the door shows nothing, only spends its AP", async () => {
+test("an action that doesn't fit the board warns and is skipped, and the rest still plays", async () => {
   const turn = await homeTurn((game) => {
     game.handleTileClick(2, 3);
     game.handleTileClick(1, 3);
@@ -10958,11 +10958,57 @@ test("an action that doesn't fit the board warns and is skipped, and the rest st
   );
   advance(0);
   equal(game.game.ap, 4, "the swap's AP, and nothing else");
-  advance(0);
+  advance(900);
   deepEqual(at(unit("archer")), [1, 3], "then the walk");
   equal(game.replaying, true);
   advance(0);
   equal(game.replaying, false);
+});
+
+test("a swap played back says so in the middle of the screen, with the door's sound and not which tile, and the next action waits for it to go", async () => {
+  const turn = await homeTurn((game) => {
+    game.handleTileClick(2, 3);
+    game.handleTileClick(1, 3);
+  });
+  const { game, advance, unit } = await awayBoard(STANDARD, {}, [], BANNER_ART);
+  game.prepareReplay({
+    ...turn,
+    actions: [{ kind: "swap", slot: 0 }, ...turn.actions],
+  });
+  equal(heard("sound/UI_Game_Chest_Tap.mp3"), false);
+  game.startReplay();
+  ok(heard("sound/UI_Game_Chest_Tap.mp3"));
+  const [banner] = advance(0).banners;
+  deepEqual(
+    [banner!.text, banner!.over, banner!.dropPoints, banner!.alpha],
+    ["Swapped an item!", null, 5, 1],
+  );
+  equal(advance(890).banners.length, 1);
+  deepEqual(at(unit("archer")), [2, 3], "the walk hasn't started");
+  deepEqual(advance(20).banners, []);
+  deepEqual(at(unit("archer")), [1, 3]);
+});
+
+test("a swap's label is in the player's language, and skipping the replay takes it down", async () => {
+  await withStrings({ "Swapped an item": "Objekt getauscht" }, async () => {
+    const turn = await homeTurn((game) => {
+      game.handleTileClick(2, 3);
+      game.handleTileClick(1, 3);
+    });
+    const { game, advance } = await awayBoard(STANDARD, {}, [], BANNER_ART);
+    game.prepareReplay({ ...turn, actions: [{ kind: "swap", slot: 0 }] });
+    game.startReplay();
+    equal(advance(0).banners[0]!.text, "Objekt getauscht!");
+    game.skipReplay();
+    deepEqual(advance(0).banners, []);
+  });
+});
+
+test("the player swapping a tile sees no label: they know", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], BANNER_ART);
+  game.dealTiles(["knight", null, null, null, null, null], ["orc"]);
+  equal(game.swapHandTile(0), true);
+  deepEqual(advance(0).banners, []);
 });
 
 /**
@@ -11259,8 +11305,8 @@ test("a big attack names itself over the attacker as it starts, then fades away"
   game.handleTileClick(3, 2);
   const [banner] = frames.at(-1)!.banners;
   deepEqual(
-    [banner!.text, banner!.x, banner!.y],
-    ["<Big Attack>!", 2, 2],
+    [banner!.text, banner!.over],
+    ["<Big Attack>!", { x: 2, y: 2 }],
     "no name for it in the strings, so the stand-in",
   );
   deepEqual([banner!.dropPoints, banner!.alpha], [5, 1]);

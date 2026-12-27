@@ -253,7 +253,9 @@ screen. The board is a screen of the stack too - see below.
   bars, effects and smoke - a little later than the original, which
   moves on as the acting unit finishes: the user's call, so nothing's
   cut short); then the board goes down as the turn left it, the dock and
-  the rest back. Fast-forward skips what's left; nothing else on
+  the rest back. A tile swapped through the door shows as the original's
+  "Swapped an item!" in the middle of the screen, with the door's sound
+  and never which tile; the player who swapped it sees none. Fast-forward skips what's left; nothing else on
   the board answers a press meanwhile but back. A turn that did nothing
   has nothing to play: its board just goes down. While a player's signed
   in, the game watches all their games on the server (one wait at a
