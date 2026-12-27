@@ -1560,7 +1560,7 @@ export class GameController {
    * Likewise for a unit an action enraged or calmed, until that action
    * finishes (#showBloodrage), and for a crouched sniper an action makes
    * stand up: `atMs` is Infinity while the action is being worked out,
-   * then when it's done (#finishAction).
+   * then when it gets up (#finishAction).
    */
   #tierSwaps: Map<
     number,
@@ -7679,7 +7679,10 @@ export class GameController {
    *
    * A sniper it made stand up - by its own shot or move, or a hit - keeps
    * its crouched look until then (FUN_0042ab20, as the action finishes; see
-   * #pushHistory, which held it).
+   * #pushHistory, which held it), or until its own flinch or shove is over
+   * if that takes longer - another blow's too, if one comes before then -
+   * and gets up from there (#changeLook). The original cuts a flinch still
+   * going as the action finishes.
    *
    * And if it spent the last AP, the player's snipers crouch as it's done,
    * without waiting for the turn to be sent: the original's executor gives
@@ -7693,11 +7696,14 @@ export class GameController {
       this.#actionEndsMs ?? 0,
     );
     for (const [unitId, swap] of this.#tierSwaps) {
-      if (swap.atMs !== Infinity) continue;
-      if (this.#puppetLevel(this.#unitById(unitId)!) === swap.tier) {
-        this.#tierSwaps.delete(unitId);
-      } else {
-        swap.atMs = this.#actionDoneMs;
+      if (swap.atMs === Infinity) swap.atMs = this.#actionDoneMs;
+      const clip = this.#animState.get(unitId);
+      if (swap.from && clip && clip.name !== "Move") {
+        const seconds = Math.max(
+          clipDuration(swap.from, clip.name),
+          clip.shoveSeconds ?? 0,
+        );
+        swap.atMs = Math.max(swap.atMs, clip.startMs + seconds * 1000);
       }
     }
     if (this.game.ap <= 0 && !this.game.gameOver) this.#crouch();
@@ -7736,12 +7742,29 @@ export class GameController {
    * Starts the cross-fades of a sniper changing its look, as each comes
    * due: standing up, starting to kneel, and down. All are the 0.15s
    * (0x519e40) of CLIP_BLEND_SECONDS, at 0x42abaf and 0x43fb5a.
+   *
+   * Standing up plays the crouch's `<UnequipAnim>`, Ability2, on the
+   * standing puppet: taking the buff off notes it on the unit's record
+   * (0x44c6a5), and the action's finish plays it (0x42abf7 ->
+   * FUN_00440010), but not on a unit that's knocked out. Nor here on one
+   * that's kneeling again at once, or whose game has just ended, which goes
+   * straight to its celebration. Nothing follows it in the original, which leaves the sniper on
+   * its last frame; it goes back to rest here, or to its selected loop.
    */
   #changeLook(unit: Unit): void {
     const swap = this.#tierSwaps.get(unit.id);
     if (swap?.from && this.#animMs >= swap.atMs) {
       this.#tierSwaps.delete(unit.id);
       this.#fadeFrom(unit, swap.from, swap.atMs);
+      if (!unit.knockedOut && !this.game.gameOver && !this.#crouched(unit)) {
+        this.#animState.set(unit.id, {
+          name: "Ability2",
+          startMs: swap.atMs,
+          // Dropped at once if it isn't selected (#currentAnim).
+          then: "IdleActive",
+          blend: true,
+        });
+      }
     }
     const crouch = this.#crouches.get(unit.id);
     if (!crouch) return;

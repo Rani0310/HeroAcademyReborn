@@ -1709,13 +1709,31 @@ build:
   blend to its Idle.
 - **Getting up.** The action that spends it plays on the crouched puppet,
   whose Attack and AttackBig are `AtkKneeling01`. He takes the standing one
-  as that action finishes, with the same 0.15s blend. The buff's
-  `UnequipAnim`, `Ability2`, never plays (see "The TF2 respawn token").
+  as that action finishes, with the same 0.15s blend, and gets up on it:
+  the buff's `UnequipAnim`, `Ability2` (`AbilityKneeling01`, 0.667s, his
+  hips rising from 33 to 42). The buff-removal routine stores the type of
+  what it takes off in the unit's record (`FUN_0044c630`, `0x44c6a5` →
+  `+0x94`), and `FUN_0042ab20` plays that type's `UnequipAnim` right after
+  the swap (`0x42abeb` → `FUN_00440010`), with a 0.15s blend in.
+  - Every way of losing the crouch goes through that routine, so he gets up
+    after his own shot or walk as after a hit or a push. A unit in state 9
+    (knocked out) doesn't (`0x44006a`).
+  - `BlendAnimFromEquip` is empty (-1), so nothing follows the clip
+    (`0x497bbf`), and it isn't a loop: he holds its last frame until
+    something else gives him a clip.
+  - Corrected 2026-12-27: this said the clip never plays. The user saw it
+    in the original.
 
-The remake differs in two places. A flinch still playing as the action
-finishes plays on, where the original cuts to Idle. And an action that wins
-a challenge on the last AP doesn't bring the crouch, because the
-celebration starts then; how the original orders the two isn't traced.
+The remake differs in four places:
+
+- A flinch or a shove still going as the action finishes plays out first,
+  and he gets up after it. The original cuts it short.
+- Once up, he blends back into his idle rather than holding the last frame.
+- When the action that ends the crouch also ends the game, he goes straight
+  to his celebration.
+- An action that wins a challenge on the last AP doesn't bring the crouch,
+  because the celebration starts then. How the original orders the two
+  isn't traced.
 
 Ported in `rules/src/buffs.ts` (`attachTurnEndBuffs`, `unmodifiedPower`,
 `consumeMoveBuffs`), `rules/src/combat.ts` (`resolveHits`, `resolveAttack`,
@@ -3836,8 +3854,9 @@ hpMultiplier="1.0"/>`. Used by The Fast Lane (515), Game Over, Man!
   When the action finishes, `FUN_0042ab20` gives the record's `+0x94`
   gear to `FUN_00440010`. That plays the gear's `UnequipAnim` (`+0x290`)
   unless the unit is in state 9, and resets its equip-category look.
-  The only shipped `UnequipAnim` is on the sniper's `snipeBuff`, a buff,
-  which `+0x94` never holds.
+  The only shipped `UnequipAnim` is on the sniper's `snipeBuff` (see "The
+  TF2 sniper's crouch"). `FUN_0044c630` puts a buff's type in `+0x94` too,
+  as it takes one off.
 - **Afterwards** it's a tile like any other, deployed for its own price.
   It's the same entity, so it keeps its bonus max HP and consumed souls.
   The record's after fraction (`FUN_0042d270`) is now its full HP over
