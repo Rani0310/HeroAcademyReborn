@@ -5,6 +5,9 @@ import {
   effectiveStat,
   barrierCharges,
   consumeBuffs,
+  consumeMoveBuffs,
+  attachTurnEndBuffs,
+  unmodifiedPower,
   dropEndOfTurnBuffs,
   attachBuff,
   equipGear,
@@ -18,6 +21,7 @@ import {
   gameSettings,
   gameState,
   armorSpec,
+  snipeBuff,
 } from "./fixtures.js";
 import type { BuffSpec, StatKey } from "../types.js";
 import type { Unit } from "../state.js";
@@ -489,4 +493,51 @@ test("effectiveStat: Power takes RepeatedAttackBonus for each attack the unit ma
   );
   state.attackStreak = { unitId: heavy.id, count: 1 };
   equal(effectiveStat(state, heavy, "power"), 200, "100 x 1.5 + 52, rounded");
+});
+
+test("consumeMoveBuffs: takes the sandvich and the sniper's crouch, and nothing else", () => {
+  const unit = withBuffs({}, [
+    buffSpec({ name: "tf2-sandwich", consume: "onMove" }),
+    buffSpec({ name: "scroll", consume: "onPowerAction" }),
+    snipeBuff,
+  ]);
+  deepEqual(consumeMoveBuffs(unit), ["tf2-sandwich", "tf2a-snipeBuff"]);
+  deepEqual(
+    unit.buffs.map((b) => b.spec.name),
+    ["scroll"],
+  );
+});
+
+test("unmodifiedPower: what a unit's buffs add to each hit, and none of it in its Power", () => {
+  equal(unmodifiedPower(withBuffs({}, [])), 0);
+  const sniper = withBuffs({ power: 100 }, [snipeBuff]);
+  equal(unmodifiedPower(sniper), 250);
+  equal(effectiveStat(gameState([sniper]), sniper, "power"), 100);
+});
+
+test("attachTurnEndBuffs: every standing sniper of the player's crouches, once, and nobody else", () => {
+  const sniper = (player: number, x: number) =>
+    createUnit(
+      "tf2a-sniper",
+      unitStats({ autoAttach: snipeBuff }),
+      player,
+      x,
+      0,
+    );
+  const ready = sniper(0, 0);
+  const crouched = sniper(0, 1);
+  attachBuff(crouched, snipeBuff, crouched.id);
+  const down = sniper(0, 2);
+  down.knockedOut = true;
+  const enemy = sniper(1, 3);
+  const plain = createUnit("tf2a-heavy", unitStats(), 0, 4, 0);
+  const state = gameState([ready, crouched, down, enemy, plain]);
+
+  deepEqual(attachTurnEndBuffs(state, 0), [ready]);
+  deepEqual(ready.buffs, [{ spec: snipeBuff, sourceUnitId: ready.id }]);
+  deepEqual(
+    state.units.map((u) => u.buffs.length),
+    [1, 1, 0, 0, 0],
+  );
+  deepEqual(attachTurnEndBuffs(state, 0), [], "a second go adds none");
 });

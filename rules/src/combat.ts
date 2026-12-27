@@ -21,6 +21,7 @@ import {
   barrierCharges,
   attachBuff,
   crystalDamageBonus,
+  unmodifiedPower,
 } from "./buffs.js";
 import { stompAt, bloodrageFor, apForStomp } from "./stomp.js";
 import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
@@ -853,11 +854,13 @@ function resolveHits(
     // (FUN_004460d0 at 0x446c5d); the axe thrower's cut-down bonus is
     // added for one that isn't Wounded yet (0x446d20); a Shaolin's combo
     // bonus is added for whichever unit it strikes (0x446d65), counted
-    // on that unit's own combo debuffs, a chain's links too.
+    // on that unit's own combo debuffs, a chain's links too. A crouched
+    // sniper's 250 goes here as well (0x446d51).
     const combo = striker?.stats.comboCapable ? comboCount(striker, unit) : 0;
     const flat =
       (isWounded(unit) ? (execute ? EXECUTE_BONUS : 0) : cutdownBonus) +
-      comboBonus(combo);
+      comboBonus(combo) +
+      (striker ? unmodifiedPower(striker) : 0);
     // A backstab multiplies in with the rest (0x446ea0).
     const stabbed = !!striker && isBackstab(striker, unit);
     if (stabbed) backstab = true;
@@ -949,14 +952,17 @@ function resolveHits(
       const removedHere: BuffRemoval[] = [];
       const attachedHere: BuffAttachment[] = [];
       // Taking damage burns the target's on-damage buffs
-      // (poisonerDebuff, physicalWeaknessDebuff, beer), and so does a hit
+      // (poisonerDebuff, physicalWeaknessDebuff, beer, the sniper's crouch:
+      // 0x448e30-0x448e60), and so does a hit
       // its Defense/Resist takes all of (0x448e4d-0x448e57) - but not one
       // that had nothing in it to start with (0x448ab1)...
       for (const buff of unit.buffs) {
         const c = buff.spec.consume;
         if (
           incoming >= 1 &&
-          (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical))
+          (c === "onDamaged" ||
+            c === "onActionMoveOrDamage" ||
+            (c === "onDamagedPhysical" && isPhysical))
         ) {
           removedHere.push({ unitId: unit.id, buffName: buff.spec.name });
           buffEvents.push({
@@ -1427,13 +1433,21 @@ export function resolveAttack(
   // Its ConsumeType Attack ones - the combo potion - go with any attack,
   // whatever it hit: the same burn's second argument, which only the
   // resolver sets (1 at 0x447b14; a heal and an ally ability pass 0),
-  // takes ConsumeType 13 (0x44e971-0x44e97a).
-  for (const b of attacker.buffs.filter((b) => b.spec.consume === "onAttack")) {
+  // takes ConsumeType 13 (0x44e971-0x44e97a). The sniper's crouch goes
+  // whatever the burn is for.
+  for (const b of attacker.buffs.filter(
+    (b) =>
+      b.spec.consume === "onAttack" ||
+      b.spec.consume === "onActionMoveOrDamage",
+  )) {
     const removal = { unitId: attacker.id, buffName: b.spec.name };
     consumed.push(removal);
     events.push({ type: "buffConsumed", ...removal });
   }
-  for (const removal of consumedAlongside(state, consumed)) {
+  for (const removal of [
+    ...pushedOut(state, pulled, consumed),
+    ...consumedAlongside(state, consumed),
+  ]) {
     consumed.push(removal);
     events.push({ type: "buffConsumed", ...removal });
   }
@@ -1530,6 +1544,34 @@ export function powerActionBuffs(unit: Unit): BuffRemoval[] {
   return unit.buffs
     .filter((b) => b.spec.consume === "onPowerAction")
     .map((b) => ({ unitId: unit.id, buffName: b.spec.name }));
+}
+
+/**
+ * The buffs a push spends on the units it moves, one removal each, leaving
+ * out those `removals` already takes: the sniper's crouch goes with being
+ * moved as much as with moving (FUN_0044e9b0 with 1, called at 0x450d25 for
+ * a unit that ended on another square). An attack's own shove only moves a
+ * unit it hurt, which has spent it already, so this is for the pushes that
+ * move a unit unhurt, behind a shield: a cast's sweep and the chieftain's
+ * pull.
+ */
+function pushedOut(
+  state: GameState,
+  pushed: readonly { unitId: number }[],
+  removals: readonly BuffRemoval[],
+): BuffRemoval[] {
+  return pushed.flatMap(({ unitId }) =>
+    state.units
+      .find((u) => u.id === unitId)!
+      .buffs.filter(
+        (b) =>
+          b.spec.consume === "onActionMoveOrDamage" &&
+          !removals.some(
+            (r) => r.unitId === unitId && r.buffName === b.spec.name,
+          ),
+      )
+      .map((b) => ({ unitId, buffName: b.spec.name })),
+  );
 }
 
 /**
@@ -1806,7 +1848,7 @@ export function resolveAreaCast(
   // sweepAside's walk already gives, taking no step for 0 or below. The
   // bodies lying in the blast go with the units it hit.
   const pushedBodies: AreaCastResult["pushedBodies"] = [];
-  for (const [unitId, to] of sweepAside(
+  const swept = sweepAside(
     state,
     impact,
     [
@@ -1816,7 +1858,8 @@ export function resolveAreaCast(
     down,
     cast.knockback,
     gone,
-  )) {
+  );
+  for (const [unitId, to] of swept) {
     const unit = state.units.find((u) => u.id === unitId)!;
     const hit = hits.find((h) => h.unitId === unitId);
     if (hit) hit.knockbackTo = to;
@@ -1827,6 +1870,11 @@ export function resolveAreaCast(
       from: { x: unit.x, y: unit.y },
       to,
     });
+  }
+  const moved = [...swept.keys()].map((unitId) => ({ unitId }));
+  for (const removal of pushedOut(state, moved, consumed)) {
+    consumed.push(removal);
+    events.push({ type: "buffConsumed", ...removal });
   }
   const transfers = cast.transferToAllies
     ? transferToAllies(state, cast.casterPlayer, hits, cast.transferToAllies)

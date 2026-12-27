@@ -111,6 +111,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     canDualWield: false,
     ongoing: null,
     comboCapable: false,
+    autoAttach: null,
     attack: {
       knockback: 0,
       leechPct: 0,
@@ -212,6 +213,15 @@ const RAGE: BuffSpec = {
   ],
   consume: "onPowerAction",
   consumesAllOthers: true,
+};
+
+/** The TF2 sniper's crouch: 250 more on each hit of its next attack, gone with that, a move or a hit. */
+const SNIPE: BuffSpec = {
+  ...buff("snipe"),
+  effects: [
+    { kind: "modifyStat", stat: "unmodifiedPower", mode: "add", value: 250 },
+  ],
+  consume: "onActionMoveOrDamage",
 };
 
 /** The phantom a necromancer raises: 100 HP, and gone for good when knocked out. */
@@ -506,6 +516,11 @@ const DATABASE = new Map<string, UnitStats>([
       name: "rowsniper",
       bonusRange: { xMin: -7, xMax: 7, yMin: 0, yMax: 0 },
     }),
+  ],
+  // The TF2 sniper's crouch, on a unit that reaches three tiles.
+  [
+    "marksman",
+    stats({ name: "marksman", power: 100, maxRange: 3, autoAttach: SNIPE }),
   ],
   // The volley's two shots, fired two tiles.
   ["volleyer", stats({ name: "volleyer", maxRange: 2 })],
@@ -866,6 +881,7 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     equipsOverExisting: false,
     heal: null,
     consumedOnUse: false,
+    upgradesPuppet: false,
     destroysGearClass: null,
     transferToAllies: null,
     deployCost: 1,
@@ -963,6 +979,8 @@ const POWERUPS = new Map<string, PowerupInfo>([
   // The warrior's Bloodrage (see DATABASE): every buff is an entity too.
   ["bloodrageBuff", item({ kind: "buff", buff: RAGE })],
   ["shield", item({ kind: "buff", buff: SHIELDS })],
+  // The marksman's crouch (see DATABASE).
+  ["snipe", item({ kind: "buff", buff: SNIPE, upgradesPuppet: true })],
   [
     "risingCharm",
     item({
@@ -1707,6 +1725,31 @@ const FADER_CLIPS: Record<string, string> = {
   IdleActive: slide(0.5, 200, 250, 10),
   Ability: slide(0.3, 400, 430, 60),
 };
+/**
+ * The marksman's puppet, standing or crouched, each of its clips holding its
+ * body somewhere else (MARKSMAN_CLIPS), so a frame shows which one it's in:
+ * the two looks differ in their idle and their Attack, as the TF2 sniper's
+ * do, and kneel, walk and flinch the same.
+ */
+const marksmanXml = (look: "Stand" | "Kneel") => `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="snipe/${look}"/>
+  <Anim type="Attack" name="snipe/${look}Attack"><Tag Type="Attack" Time="0.5"/></Anim>
+  <Anim type="Ability" name="snipe/Ability"/>
+  <Anim type="Move" name="snipe/Move"/>
+  <Anim type="Damaged" name="snipe/Damaged"/>
+</Puppet>`;
+const MARKSMAN_CLIPS: Record<string, string> = {
+  Stand: slide(1, 0, 0, 0),
+  Kneel: slide(1, 100, 100, 0),
+  StandAttack: slide(1, 200, 200, 0),
+  KneelAttack: slide(1, 300, 300, 0),
+  // On its way down.
+  Ability: slide(0.3, 0, 90, 0),
+  Move: slide(0.8, 400, 400, 0),
+  Damaged: slide(0.6, 500, 500, 0),
+};
 /** How far right `pose`'s body is: its bone's own translate, the first of its part's. */
 const bodyAt = (pose: PuppetPose | undefined) => {
   const body = (pose ?? []).find((part) =>
@@ -1854,6 +1897,7 @@ const UPGRADES = new Map([
   ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
   ["warrior", ["test/warriorRage"]],
   ["mystic", ["test/mysticRage"]],
+  ["marksman", ["test/marksmanCrouched"]],
 ]);
 /**
  * A Tribe unit's puppet, in its calm look or its BloodRage upgrade's angry
@@ -2427,6 +2471,12 @@ beforeEach(() => {
       if (url.endsWith("/test/iconstill.Puppet")) {
         return TEST_PUPPET_XML.replace('name="test/Idle"', 'name="x/Still"');
       }
+      if (url.endsWith("/test/marksman.Puppet")) return marksmanXml("Stand");
+      if (url.endsWith("/test/marksmanCrouched.Puppet")) {
+        return marksmanXml("Kneel");
+      }
+      const snipe = /\/snipe\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (snipe) return MARKSMAN_CLIPS[snipe];
       if (/\/test\/\w+\.Puppet$/.test(url)) return TEST_PUPPET_XML;
       if (url.endsWith("/Effects/VictoryChallenge01.Puppet")) {
         return CELEBRATION_XML;
@@ -16413,4 +16463,344 @@ test("a loss doesn't stop the right button: only a win locks the board", async (
   b.game.mouseOverUnitBio(px, py, true);
   b.advance(0);
   equal(biosIn(b.advance(200))[0]!.opacity, 1);
+});
+
+// --- the TF2 sniper's crouch --------------------------------------------------
+
+/**
+ * `units` as an online game's turn began with them, for a replay: their ids
+ * go with the turn, as they do in a real game.
+ */
+async function crouchTurn(
+  units: PreplacedUnit[],
+  play: (game: GameController) => void,
+): Promise<LastTurn> {
+  const { game } = await board(units, {}, {}, [], {}, [], { submit: "ready" });
+  const start: SavedBoard = {
+    units: asSent(game.game.units),
+    ap: game.game.ap,
+    koCount: 0,
+    koCountByType: {},
+    stompCount: 0,
+    gameOver: null,
+    victoryPool: [],
+    dockUnits: { 0: [], 1: [] },
+  };
+  play(game);
+  const { board: end, actions } = game.endTurnToSend();
+  return {
+    seat: 0,
+    start,
+    actions: actions as TurnAction[],
+    board: end as unknown as SavedBoard,
+  };
+}
+
+/** A marksman at 2,2, a knight behind it, and an orc three tiles in front, on a turn of `ap` AP; the marksman drawn, and `crouched` from the start if asked. */
+async function snipeBoard({
+  ap = 5,
+  crouched = false,
+  others = [] as PreplacedUnit[],
+  puzzleOver = {} as Partial<PuzzleData>,
+  puppets = ["marksman"],
+  art = {} as Record<string, { w: number; h: number }>,
+  online = false,
+} = {}) {
+  const b = await board(
+    [
+      placed("marksman", 2, 2, 0, { equip: crouched ? ["snipe"] : [] }),
+      placed("knight", 1, 3),
+      placed("orc", 5, 2, 1),
+      ...others,
+    ],
+    { actionPointsPerTurn: ap },
+    puzzleOver,
+    [],
+    { ...PUPPET_ART, ...art },
+    puppets,
+    online ? { submit: "ready" } : {},
+  );
+  const marksman = b.unit("marksman");
+  /** Where its body is `ms` later: see MARKSMAN_CLIPS. */
+  const bodyAfter = (ms: number) =>
+    bodyAt(b.advance(ms).poses.get(marksman.id));
+  const tap = (x: number, y: number) => b.game.handleTileClick(x, y);
+  return { ...b, marksman, bodyAfter, tap };
+}
+
+test("the action that spends the last AP leaves the side's sniper crouched: it kneels once the action is done, stays down, and cross-fades into its crouched look", async () => {
+  const { game, marksman, bodyAfter, tap, log } = await snipeBoard({ ap: 2 });
+  tap(1, 3);
+  tap(1, 4);
+  deepEqual(buffNames(marksman), [], "not with AP left");
+  bodyAfter(1000);
+  tap(2, 2);
+  tap(4, 2);
+  deepEqual(buffNames(marksman), ["snipe"]);
+  ok(log.includes("marksman crouches."));
+  near(bodyAfter(300), 400, "still walking, 0.6s in all");
+  near(bodyAfter(375), (400 + 22.5) / 2, "75ms on, half of the walk's end");
+  near(bodyAfter(225), 90, "down at 0.3s");
+  near(bodyAfter(640), 90, "and held to 0.95s");
+  near(bodyAfter(85), (90 + 100) / 2, "75ms into its crouched idle");
+  near(bodyAfter(100), 100);
+  near(bodyAfter(5000), 100);
+
+  game.undo();
+  deepEqual(buffNames(marksmanOf(game)), [], "undone, it's up again");
+  near(bodyAfter(10), 0);
+  tap(2, 2);
+  tap(4, 2);
+  near(bodyAfter(1100), 90);
+  game.undo();
+  near(bodyAfter(10), 0, "undone while it's kneeling, too");
+});
+const marksmanOf = (game: GameController) =>
+  game.game.units.find((u) => u.typeName === "marksman")!;
+
+test("every other kind of action on the last AP brings the crouch too, as each is done", async () => {
+  /** When the marksman starts to kneel, in ms from `act`, to the 10 below (a done time can land a hair past its ms). */
+  const kneelsAfter = async (
+    act: (b: Awaited<ReturnType<typeof snipeBoard>>) => void,
+    hand: string[] = [],
+    others: PreplacedUnit[] = [],
+  ) => {
+    const b = await snipeBoard({
+      ap: 1,
+      others,
+      puzzleOver: { hand, deployZone: ZONE },
+    });
+    act(b);
+    deepEqual(buffNames(b.marksman), ["snipe"]);
+    b.advance(1);
+    for (let ms = 0; ms < 5000; ms += 10) {
+      if (b.clip(b.marksman) === "Ability") return ms;
+      b.advance(10);
+    }
+    return null;
+  };
+  equal(await kneelsAfter((b) => play(b.game, 0, 0, 0), ["knight"]), 100);
+  equal(await kneelsAfter((b) => play(b.game, 0, 1, 3), ["sword"]), 950);
+  equal(await kneelsAfter((b) => play(b.game, 0, 8, 4), ["inferno"]), 2000);
+  equal(
+    await kneelsAfter(
+      (b) => {
+        b.tap(0, 0);
+        b.tap(0, 1);
+      },
+      [],
+      [
+        placed("medic", 0, 0),
+        placed("knight", 0, 1, 0, { healthFraction: 0.5 }),
+      ],
+    ),
+    70,
+    "a heal, with no art to play",
+  );
+  equal(
+    await kneelsAfter(
+      (b) => {
+        b.tap(0, 0);
+        b.tap(1, 3);
+      },
+      [],
+      [placed("ninja", 0, 0)],
+    ),
+    1170,
+    "a swap, once the ally is back",
+  );
+  equal(
+    await kneelsAfter((b) => {
+      b.game.dealTiles(["knight", null, null, null, null, null], ["archer"]);
+      equal(b.game.swapHandTile(0), true);
+    }),
+    0,
+    "a tile through the door",
+  );
+});
+
+test("a train the last action sends goes first: the sniper kneels once it's gone", async () => {
+  const b = await trainBoard(
+    [placed("knight", 0, 3), placed("marksman", 6, 2)],
+    {},
+    ["TrainHazard", "marksman"],
+  );
+  b.game.game.ap = 1;
+  walkOn(b);
+  b.advance(1790);
+  equal(b.clip(b.unit("marksman")), "IdleFull");
+  b.advance(11); // 0.3s of walk, 1.5s of train
+  equal(b.clip(b.unit("marksman")), "Ability");
+});
+
+test("a crouched sniper shoots kneeling, for 250 more, and stands up as its shot is done", async () => {
+  const { marksman, unit, bodyAfter, tap } = await snipeBoard({
+    crouched: true,
+  });
+  near(bodyAfter(10), 100, "crouched on the board as it's put down");
+  tap(2, 2);
+  tap(5, 2);
+  equal(unit("orc").hp, 1000 - 350);
+  deepEqual(buffNames(marksman), []);
+  near(bodyAfter(500), 300, "its crouched shot");
+  near(bodyAfter(575), 100, "over, and still down");
+  near(bodyAfter(80), 50, "75ms after it's done, at 1.08s");
+  near(bodyAfter(100), 0);
+  // The next is its own 100.
+  tap(2, 2);
+  tap(5, 2);
+  equal(unit("orc").hp, 1000 - 450);
+  near(bodyAfter(500), 200, "standing");
+});
+
+test("a shot on the last AP spends the crouch and brings another: the sniper goes down again as it's done", async () => {
+  const { marksman, unit, bodyAfter, tap } = await snipeBoard({
+    ap: 1,
+    crouched: true,
+  });
+  tap(2, 2);
+  tap(5, 2);
+  equal(unit("orc").hp, 1000 - 350);
+  deepEqual(buffNames(marksman), ["snipe"]);
+  near(bodyAfter(500), 300);
+  near(bodyAfter(655), (100 + 22.5) / 2, "75ms into kneeling again");
+  near(bodyAfter(500), 90);
+  near(bodyAfter(1000), 100);
+});
+
+test("a crouched sniper that walks stands up as it gets there, one that's hit once its flinch and the attack are over, and one left alone doesn't", async () => {
+  const walk = await snipeBoard({ crouched: true });
+  walk.tap(2, 2);
+  walk.tap(4, 2);
+  deepEqual(buffNames(walk.marksman), []);
+  near(walk.bodyAfter(300), 400);
+  near(walk.bodyAfter(375), 200, "75ms after its 0.6s walk");
+  near(walk.bodyAfter(100), 0);
+
+  const hit = await snipeBoard({
+    puppets: ["marksman", "knight"],
+    others: [placed("marksman", 1, 4, 1, { equip: ["snipe"] })],
+  });
+  const theirs = hit.game.game.units.find(
+    (u) => u.typeName === "marksman" && u.player === 1,
+  )!;
+  const theirBody = (ms: number) =>
+    bodyAt(hit.advance(ms).poses.get(theirs.id));
+  hit.tap(2, 2);
+  hit.tap(2, 3);
+  near(theirBody(1000), 100, "nothing to do with it");
+  hit.tap(1, 3);
+  hit.tap(1, 4);
+  deepEqual(buffNames(theirs), []);
+  const looks: number[] = [];
+  for (let ms = 0; ms < 2500; ms += 50) {
+    const at = Math.round(theirBody(50));
+    if (looks.at(-1) !== at) looks.push(at);
+  }
+  deepEqual(looks.slice(0, 2), [100, 500], "crouched until it's hit");
+  equal(looks.at(-1), 0, "and up at the end");
+});
+
+test("told to act again before its shot is done, the sniper goes on from its standing look", async () => {
+  const { bodyAfter, tap } = await snipeBoard({ crouched: true });
+  tap(2, 2);
+  tap(5, 2);
+  near(bodyAfter(100), 300);
+  tap(2, 2);
+  tap(5, 2);
+  near(bodyAfter(100), 200);
+  near(bodyAfter(3000), 0);
+});
+
+test("ending a turn with AP left has the sniper kneel at once - or once the last action's done - and the board sent has it crouched", async () => {
+  const { game, marksman, bodyAfter, tap } = await snipeBoard({ online: true });
+  tap(1, 3);
+  tap(1, 4);
+  const { board: sent } = game.endTurnToSend();
+  const saved = (sent as unknown as SavedBoard).units;
+  deepEqual(saved.find((u) => u.typeName === "marksman")!.buffs, [
+    { name: "snipe", sourceUnitId: marksman.id },
+  ]);
+  near(bodyAfter(290), 0, "the knight's still walking");
+  near(bodyAfter(310), 90);
+  near(bodyAfter(1000), 100);
+
+  // The deck rig's own end of a turn, and it's up to act right after.
+  const rig = await snipeBoard();
+  rig.game.endTurn();
+  deepEqual(buffNames(rig.marksman), ["snipe"]);
+  near(rig.bodyAfter(400), 90);
+  rig.tap(2, 2);
+  rig.tap(5, 2);
+  near(rig.bodyAfter(100), 300, "shooting crouched already");
+});
+
+test("a free deploy while the sniper kneels lets it carry on", async () => {
+  const { marksman, bodyAfter, tap, game } = await snipeBoard({
+    ap: 1,
+    puzzleOver: { hand: ["scout"], deployZone: ZONE },
+  });
+  tap(1, 3);
+  tap(1, 4);
+  near(bodyAfter(500), 60, "0.2s down");
+  play(game, 0, 0, 0);
+  deepEqual(buffNames(marksman), ["snipe"]);
+  near(bodyAfter(400), 90, "and not started over");
+  near(bodyAfter(1000), 100);
+});
+
+test("the winning blow on the last AP starts the celebration, and nobody crouches", async () => {
+  const { game, marksman, tap } = await snipeBoard({
+    ap: 1,
+    others: [placed("orc", 2, 3, 1, { healthFraction: 0.1 })],
+    puzzleOver: { script: WIN_ON_KO },
+  });
+  tap(1, 3);
+  tap(2, 3);
+  equal(game.game.gameOver, "victory");
+  deepEqual(buffNames(marksman), []);
+});
+
+test("with no art, the sniper still crouches, and still spends it", async () => {
+  const { marksman, tap, advance, unit } = await snipeBoard({
+    puppets: [],
+    online: true,
+  });
+  marksman.buffs.push({ spec: SNIPE, sourceUnitId: marksman.id });
+  tap(2, 2);
+  tap(5, 2);
+  equal(unit("orc").hp, 650);
+  deepEqual(buffNames(marksman), []);
+  advance(3000);
+});
+
+test("played back, the sniper kneels where the sender's did: as the turn ends if AP was left, or after the action that spent the last, which the replay waits for", async () => {
+  const units = [placed("marksman", 2, 2), ...STANDARD.slice(1)];
+  const walk = (game: GameController, n: number) => {
+    for (let i = 0; i < n; i++) {
+      game.handleTileClick(2, 3 + (i % 2));
+      game.handleTileClick(2, 4 - (i % 2));
+    }
+  };
+  const watch = async (walks: number) => {
+    const turn = await crouchTurn(units, (game) => walk(game, walks));
+    const b = await awayBoard(units, {}, ["marksman"], PUPPET_ART);
+    b.game.prepareReplay(turn);
+    const marksman = b.unit("marksman");
+    b.game.startReplay();
+    let kneltDuring = false;
+    for (let i = 0; i < 200 && b.game.replaying; i++) {
+      b.advance(50);
+      if (b.clip(marksman) === "Ability") kneltDuring = true;
+    }
+    equal(b.game.replaying, false);
+    deepEqual(buffNames(b.unit("marksman")), ["snipe"]);
+    b.advance(400);
+    b.advance(3000);
+    near(bodyAt(b.advance(10).poses.get(marksman.id)), 100);
+    const knelt = b.runs(marksman).filter((r) => r.name === "Ability").length;
+    return { kneltDuring, knelt };
+  };
+  deepEqual(await watch(1), { kneltDuring: false, knelt: 1 });
+  deepEqual(await watch(5), { kneltDuring: true, knelt: 1 });
 });
