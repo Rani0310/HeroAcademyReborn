@@ -1728,6 +1728,8 @@ The remake differs in four places:
 
 - A flinch or a shove still going as the action finishes plays out first,
   and he gets up after it. The original cuts it short.
+  A blow that comes while he's getting up leaves him at it until it lands
+  (`UnitAnim.playsOn`).
 - Once up, he blends back into his idle rather than holding the last frame.
 - When the action that ends the crouch also ends the game, he goes straight
   to his celebration.

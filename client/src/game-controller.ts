@@ -272,6 +272,10 @@ interface UnitAnim {
   then?: AnimName;
   /** Cross-fades in from the clip showing as it starts, and out into whatever follows it - see CLIP_BLEND_SECONDS. */
   blend?: boolean;
+  /** A sniper getting up only (#changeLook): it goes on until a clip scheduled since has started, rather than dropping back to rest to wait for it. */
+  playsOn?: boolean;
+  /** The clip that's playing on while this one waits to start - see playsOn. */
+  meanwhile?: UnitAnim;
 }
 
 /**
@@ -6088,6 +6092,17 @@ export class GameController {
         // is going to shove it.
         const flinch = this.#earlierFlinchAt(unit, puppet, animMs);
         if (flinch) return { ...flinch, pos: anim.from ?? null };
+        // A sniper getting up goes on until this lands. Played as if it
+        // were all there is, so it ends, and fades out, as it always does.
+        if (anim.meanwhile) {
+          this.#animState.set(unit.id, anim.meanwhile);
+          const shown = this.#currentAnim(unit, puppet, animMs);
+          const { startMs } = this.#animState.get(unit.id) ?? {};
+          this.#animState.set(unit.id, anim);
+          if (startMs !== undefined) {
+            return { ...shown, startMs, pos: anim.from ?? null };
+          }
+        }
         // Scheduled to start later (e.g. Damaged/KnockedOut waiting on the
         // attacker's impact frame, see #attack) - not finished, just not
         // begun yet. Until it does, the unit holds the stance it was
@@ -6154,7 +6169,7 @@ export class GameController {
   /**
    * The clip `unit` is cross-fading out of at `animMs` (see #clipFades), for
    * poseAt. None once CLIP_BLEND_SECONDS have gone, or once the unit has
-   * been given another clip since the fade began: a clip played with no
+   * started another clip since the fade began: a clip played with no
    * blend ends a fade still running, as the original's FUN_00499410 does
    * when handed none (0x49948c).
    */
@@ -6168,7 +6183,10 @@ export class GameController {
     const elapsed = (animMs - fade.startMs) / 1000;
     const from = fade.puppet ?? puppet;
     const anim = this.#animState.get(unit.id);
-    const replaced = anim !== undefined && anim.startMs > fade.startMs;
+    const replaced =
+      anim !== undefined &&
+      anim.startMs > fade.startMs &&
+      anim.startMs <= animMs;
     if (elapsed >= CLIP_BLEND_SECONDS || replaced) {
       this.#clipFades.delete(unit.id);
       return null;
@@ -6468,6 +6486,7 @@ export class GameController {
         startMs: this.#animMs,
       });
     }
+    const current = this.#animState.get(unit.id);
     this.#animState.set(unit.id, {
       name,
       startMs: this.#animMs + delaySeconds * 1000,
@@ -6478,6 +6497,12 @@ export class GameController {
       facingTargetX,
       then,
       blend,
+      // One still waiting for its turn passes on what was playing.
+      meanwhile: current?.playsOn
+        ? current
+        : current && current.startMs > this.#animMs
+          ? current.meanwhile
+          : undefined,
     });
   }
 
@@ -7763,6 +7788,7 @@ export class GameController {
           // Dropped at once if it isn't selected (#currentAnim).
           then: "IdleActive",
           blend: true,
+          playsOn: true,
         });
       }
     }

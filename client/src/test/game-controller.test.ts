@@ -1750,7 +1750,7 @@ const MARKSMAN_CLIPS: Record<string, string> = {
   // On its way down.
   Ability: slide(0.3, 0, 90, 0),
   // And getting up.
-  Ability2: slide(0.4, 600, 640, 0),
+  Ability2: slide(0.8, 600, 680, 0),
   Move: slide(0.8, 400, 400, 0),
   Damaged: slide(0.6, 500, 500, 0),
   IdleActive: slide(1, 700, 700, 0),
@@ -16650,8 +16650,8 @@ test("a crouched sniper shoots kneeling, for 250 more, and stands up as its shot
   near(bodyAfter(500), 300, "its crouched shot");
   near(bodyAfter(575), 100, "over, and still down");
   near(bodyAfter(80), (100 + 607.5) / 2, "75ms into getting up, at 1.08s");
-  near(bodyAfter(125), 620, "halfway up");
-  near(bodyAfter(275), (640 + 0) / 2, "75ms after it's up, at 1.48s");
+  near(bodyAfter(325), 640, "halfway up");
+  near(bodyAfter(475), (680 + 0) / 2, "75ms after it's up, at 1.88s");
   near(bodyAfter(100), 0);
   // The next is its own 100.
   tap(2, 2);
@@ -16688,7 +16688,7 @@ test("a crouched sniper that walks stands up as it gets there, one that's hit on
     "75ms into getting up, after its 0.6s walk",
   );
   near(walk.bodyAfter(125), 620);
-  near(walk.bodyAfter(500), 0);
+  near(walk.bodyAfter(900), 0);
 
   const hit = await snipeBoard({
     puppets: ["marksman", "knight"],
@@ -16712,7 +16712,7 @@ test("a crouched sniper that walks stands up as it gets there, one that's hit on
   }
   deepEqual(looks.slice(0, 2), [100, 500], "crouched until it's hit");
   ok(
-    looks.some((at) => at > 600 && at <= 640),
+    looks.some((at) => at > 600 && at <= 680),
     "it gets up",
   );
   equal(looks.at(-1), 0, "and is up at the end");
@@ -16748,7 +16748,7 @@ test("a sniper still flinching as the attack ends gets up once it's over, one hi
     { name: "IdleFull", at: 10 },
     { name: "Damaged", at: 500 },
     { name: "Ability2", at: 1100 }, // the attack was done at 1080
-    { name: "Idle", at: 1500 },
+    { name: "Idle", at: 1900 },
   ]);
   const felled = await hit(0.05);
   equal(felled.theirs.knockedOut, true);
@@ -16765,8 +16765,73 @@ test("a sniper still flinching as the attack ends gets up once it's over, one hi
     { name: "Idle", at: 10 },
     { name: "Damaged", at: 100 },
     { name: "Ability2", at: 700 },
-    { name: "IdleWeak", at: 1100 },
+    { name: "IdleWeak", at: 1500 },
   ]);
+});
+
+test("a sniper getting up goes on doing it while more blows are on their way, until one lands", async () => {
+  /** Struck again at each of `again`, in ms from the first blow, which has it getting up from 1100 to 1900; each blow lands 0.5s on. Its body at each of `at`, and the plays of getting up. */
+  const struck = async (again: number[], at: number[]) => {
+    const b = await snipeBoard({
+      puppets: ["marksman", "knight"],
+      others: [placed("marksman", 1, 4, 1, { equip: ["snipe"] })],
+    });
+    const theirs = b.game.game.units.find(
+      (u) => u.typeName === "marksman" && u.player === 1,
+    )!;
+    const bodies: number[] = [];
+    for (let ms = 0; ms <= at.at(-1)!; ms += 5) {
+      const pose = b.advance(ms === 0 ? 0 : 5).poses.get(theirs.id);
+      if (at.includes(ms)) bodies.push(Math.round(bodyAt(pose) * 100) / 100);
+      if (ms !== 0 && !again.includes(ms)) continue;
+      b.tap(1, 3);
+      b.tap(1, 4);
+    }
+    const rises = b.runs(theirs).filter((r) => r.name === "Ability2").length;
+    return { bodies, rises };
+  };
+  const times = [1175, 1300, 1600];
+  const rising = [(500 + 607.5) / 2, 620, 650];
+  deepEqual(await struck([], times), { bodies: rising, rises: 1 });
+  deepEqual(await struck([1120], [...times, 1650]), {
+    bodies: [...rising, 500],
+    rises: 1,
+  });
+  // The later of the two lands at 1700.
+  deepEqual(await struck([1120, 1200], [...times, 1650, 1750]), {
+    bodies: [...rising, 655, 500],
+    rises: 1,
+  });
+  // Struck during the flinch that ended it: it's standing, not getting up.
+  deepEqual((await struck([1120, 1700], [1800])).bodies, [0]);
+  // Up just before the blow lands at 1950, which ends the fade to rest.
+  deepEqual((await struck([1450], [1925, 1975])).bodies, [
+    Math.round(((680 * 5) / 6) * 100) / 100,
+    500,
+  ]);
+});
+
+test("a blow that shoves a sniper getting up leaves it where it is until it lands", async () => {
+  const b = await snipeBoard({
+    puppets: ["marksman", "brute"],
+    others: [
+      placed("brute", 0, 4),
+      placed("marksman", 1, 4, 1, { equip: ["snipe"] }),
+    ],
+  });
+  const theirs = b.game.game.units.find(
+    (u) => u.typeName === "marksman" && u.player === 1,
+  )!;
+  b.tap(1, 3);
+  b.tap(1, 4);
+  b.advance(800); // the knight has no art, so his blow landed at once
+  equal(b.clip(theirs), "Ability2");
+  b.tap(0, 4);
+  b.tap(1, 4);
+  equal(theirs.x, 2, "in the rules, shoved");
+  const frame = b.advance(100);
+  equal(b.clip(theirs), "Ability2");
+  deepEqual(frame.visualPositions.get(theirs.id), { x: 1, y: 4 });
 });
 
 test("a sniper a big spin draws in gets up once it's there", async () => {
@@ -16786,7 +16851,7 @@ test("a sniper a big spin draws in gets up once it's there", async () => {
     ["IdleFull", 10],
     ["Damaged", 250], // over at 850
     ["Ability2", 1250],
-    ["IdleFull", 1650],
+    ["IdleFull", 2050],
   ]);
 });
 
@@ -16801,7 +16866,7 @@ test("picked up before it's got up, a sniper goes on to its selected loop from t
   equal(game.selectedUnit, marksman);
   advance(300);
   equal(clip(marksman), "Ability2");
-  advance(400);
+  advance(800);
   equal(clip(marksman), "IdleActive");
   equal(unit("orc").hp, 650);
 });
