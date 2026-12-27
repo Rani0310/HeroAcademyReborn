@@ -456,6 +456,40 @@ test("loadDatabase: a <BonusRange> box - XMin/XMax/YMin/YMax, then X and Y as -n
   equal(db.get("plain")!.vaporize, false);
 });
 
+test("the TF2 sniper's crouch: <AutoAttach> gives its unit the buff itself, at its own turn's end only, and <UpgradesPuppet/> marks the buff that changes its look", async () => {
+  restore = mockFetch({
+    "db.xml": `<database>
+      <entity name="snipe"><Type>buff</Type><BuffInfo>
+        <Effect type="modifyStat" target="UnmodifiedPower" relativity="absolute">250</Effect>
+        <UpgradesPuppet/><ConsumeType>ActionOrMoveOrDamage</ConsumeType>
+      </BuffInfo></entity>
+      <entity name="plainbuff"><Type>buff</Type><BuffInfo/></entity>
+      <entity name="spell"><Type>power</Type></entity>
+      <entity name="sniper"><AutoAttach attachProto="snipe" endOfMyTurn="true" endOfOpponentTurn="false"/></entity>
+      <entity name="theirs"><AutoAttach attachProto="snipe" endOfMyTurn="false" endOfOpponentTurn="true"/></entity>
+      <entity name="lost"><AutoAttach attachProto="nothing" endOfMyTurn="true"/></entity>
+      <entity name="plain"/>
+    </database>`,
+  });
+  const buffs = await loadBuffs("db.xml");
+  const snipe = buffs.get("snipe")!;
+  deepEqual(snipe.effects, [
+    { kind: "modifyStat", stat: "unmodifiedPower", mode: "add", value: 250 },
+  ]);
+  equal(snipe.consume, "onActionMoveOrDamage");
+
+  const db = await loadDatabase("db.xml", buffs);
+  equal(db.get("sniper")!.autoAttach, snipe);
+  equal(db.get("theirs")!.autoAttach, null);
+  equal(db.get("lost")!.autoAttach, null);
+  equal(db.get("plain")!.autoAttach, null);
+
+  const powerups = await loadPowerups("db.xml", buffs);
+  equal(powerups.get("snipe")!.upgradesPuppet, true);
+  equal(powerups.get("plainbuff")!.upgradesPuppet, false);
+  equal(powerups.get("spell")!.upgradesPuppet, false);
+});
+
 test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks", async () => {
   restore = mockFetch({ "db.xml": DB });
   const buffs = await loadBuffs("db.xml");

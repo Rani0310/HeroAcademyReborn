@@ -173,6 +173,22 @@ export function equipGear(
   }
 }
 
+/**
+ * The damage `unit`'s buffs add to each hit of its attacks (FUN_0044bde0,
+ * summed from 0 and truncated after every buff). The attack resolver, its
+ * one caller (0x446d51), puts it in the hit's flat bonus: a scroll, the
+ * melee/ranged multiplier and the assault boost don't scale it, and it
+ * isn't in the unit's Power, so it doesn't make a big attack either. The
+ * target's Defense or Resist does take its share.
+ */
+export function unmodifiedPower(unit: Unit): number {
+  let value = 0;
+  for (const { spec } of unit.buffs) {
+    value = Math.trunc(applyStatEffects(value, spec, "unmodifiedPower"));
+  }
+  return value;
+}
+
 /** Total hits `unit`'s barrier buffs can absorb right now (0 = none). */
 export function barrierCharges(unit: Unit): number {
   let total = 0;
@@ -201,19 +217,52 @@ export function dropEndOfTurnBuffs(state: GameState): void {
 }
 
 /**
+ * Gives each of `player`'s standing units with an `autoAttach` that buff
+ * (mutating them), unless it still carries one, and returns the units that
+ * got it, for the caller's visuals: the TF2 sniper crouching as its turn
+ * ends. The original does it in two places. An action that spends the last
+ * AP does it itself as it finishes (FUN_004570c0, 0x42cc12-0x42cc42); the
+ * turn's end does it for a turn ended with AP left (FUN_0045a510, after the
+ * bodies expire and the charges refill, before the endOfTurn buffs drop -
+ * FUN_0045a030). Neither gives it to a unit that has it (FUN_0044bb10) or
+ * is knocked out, so doing both gives one.
+ */
+export function attachTurnEndBuffs(state: GameState, player: number): Unit[] {
+  const given: Unit[] = [];
+  for (const unit of state.units) {
+    const spec = unit.stats.autoAttach;
+    if (!spec || unit.player !== player || unit.knockedOut) continue;
+    if (unit.buffs.some((b) => b.spec.name === spec.name)) continue;
+    attachBuff(unit, spec, unit.id);
+    given.push(unit);
+  }
+  return given;
+}
+
+/**
  * Drops (mutating `unit.buffs`) the buffs whose `<ConsumeType>` matches
- * `trigger` and returns their specs' names, for the caller to turn into
- * events: dropEndOfTurnBuffs, and a move using up its mover's `onMove`
- * ones (moves.ts applyMoveVerbose, and the client's own move) -
+ * one of `triggers` and returns their specs' names, for the caller to turn
+ * into events: dropEndOfTurnBuffs, and consumeMoveBuffs -
  * `resolveAttack` stays pure and just records which triggers fired.
  */
-export function consumeBuffs(unit: Unit, trigger: BuffConsume): string[] {
+export function consumeBuffs(unit: Unit, ...triggers: BuffConsume[]): string[] {
   const kept: ActiveBuff[] = [];
   const removed: string[] = [];
   for (const buff of unit.buffs) {
-    if (buff.spec.consume === trigger) removed.push(buff.spec.name);
+    if (triggers.includes(buff.spec.consume)) removed.push(buff.spec.name);
     else kept.push(buff);
   }
   if (removed.length > 0) unit.buffs = kept;
   return removed;
+}
+
+/**
+ * What `unit`'s own move uses up (see consumeBuffs): the sandvich's `onMove`
+ * and the sniper's crouch - for moves.ts applyMoveVerbose and the client's
+ * own move. The original's move (FUN_00448870) moves the unit, then calls
+ * FUN_0044e9b0 with 0 (0x4488f7), which takes both kinds; a push passes 1
+ * (0x450d25), which only takes the crouch (see combat.ts pushedOut).
+ */
+export function consumeMoveBuffs(unit: Unit): string[] {
+  return consumeBuffs(unit, "onMove", "onActionMoveOrDamage");
 }

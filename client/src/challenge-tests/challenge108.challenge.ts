@@ -1069,6 +1069,8 @@ describe("challenge108 Choo Choo", () => {
             [SNIPERS[1]!, "2,4"],
           ],
           "2,3",
+          {},
+          SNIPERS,
         );
       },
       TF2_SOUNDS_MISSING,

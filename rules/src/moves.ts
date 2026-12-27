@@ -17,7 +17,11 @@ import {
 } from "./ally-ability.js";
 import { stompUnder } from "./stomp.js";
 import { positionsOf, sendTrains } from "./train.js";
-import { dropEndOfTurnBuffs, consumeBuffs } from "./buffs.js";
+import {
+  attachTurnEndBuffs,
+  consumeMoveBuffs,
+  dropEndOfTurnBuffs,
+} from "./buffs.js";
 
 // A turn is up to `settings.actionPointsPerTurn` (5, per settings.xml)
 // atomic moves - not exactly that many, since a player can stop early.
@@ -113,11 +117,9 @@ export function applyMoveVerbose(
     ];
     unit.x = move.x;
     unit.y = move.y;
-    // Then whatever it carries for its next move is used up - the
-    // sandvich's +2. The original's move (FUN_00448870) moves the unit,
-    // then calls FUN_0044e9b0 with 0 (0x4488f7), which takes ConsumeType
-    // Move; a knockback passes 1 (0x450d25), which keeps them.
-    for (const buffName of consumeBuffs(unit, "onMove")) {
+    // Then whatever its move uses up is gone - the sandvich's +2, the
+    // sniper's crouch.
+    for (const buffName of consumeMoveBuffs(unit)) {
       events.push({ type: "buffConsumed", unitId: unit.id, buffName });
     }
     next.ap -= next.settings.actionCosts.Move ?? 1;
@@ -162,6 +164,7 @@ export function applyMoveVerbose(
   if (next.ap <= 0) {
     expireBodies(next, next.activePlayer);
     refillCharges(next, next.activePlayer);
+    attachTurnEndBuffs(next, next.activePlayer);
     dropEndOfTurnBuffs(next);
     next.activePlayer = next.activePlayer === 0 ? 1 : 0;
     next.ap = next.settings.actionPointsPerTurn;

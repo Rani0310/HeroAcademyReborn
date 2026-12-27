@@ -18,6 +18,7 @@ import {
   allyAbilitySpec,
   buffSpec,
   ongoingSpec,
+  snipeBuff,
 } from "./fixtures.js";
 
 test("generateMoves: always offers endTurn", () => {
@@ -726,4 +727,40 @@ test("applyMove: a unit's attacks in a row each add its RepeatedAttackBonus; a m
   shoot();
   equal(state.activePlayer, 1, "the turn passed");
   equal(state.attackStreak, null, "a new turn, a new run");
+});
+
+test("applyMove: the sniper crouches as its own turn ends, whether the AP ran out or not, and stands up when it moves", () => {
+  const sniper = createUnit(
+    "tf2a-sniper",
+    unitStats({ moveRange: 2, autoAttach: snipeBuff }),
+    0,
+    0,
+    0,
+  );
+  const enemy = createUnit("e", unitStats(), 1, 8, 4);
+  const buffsIn = (s: ReturnType<typeof gameState>) =>
+    s.units[0]!.buffs.map((b) => b.spec.name);
+  const move = (x: number): Move => ({
+    kind: "move",
+    unitId: sniper.id,
+    x,
+    y: 0,
+  });
+  const start = (ap: number) =>
+    gameState([sniper, enemy], { ap, activePlayer: 0 });
+
+  deepEqual(buffsIn(applyMove(start(2), move(1))), [], "not mid-turn");
+  // The move that ends the turn takes the old one off before the new one.
+  deepEqual(buffsIn(applyMove(start(1), move(1))), ["tf2a-snipeBuff"]);
+
+  let state = applyMove(start(3), { kind: "endTurn" });
+  deepEqual(buffsIn(state), ["tf2a-snipeBuff"]);
+  state = applyMove(state, { kind: "endTurn" });
+  deepEqual(buffsIn(state), ["tf2a-snipeBuff"], "through the other's turn");
+
+  const { state: moved, events } = applyMoveVerbose(state, move(1));
+  deepEqual(buffsIn(moved), []);
+  deepEqual(events, [
+    { type: "buffConsumed", unitId: sniper.id, buffName: "tf2a-snipeBuff" },
+  ]);
 });
