@@ -584,8 +584,8 @@
 
       /* Two levels, the sections over the shop exterior and Uniform Colors
          over the color-selector interior (client/src/customize.ts). Its own
-         rules throughout, with the same top bar art and sizes as the
-         challenge menu's. */
+         rules throughout, with the same top bar art, title and button sizes
+         as the games screen's. */
       .customize-screen {
         background-image: url("HeroAcademySteam/data/UI/GiftShopScreen.jpg");
         background-size: 100% 100%;
@@ -613,12 +613,14 @@
         background-size: 100% 100%;
       }
 
+      /* The games screen's title box, clear of the buttons: it's over them,
+         and would take their presses. */
       .customize-title {
         position: absolute;
-        left: calc(100 * var(--u));
-        right: calc(100 * var(--u));
-        top: 0;
-        height: calc(66 * var(--u));
+        left: calc((1024 - 568) / 2 * var(--u));
+        top: calc(10 * var(--u));
+        width: calc(568 * var(--u));
+        height: calc(50 * var(--u));
         display: flex;
         align-items: center;
         justify-content: center;
@@ -632,31 +634,47 @@
       }
 
       /* Back and help sit side by side in the bar's top-left corner, the way
-         the original's Customize screens place them. The same 68x75 draw
-         size as the challenge menu's for this 2x asset family. */
+         the original's Customize screens place them: the games screen's back
+         and news, at their size and places - 136x150 -hd art at its own
+         size, where only the plate (x 36 to 100, y 42 to 106 of it) takes a
+         press. */
       .customize-icon {
         position: absolute;
-        top: calc(8 * var(--u));
-        width: calc(68 * var(--u));
-        height: calc(75 * var(--u));
+        top: calc((-38 + 42) * var(--u));
+        width: calc(65 * var(--u));
+        height: calc(65 * var(--u));
+        margin-left: calc(36 * var(--u));
         border: none;
         padding: 0;
         background-color: transparent;
+      }
+      .customize-icon::before {
+        content: "";
+        position: absolute;
+        left: calc(-36 * var(--u));
+        top: calc(-42 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
         background-size: 100% 100%;
         background-repeat: no-repeat;
+        pointer-events: none;
       }
       .customize-back {
-        left: calc(10 * var(--u));
+        left: calc(-4 * var(--u));
+      }
+      .customize-back::before {
         background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
       }
-      .customize-back:active {
+      .customize-back:active::before {
         background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
       }
       .customize-help {
-        left: calc(86 * var(--u));
+        left: calc((-4 + 85) * var(--u));
+      }
+      .customize-help::before {
         background-image: url("HeroAcademySteam/data/UI_HelpButton-hd.png");
       }
-      .customize-help:active {
+      .customize-help:active::before {
         background-image: url("HeroAcademySteam/data/UI_HelpButton_Pressed-hd.png");
       }
 

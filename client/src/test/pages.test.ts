@@ -673,6 +673,64 @@ test("LICENSE is the GNU AGPL v3's own text, unchanged - what GitHub matches to 
   );
 });
 
+test("the Customize screens' back and help are the size of the games screen's back and news, in their places, and the title is clear of them", () => {
+  const css = indexCss();
+  const SAME: [string, string, string[]][] = [
+    [
+      ".customize-icon",
+      ".games-button",
+      ["position", "top", "width", "height", "margin-left", "padding"],
+    ],
+    [
+      ".customize-icon::before",
+      ".games-button::before",
+      [
+        "content",
+        "position",
+        "left",
+        "top",
+        "width",
+        "height",
+        "background-size",
+        "background-repeat",
+        "pointer-events",
+      ],
+    ],
+    [".customize-back", ".games-back", ["left"]],
+    [".customize-help", ".games-news", ["left"]],
+    // Drawn over the buttons, a wider one would take their presses.
+    [
+      ".customize-title",
+      ".games-title",
+      ["position", "left", "top", "width", "height"],
+    ],
+  ];
+  for (const [ours, theirs, properties] of SAME) {
+    for (const property of properties) {
+      const value = css(theirs, property);
+      ok(value, `${theirs} sets ${property}`);
+      equal(css(ours, property), value, `${ours}'s ${property}`);
+    }
+  }
+  equal(css(".customize-title", "right"), "");
+
+  // The same size of art, each button's own, pressed and not.
+  const file = (rule: string) =>
+    css(rule, "background-image").match(/^url\("(.+)"\)$/)![1]!;
+  const news = artSize(file(".games-news::before"));
+  for (const [button, name] of [
+    ["back", "Back"],
+    ["help", "Help"],
+  ]) {
+    const art = file(`.customize-${button}::before`);
+    const pressed = file(`.customize-${button}:active::before`);
+    equal(art, `HeroAcademySteam/data/UI_${name}Button-hd.png`);
+    equal(pressed, `HeroAcademySteam/data/UI_${name}Button_Pressed-hd.png`);
+    deepEqual(artSize(art), news);
+    deepEqual(artSize(pressed), news);
+  }
+});
+
 test("the Customize screens' art - every file their rules, template and customize.ts name - is files serve.py serves", () => {
   const index = readRoot("index.html");
   const start = index.indexOf("/* --- Customize ---");
