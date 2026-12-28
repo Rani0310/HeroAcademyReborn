@@ -1784,6 +1784,8 @@ describe("challenge104 Get Him!", () => {
             [SNIPER, "0,1"],
           ],
           "2,0",
+          {},
+          [SNIPER],
         );
       },
       TF2_SOUNDS_MISSING,

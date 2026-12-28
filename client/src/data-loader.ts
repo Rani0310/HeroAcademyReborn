@@ -130,6 +130,7 @@ export async function loadDatabase(
       canDualWield: hasChild(entityEl, "CanDualWield"),
       ongoing: parseOngoing(entityEl),
       comboCapable: hasChild(entityEl, "ComboCapable"),
+      autoAttach: parseAutoAttach(entityEl, buffs),
     });
   }
   for (const entityEl of children(doc.documentElement, "entity")) {
@@ -168,6 +169,17 @@ function parseBonusRange(entityEl: Element): BonusRange {
     box.yMin = -box.yMax | 0;
   }
   return box;
+}
+
+/** The buff an `<AutoAttach attachProto="...">` gives its unit at its own turn's end (see rules' UnitStats.autoAttach), or null without one. */
+function parseAutoAttach(
+  entityEl: Element,
+  buffs: Map<string, BuffSpec>,
+): BuffSpec | null {
+  const el = entityEl.querySelector(
+    ':scope > AutoAttach[endOfMyTurn="true"][attachProto]',
+  );
+  return el ? (buffs.get(el.getAttribute("attachProto")!) ?? null) : null;
 }
 
 /**
@@ -284,6 +296,7 @@ const STAT_BY_TARGET: Record<string, BuffStatKey> = {
   MaxHitpoints: "maxHitpoints",
   MoveRange: "moveRange",
   Spikes: "spikes",
+  UnmodifiedPower: "unmodifiedPower",
 };
 
 function parseBuffEffects(infoEl: Element): BuffEffect[] {
@@ -339,6 +352,8 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
       return "onAttack";
     case "Move":
       return "onMove";
+    case "ActionOrMoveOrDamage":
+      return "onActionMoveOrDamage";
     default:
       return "never";
   }
@@ -625,6 +640,7 @@ export async function loadPowerups(
         hasChild(entityEl, "ReplaceEquip") || hasChild(entityEl, "MultiEquip"),
       heal: parseItemHeal(entityEl),
       consumedOnUse: !!info && childText(info, "ConsumeType") === "Use",
+      upgradesPuppet: !!info && hasChild(info, "UpgradesPuppet"),
       destroysGearClass:
         entityEl
           .querySelector(":scope > AttackInfo")

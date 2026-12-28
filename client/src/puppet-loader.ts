@@ -802,8 +802,9 @@ export function poseAt(
 ): PuppetPose {
   const clip = puppet.clips[animName] ?? puppet.clips.Idle;
   if (!clip) return [];
+  const from = blend?.puppet ?? puppet;
   const fromClip = blend
-    ? (puppet.clips[blend.name] ?? puppet.clips.Idle)
+    ? (from.clips[blend.name] ?? from.clips.Idle)
     : undefined;
 
   const overrides = activeOverrides(
@@ -903,6 +904,8 @@ export interface ClipBlend {
   name: AnimName;
   t: number;
   weight: number;
+  /** The puppet the clip is from, for a unit that has just changed its look (the TF2 sniper standing up) - sharing its bones. Left out, the one being drawn. */
+  puppet?: AnimatedPuppet;
 }
 
 /**

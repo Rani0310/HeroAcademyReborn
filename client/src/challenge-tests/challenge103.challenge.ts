@@ -785,6 +785,8 @@ describe("challenge103 Teamwork, Please", () => {
             [PYRO, "3,3"],
           ],
           "2,3",
+          {},
+          [SNIPER],
         );
       },
       TF2_SOUNDS_MISSING,

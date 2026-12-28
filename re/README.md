@@ -786,8 +786,9 @@ icon.
 Ported in `rules/src/combat.ts` (`comboCount`'s potion, and
 `resolveAttack` spending a `consume: "onAttack"` buff) and
 `client/src/data-loader.ts` (`SuperCombo`, `ConsumeType Attack`). Not
-ported: ConsumeType Action and its mixes (1, 7-9), which the Windblade's
+ported: ConsumeType Action and its mixes 7 and 8, which the Windblade's
 `swordGirlDebuff` uses; the remake still reads them as never wearing off.
+ActionOrMoveOrDamage (9) is: see "The TF2 sniper's crouch".
 
 ### A puzzle's preplaced gear (confirmed 2026-11-05)
 
@@ -1145,6 +1146,12 @@ win the board; Join Us's doesn't. The win (`FUN_004a0710`) ends the game
 (`FUN_0045bad0`), refreshes the HUD and starts the celebration
 (`FUN_00482260`, which skips knocked-out units). None of those ends the
 turn (`FUN_0045a030`, the EndOfTurn drop) or touches auras.
+
+Probably explained, 2026-12-26, not ported: the EndOfTurn drop also runs at
+the end of the action that spends the last AP (the executor's tail,
+`0x42cc45`-`0x42cc5d`, beside the sniper's crouch below), not only at the
+turn's end. A winning blow on the last AP would take the wisps with it. The
+remake drops them only as the turn ends.
 
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 
@@ -1552,10 +1559,8 @@ Ported in `rules/src/queries.ts` (`effectiveMoveRange`),
 `rules/src/moves.ts` (`applyMoveVerbose` spending a `consume: "onMove"`
 buff), the client's `game-controller.ts` (`#move`, the same) and
 `client/src/data-loader.ts` (target `MoveRange`, ConsumeType `Move`). Not
-ported: ActionOrMove and ActionOrMoveOrDamage (7, 9). Only the TF2
-sniper's `tf2a-snipeBuff` (UnmodifiedPower +250) is 9, and it goes on
-through his `<AutoAttach endOfMyTurn="true">`, which the remake doesn't
-have either.
+ported: ActionOrMove (7). ActionOrMoveOrDamage (9) is only the TF2
+sniper's (see "The TF2 sniper's crouch").
 
 ### Spike armor (confirmed 2026-11-12)
 
@@ -1654,10 +1659,90 @@ Ported in `rules/src/queries.ts` `inAttackReach()` (used by
 `computeAttackTargets()`, keeping the remake's MinRange floor under
 both), `client/src/sides.ts` `computeBlockedTargets()` and the reticle
 choice in `client/src/game-controller.ts`. Heals don't go through this
-check at all (see "A heal's reach" below). Not
-ported: the crouch ("crouched attacks do bonus damage", the
-`tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn).
-His `assaultBoost` is ported (see "The assault boost").
+check at all (see "A heal's reach" below). His `assaultBoost` has its own
+section ("The assault boost"), and so does his crouch, next.
+
+### The TF2 sniper's crouch (confirmed 2026-12-26)
+
+"Crouched attacks do bonus damage." `tf2a-sniper` has `<AutoAttach
+attachProto="tf2a-snipeBuff" endOfMyTurn="true" endOfOpponentTurn="false"/>`
+and a second puppet, `TF2-SniperCrouched`, as its `<Upgrade>`. The buff is a
+`modifyStat` on `UnmodifiedPower`, +250 absolute, with `<UpgradesPuppet/>`
+and ConsumeType ActionOrMoveOrDamage. Read from raw disassembly of the Steam
+build:
+
+- **The tag** is parsed at `0x49074b`-`0x4907cc`: the buff at EntityTypeInfo
+  `+0x1e8`, `endOfMyTurn` `+0x1ec`, `endOfOpponentTurn` `+0x1ed`.
+- **When it goes on.** In two places:
+  - The action that spends the last AP. The executor's tail
+    (`0x42cc12`-`0x42cc42`) runs `FUN_004570c0` on each unit when the
+    action cost something. It attaches while the player's AP is 1 and the
+    action's cost is 1, and the AP is only taken after the executor returns
+    (`0x44418b`). So he's down before the turn is sent, and an undo of that
+    action takes it back.
+  - The turn's end, `FUN_0045a030`, for a turn ended with AP left:
+    `FUN_0045a510`, after the bodies expire and the charges refill and
+    before the EndOfTurn drop.
+
+  Either way not on a unit that still has it (`FUN_0044bb10`), nor a
+  knocked-out one, so it never stacks.
+- **The 250.** `FUN_0044bde0` sums effect target 17 over the unit's buffs,
+  from 0. Its only caller is the attack resolver (`0x446d51`), which adds it
+  to the hit's flat bonus, with the axe thrower's cut-down and the Shaolin's
+  combo, for each unit hit. So the scroll's x3, the melee/ranged multiplier
+  and his `assaultBoost` don't scale it: 300 on a crystal, not 175. The
+  target's Defense does take its share. It isn't in his Power, so it doesn't
+  make a big attack.
+- **When it comes off** (ConsumeType 9):
+  - his own attack, whatever it hits (`FUN_0044e890`; a heal or an ally
+    ability would too, but he has neither);
+  - his own move, or a push that moves him (`FUN_0044e9b0`, `0x4488f7` and
+    `0x450d25`);
+  - a hit on him, even one his Defense takes all of, but not one a shield
+    eats (`FUN_00448a70`, `0x448e30`-`0x448e60`).
+- **Going down.** The attach is an Equip action nested in the one before it,
+  played once that one is done (`0x42a96d`). `FUN_0043fae0` plays the
+  buff's `EquipAnim`, `Ability` (0.667s), on the standing puppet with a
+  0.15s blend in (`0x43fb5a`). Its `<BlendAnimFromEquip>` is empty (-1), so
+  nothing follows and he holds the last frame until the equip is done, 0.95s
+  in all. Then `FUN_0042ab20` swaps in the crouched puppet with a 0.15s
+  blend to its Idle.
+- **Getting up.** The action that spends it plays on the crouched puppet,
+  whose Attack and AttackBig are `AtkKneeling01`. He takes the standing one
+  as that action finishes, with the same 0.15s blend, and gets up on it:
+  the buff's `UnequipAnim`, `Ability2` (`AbilityKneeling01`, 0.667s, his
+  hips rising from 33 to 42). The buff-removal routine stores the type of
+  what it takes off in the unit's record (`FUN_0044c630`, `0x44c6a5` →
+  `+0x94`), and `FUN_0042ab20` plays that type's `UnequipAnim` right after
+  the swap (`0x42abeb` → `FUN_00440010`), with a 0.15s blend in.
+  - Every way of losing the crouch goes through that routine, so he gets up
+    after his own shot or walk as after a hit or a push. A unit in state 9
+    (knocked out) doesn't (`0x44006a`).
+  - `BlendAnimFromEquip` is empty (-1), so nothing follows the clip
+    (`0x497bbf`), and it isn't a loop: he holds its last frame until
+    something else gives him a clip.
+  - Corrected 2026-12-27: this said the clip never plays. The user saw it
+    in the original.
+
+The remake differs in four places:
+
+- A flinch or a shove still going as the action finishes plays out first,
+  and he gets up after it. The original cuts it short.
+  A blow that comes while he's getting up leaves him at it until it lands
+  (`UnitAnim.playsOn`).
+- Once up, he blends back into his idle rather than holding the last frame.
+- When the action that ends the crouch also ends the game, he goes straight
+  to his celebration.
+- An action that wins a challenge on the last AP doesn't bring the crouch,
+  because the celebration starts then. How the original orders the two
+  isn't traced.
+
+Ported in `rules/src/buffs.ts` (`attachTurnEndBuffs`, `unmodifiedPower`,
+`consumeMoveBuffs`), `rules/src/combat.ts` (`resolveHits`, `resolveAttack`,
+`pushedOut`), `rules/src/moves.ts` (the turn's end), the client's
+`data-loader.ts` (`AutoAttach`, `UpgradesPuppet`, target `UnmodifiedPower`)
+and `game-controller.ts` (`#finishAction`, `#crouch`, `#kneel`,
+`#changeLook`). Not ported: `endOfOpponentTurn`, which no shipped unit sets.
 
 ### The TF2 pyro's pierce (confirmed 2026-10-26)
 
@@ -2197,9 +2282,8 @@ Ported in `rules/src/soul-leech.ts` (the constants and the cap),
 `rules/src/combat.ts` `resolveAttack()`/`applyAttackResult()` (stomp, max
 HP, heal), `rules/src/buffs.ts` `effectiveStat()` (Power), and the client:
 `#attack` (Consume clip, stomp visuals, the tier swap after the clip and
-the Ability that follows), `#unitPuppet` (the tier, from the consume count
-only), `deploy-targets.ts` `unitDeployTiles()` and `#deploy` (Birth and
-WraithSpawn01). Not ported: bloodrage and `UpgradesPuppet` levels, the
+the Ability that follows), `#puppetLevel` (the tier), `deploy-targets.ts` `unitDeployTiles()` and `#deploy` (Birth and
+WraithSpawn01). Not ported: the
 possible 0.2s Death delay on a deploy stomp (the remake stomps at once), the
 plain `Deploy` clip for every other unit, and leech's `FUN_0044e260`
 multiplier.
@@ -3772,8 +3856,9 @@ hpMultiplier="1.0"/>`. Used by The Fast Lane (515), Game Over, Man!
   When the action finishes, `FUN_0042ab20` gives the record's `+0x94`
   gear to `FUN_00440010`. That plays the gear's `UnequipAnim` (`+0x290`)
   unless the unit is in state 9, and resets its equip-category look.
-  The only shipped `UnequipAnim` is on the sniper's `snipeBuff`, a buff,
-  which `+0x94` never holds.
+  The only shipped `UnequipAnim` is on the sniper's `snipeBuff` (see "The
+  TF2 sniper's crouch"). `FUN_0044c630` puts a buff's type in `+0x94` too,
+  as it takes one off.
 - **Afterwards** it's a tile like any other, deployed for its own price.
   It's the same entity, so it keeps its bonus max HP and consumed souls.
   The record's after fraction (`FUN_0042d270`) is now its full HP over

@@ -329,14 +329,32 @@ export function moved(
  * out-of-AP note and an arrow at the wheel. A tap on the wheel takes the
  * last move back, and them with it; the last unit moving again (to
  * `again`) brings them back; a hold takes back the whole turn. A hurt unit
- * rests in the clip `rests` gives it (see moved()).
+ * rests in the clip `rests` gives it (see moved()). The TF2 snipers in
+ * `crouching` kneel once a move has spent the last point.
  */
 export async function runsOutOfActionPoints(
   board: Board,
   moves: [string, string][],
   again: string,
   rests: Record<string, AnimName> = {},
+  crouching: string[] = [],
 ): Promise<void> {
+  /** The move that spends the last point: the snipers kneel (Ability) after it, the mover itself between its walk and its rest. */
+  const spent = (expected: Step) => {
+    const clips = { ...expected.clips };
+    for (const sniper of crouching) {
+      clips[sniper] = [
+        ...(clips[sniper] ?? []).slice(0, -1),
+        "Ability",
+        "IdleFull",
+      ];
+    }
+    return { ...expected, clips, note: OUT_OF_AP, arrow: AT_THE_WHEEL };
+  };
+  /** Taking that move back stands them up again: at rest, in their other look. */
+  const upAgain = Object.fromEntries(
+    crouching.map((sniper): [string, AnimName[]] => [sniper, ["IdleFull"]]),
+  );
   const at = new Map<string, string>();
   const tileOf = (unit: string) => at.get(unit) ?? startOf(unit);
   let last = { unit: "", from: "", to: "" };
@@ -345,7 +363,7 @@ export async function runsOutOfActionPoints(
     const expected = moved(unit, to, 4 - i, from, rests[unit]);
     deepEqual(
       await board.act(`${unit} moves to ${to}`),
-      i < 4 ? expected : { ...expected, note: OUT_OF_AP, arrow: AT_THE_WHEEL },
+      i < 4 ? expected : spent(expected),
     );
     at.set(unit, to);
     last = { unit, from, to };
@@ -353,22 +371,22 @@ export async function runsOutOfActionPoints(
   deepEqual(await board.wheel(), {
     ...step(0, {
       units: { [last.unit]: { at: [last.to, last.from] } },
+      clips: upAgain,
       sounds: [WHEEL],
     }),
     ap: [0, 1],
   });
-  deepEqual(await board.act(`${last.unit} moves to ${again}`), {
-    ...moved(last.unit, again, 0, last.from, rests[last.unit]),
-    note: OUT_OF_AP,
-    arrow: AT_THE_WHEEL,
-  });
+  deepEqual(
+    await board.act(`${last.unit} moves to ${again}`),
+    spent(moved(last.unit, again, 0, last.from, rests[last.unit])),
+  );
   at.set(last.unit, again);
   const allBack: Step["units"] = {};
   for (const [unit, now] of at) {
     if (now !== startOf(unit)) allBack[unit] = { at: [now, startOf(unit)] };
   }
   deepEqual(await board.wheel(true), {
-    ...step(0, { units: allBack, sounds: [WHEEL] }),
+    ...step(0, { units: allBack, clips: upAgain, sounds: [WHEEL] }),
     ap: [0, 5],
   });
 }

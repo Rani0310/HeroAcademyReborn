@@ -82,6 +82,8 @@ export interface PowerupInfo {
   heal: { amount: number; reviveFraction: number } | null;
   /** `<ConsumeType>Use</ConsumeType>`: used up the moment it's applied, never left on the unit (the potion, the charge). */
   consumedOnUse: boolean;
+  /** `<BuffInfo><UpgradesPuppet/>`: a unit carrying it is drawn with the next of its type's `<Upgrade>` puppets (the TF2 sniper's crouch) - see game-controller.ts's #puppetLevel. */
+  upgradesPuppet: boolean;
   /** `<AttackInfo DestroyInventoryClass="...">`: the `itemClass` of gear a hit on a unit destroys (the Pulverizer's "Gear: Armor"), or null. */
   destroysGearClass: string | null;
   /** `<TransferToAllies>`: the share of its blast's damage a power hands to the caster's side (Soul Harvest), or null. */

@@ -20,6 +20,7 @@ import {
   gameSettings,
   buffSpec,
   armorSpec,
+  snipeBuff,
 } from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
 import type { AttackSpec, BuffSpec } from "../types.js";
@@ -5672,4 +5673,153 @@ test("DiesWithCaster: in a blast, a shield whose engineer fell to an earlier hit
     [true, 1000, 1, 1],
   );
   equal(spent.applied(), 0);
+});
+
+// --- the TF2 sniper's crouch -----------------------------------------------
+
+/** A crouched TF2 sniper at 0,2: 100 Power. */
+const crouchedSniper = (attack: Partial<AttackSpec> = {}) => {
+  const sniper = createUnit(
+    "tf2a-sniper",
+    unitStats({ power: 100, minRange: 1, maxRange: 9, hitpoints: 650, attack }),
+    0,
+    0,
+    2,
+  );
+  sniper.buffs.push({ spec: snipeBuff, sourceUnitId: sniper.id });
+  return sniper;
+};
+const crouchGone = (unitId: number) => ({ unitId, buffName: "tf2a-snipeBuff" });
+
+test("the sniper's crouch: its next attack does 250 more and spends it, so the one after does its own", () => {
+  const sniper = crouchedSniper();
+  const target = createUnit("t", unitStats({ hitpoints: 2000 }), 1, 5, 2);
+  const state = gameState([sniper, target]);
+  const first = resolveAttack(state, sniper.id, target.id);
+  equal(first.hits[0]!.damage, 350);
+  deepEqual(first.consumed, [crouchGone(sniper.id)]);
+  applyAttackResult(state, first);
+  equal(resolveAttack(state, sniper.id, target.id).hits[0]!.damage, 100);
+});
+
+test("the sniper's crouch: the 250 is added whole - no scroll, ranged multiplier or assault boost scales it - and Defense takes its share", () => {
+  const scroll = buffSpec({
+    name: "scroll",
+    effects: [
+      { kind: "modifyStat", stat: "power", mode: "multiply", value: 3 },
+    ],
+    consume: "onPowerAction",
+  });
+  const shot = (
+    attack: Partial<AttackSpec>,
+    target: Partial<Parameters<typeof unitStats>[0]>,
+    scrolled = false,
+  ) => {
+    const sniper = crouchedSniper(attack);
+    if (scrolled) sniper.buffs.push({ spec: scroll, sourceUnitId: sniper.id });
+    const enemy = createUnit(
+      "t",
+      unitStats({ hitpoints: 5000, ...target }),
+      1,
+      5,
+      2,
+    );
+    return resolveAttack(gameState([sniper, enemy]), sniper.id, enemy.id)
+      .hits[0]!.damage;
+  };
+  equal(shot({}, {}, true), 100 * 3 + 250);
+  equal(shot({ rangedDamageMultiplier: 2 }, {}), 100 * 2 + 250);
+  equal(shot({ assaultBoost: 0.5 }, { victoryUnit: true }), 50 + 250);
+  equal(shot({}, { defense: 20 }), 350 * 0.8);
+});
+
+test("the sniper's crouch: a hit on it ends it - one its Defense takes all of too, but not one a shield eats", () => {
+  const hitOn = (defense: number, shielded = false) => {
+    const sniper = crouchedSniper();
+    sniper.stats.defense = defense;
+    if (shielded) {
+      sniper.buffs.unshift({
+        spec: buffSpec({
+          name: "shield",
+          effects: [{ kind: "barrier", value: 1 }],
+          consume: "triggered",
+        }),
+        sourceUnitId: sniper.id,
+      });
+    }
+    const enemy = createUnit("e", unitStats({ power: 200 }), 1, 1, 2);
+    const state = gameState([sniper, enemy]);
+    applyAttackResult(state, resolveAttack(state, enemy.id, sniper.id));
+    return sniper.buffs.map((b) => b.spec.name);
+  };
+  deepEqual(hitOn(0), []);
+  deepEqual(hitOn(100), []);
+  deepEqual(hitOn(0, true), ["tf2a-snipeBuff"]);
+});
+
+test("the sniper's crouch: a push that moves it unhurt ends it - a cast's or the chieftain's pull - and one that can't leaves it", () => {
+  const shield = buffSpec({
+    name: "shield",
+    effects: [{ kind: "barrier", value: 1 }],
+    consume: "triggered",
+  });
+  /** A shielded, crouched sniper of the side being pushed, at `x`. */
+  const shielded = (x: number) => {
+    const sniper = createUnit("tf2a-sniper", unitStats(), 1, x, 2);
+    sniper.buffs.push(
+      { spec: shield, sourceUnitId: sniper.id },
+      { spec: snipeBuff, sourceUnitId: sniper.id },
+    );
+    return sniper;
+  };
+  const blast = (sniper: ReturnType<typeof shielded>) =>
+    resolveAreaCast(
+      gameState([sniper]),
+      { x: 4, y: 2 },
+      {
+        casterPlayer: 0,
+        power: 100,
+        damageType: "Magic",
+        aoeRadius: 10,
+        aoeUsesGridDistance: false,
+        aoeFriendlyFire: false,
+        knockback: 2,
+        attachOnHit: [],
+      },
+    );
+  const spent = (id: number) => ({ unitId: id, buffName: "shield" });
+
+  const pushed = shielded(5);
+  const swept = blast(pushed);
+  deepEqual(swept.consumed, [spent(pushed.id), crouchGone(pushed.id)]);
+  deepEqual(swept.events.at(-1), {
+    type: "buffConsumed",
+    ...crouchGone(pushed.id),
+  });
+
+  const atEdge = shielded(8);
+  deepEqual(blast(atEdge).consumed, [spent(atEdge.id)]);
+
+  const chieftain = createUnit(
+    "chieftain",
+    unitStats({
+      power: 200,
+      maxRange: 2,
+      attack: { knockback: -1, magnetRange: 2 },
+    }),
+    0,
+    3,
+    2,
+  );
+  const drawn = shielded(5);
+  const pulled = resolveAttack(
+    gameState([chieftain, drawn]),
+    chieftain.id,
+    drawn.id,
+  );
+  deepEqual(
+    pulled.pulled.map((p) => p.to),
+    [{ x: 4, y: 2 }],
+  );
+  deepEqual(pulled.consumed, [spent(drawn.id), crouchGone(drawn.id)]);
 });

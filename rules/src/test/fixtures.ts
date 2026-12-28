@@ -143,6 +143,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     canDualWield: false,
     ongoing: null,
     comboCapable: false,
+    autoAttach: null,
     ...rest,
     attack: {
       knockback: 0,
@@ -220,3 +221,12 @@ export function gameState(
     ...over,
   };
 }
+
+/** The TF2 sniper's crouch, `tf2a-snipeBuff`. */
+export const snipeBuff = buffSpec({
+  name: "tf2a-snipeBuff",
+  effects: [
+    { kind: "modifyStat", stat: "unmodifiedPower", mode: "add", value: 250 },
+  ],
+  consume: "onActionMoveOrDamage",
+});

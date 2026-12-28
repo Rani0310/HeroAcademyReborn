@@ -12,9 +12,13 @@ export type StatKey = "power" | "defense" | "resist";
  * how far it moves (`target="MoveRange"`, effect target 16 - the
  * sandvich's +2; see queries.ts effectiveMoveRange), or how much of a
  * hit it sends back (`target="Spikes"`, effect target 11 - the spike
- * armor's 33; see queries.ts spikesFraction).
+ * armor's 33; see queries.ts spikesFraction), and `unmodifiedPower` is
+ * damage its attacks add on top of their Power (`target="UnmodifiedPower"`,
+ * effect target 17 - the sniper's crouch's 250; see buffs.ts
+ * unmodifiedPower).
  */
-export type BuffStatKey = StatKey | "maxHitpoints" | "moveRange" | "spikes";
+export type BuffStatKey =
+  StatKey | "maxHitpoints" | "moveRange" | "spikes" | "unmodifiedPower";
 
 /**
  * One line of a buff's effect. `modifyStat` bends a base stat (all `add`
@@ -50,6 +54,11 @@ export type BuffEffect =
  *   combo potion; see combat.ts resolveAttack)
  * - `onMove` - after the wearer's next move of its own, not a knockback
  *   (the sandvich; see moves.ts applyMoveVerbose)
+ * - `onActionMoveOrDamage` - after the wearer's next attack, whatever it
+ *   hits, or when it's next moved, by itself or a push, or hurt (the
+ *   sniper's crouch, `ActionOrMoveOrDamage`, 9). The original's heal and
+ *   ally ability spend it too (FUN_0044e890), which the one unit that ever
+ *   carries it can't use
  * - `never` - stays until removed some other way (or the ConsumeType
  *   isn't one the engine handles yet)
  */
@@ -61,6 +70,7 @@ export type BuffConsume =
   | "endOfTurn"
   | "onAttack"
   | "onMove"
+  | "onActionMoveOrDamage"
   | "never";
 
 /**
@@ -745,6 +755,14 @@ export interface UnitStats {
    * comboCount).
    */
   comboCapable: boolean;
+  /**
+   * `<AutoAttach attachProto="..." endOfMyTurn="true">` (`+0x1e8`/`+0x1ec`,
+   * parsed at 0x49074b; only the TF2 sniper's `tf2a-snipeBuff`): the buff
+   * the unit gives itself as its own side's turn ends - see buffs.ts
+   * attachTurnEndBuffs. Null for every other type. No shipped unit sets
+   * `endOfOpponentTurn`, so that isn't modelled.
+   */
+  autoAttach: BuffSpec | null;
 }
 
 export interface GameSettings {

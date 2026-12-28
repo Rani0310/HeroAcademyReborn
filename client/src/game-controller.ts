@@ -40,12 +40,13 @@ import {
   applyStartingHealth,
   maxHpOf,
   stompUnder,
-  consumeBuffs,
+  consumeMoveBuffs,
   apForStomp,
   resolveItemHeal,
   assaultSquareCount,
   refillCharges,
   expireBodies,
+  attachTurnEndBuffs,
   dropEndOfTurnBuffs,
   noteAction,
   winnerOf,
@@ -271,6 +272,10 @@ interface UnitAnim {
   then?: AnimName;
   /** Cross-fades in from the clip showing as it starts, and out into whatever follows it - see CLIP_BLEND_SECONDS. */
   blend?: boolean;
+  /** A sniper getting up only (#changeLook): it goes on until a clip scheduled since has started, rather than dropping back to rest to wait for it. */
+  playsOn?: boolean;
+  /** The clip that's playing on while this one waits to start - see playsOn. */
+  meanwhile?: UnitAnim;
 }
 
 /**
@@ -285,6 +290,8 @@ interface ClipFade {
   t: number;
   loop?: boolean;
   startMs: number;
+  /** The puppet it's from, if the unit has changed its look since - see #changeLook. */
+  puppet?: AnimatedPuppet;
 }
 
 /**
@@ -1554,10 +1561,37 @@ export class GameController {
    * wraith whose rules state has already climbed a tier. The original only
    * swaps the puppet once its Consume clip has finished (a CCCallFuncND
    * after it in one CCSequence, FUN_0042d720 at 0x42e3dd) - see #attack().
+   * Likewise for a unit an action enraged or calmed, until that action
+   * finishes (#showBloodrage), and for a crouched sniper an action makes
+   * stand up: `atMs` is Infinity while the action is being worked out,
+   * then when it gets up (#finishAction).
    */
-  #tierSwaps: Map<number, { tier: number; atMs: number }> = new Map();
-  // ...and for a unit an action enraged or calmed, until that action
-  // finishes - see #showBloodrage.
+  #tierSwaps: Map<
+    number,
+    {
+      tier: number;
+      atMs: number;
+      /** The puppet it then cross-fades out of (see #changeLook). With none, it just changes. */
+      from?: AnimatedPuppet;
+    }
+  > = new Map();
+  /**
+   * Per unit id: a TF2 sniper on its way down into its crouch - when it
+   * starts to kneel, when it's down and takes its crouched look, and the
+   * standing puppet it kneels on; `kneeling` once a frame has shown it
+   * start. Gone once it's down. See #kneel.
+   */
+  #crouches: Map<
+    number,
+    {
+      kneelMs: number;
+      downMs: number;
+      from: AnimatedPuppet;
+      kneeling: boolean;
+    }
+  > = new Map();
+  /** #animMs when the latest action is done, whatever kind it was, its trains and all - see #finishAction. */
+  #actionDoneMs = 0;
   /** settings.xml's `<Aura>` table (effect puppet + z-order + offset per status). */
   #auras: Map<string, AuraInfo>;
   /** Loaded aura effect puppet per aura type ("KnockedOut", "Weaken", ...) - shared across every unit carrying that status, populated by start(). */
@@ -3175,13 +3209,12 @@ export class GameController {
         }
       }),
       // Only a type whose tier can actually climb needs its upgrades: a
-      // wraith's, by consuming, and a Tribe unit's, enraged (#puppetLevel).
-      // TF2's UpgradesPuppet buffs also raise it in the original, but
-      // aren't ported, so their upgrade art would never show.
+      // wraith's, by consuming, a Tribe unit's, enraged, and the TF2
+      // sniper's, crouched (#puppetLevel).
       ...Array.from(typeNames)
         .filter((typeName) => {
           const stats = this.#database.get(typeName);
-          return stats?.soulLeech || stats?.bloodrage;
+          return stats?.soulLeech || stats?.bloodrage || stats?.autoAttach;
         })
         .map(async (typeName) => {
           const paths = this.#puppetUpgrades.get(typeName) ?? [];
@@ -3518,6 +3551,7 @@ export class GameController {
     ];
 
     for (const unit of units) {
+      this.#changeLook(unit);
       const puppet = this.#unitPuppet(unit);
       const drag = this.#trainDrags.find((d) => d.unit === unit);
       let animName: AnimName | undefined;
@@ -5336,14 +5370,15 @@ export class GameController {
    * Ends the player's turn to send it, as the original's end of a turn does
    * (0x45a030, behind Submit's confirmation): their bodies whose time is
    * up leave the board (#expireBodies), their units' charges grow
-   * back (rules' refillCharges), the turn's combo debuffs come off (rules'
-   * dropEndOfTurnBuffs), and there's nothing left to undo. Answers with the
+   * back (rules' refillCharges), their snipers crouch (#crouch), the
+   * turn's combo debuffs come off (rules' dropEndOfTurnBuffs), and there's nothing left to undo. Answers with the
    * turn: the rack as it stands, the tiles that went back into the chest
    * through the door, the board, and what the turn did (#turnActions).
    */
   endTurnToSend(): Turn {
     this.#expireBodies();
     refillCharges(this.game, this.game.activePlayer);
+    this.#crouch();
     dropEndOfTurnBuffs(this.game);
     noteAction(this.game, null);
     this.history.length = 0;
@@ -5572,15 +5607,22 @@ export class GameController {
    * - the original starts the turn there (0x457e00), and puts the dock, the
    * door, the wheel and Submit back (0x484040). The bodies the turn's end
    * took off (#expiredBy) play their Death as they fade out, as they did
-   * on the sender's board (#expireBodies).
+   * on the sender's board (#expireBodies), and the snipers that crouched
+   * at it, their player having AP left, kneel (#crouch).
    */
   #endReplay(): void {
     const { end } = this.#replay!;
     this.#replay = null;
     this.#fastForwardPressed = false;
     const expired = this.#expiredBy(end);
+    const crouched = new Set(
+      this.game.units.filter((u) => this.#crouched(u)).map((u) => u.id),
+    );
     this.loadBoard(end);
     this.#fadeExpired(expired);
+    for (const unit of this.game.units) {
+      if (this.#crouched(unit) && !crouched.has(unit.id)) this.#kneel(unit);
+    }
     // A finished game's ending waited for this (endMatch).
     if (this.#matchEnding) this.game.gameOver = this.#matchEnding;
   }
@@ -5664,6 +5706,7 @@ export class GameController {
     });
     this.#actionEndsMs =
       this.#animMs + bannerShownSeconds(SWAP_BANNER_SECONDS) * 1000;
+    this.#finishAction();
   }
 
   /**
@@ -5672,7 +5715,8 @@ export class GameController {
    * turn left it - to wait for. The whole of each plays (the user's call,
    * 2026-11-16): the original moves on at an action's own done
    * (#actionEndsMs, re/README.md "The replay") while what it set off may
-   * still be going. So: that done; nothing still going down (#stillDying);
+   * still be going. So: that done; no sniper still kneeling (#crouch);
+   * nothing still going down (#stillDying);
    * no unit in a clip (#inClip); no damage or heal number still floating
    * (FLYOUT_SECONDS from its hit), no health bar still up from a change
    * (HEALTH_BAR_SHOWN_SECONDS), no spell or entrance effect still playing,
@@ -5683,6 +5727,9 @@ export class GameController {
   #settled(): boolean {
     if (this.#actionEndsMs !== null && this.#animMs < this.#actionEndsMs) {
       return false;
+    }
+    for (const { downMs } of this.#crouches.values()) {
+      if (this.#animMs < downMs) return false;
     }
     if (this.#stillDying()) return false;
     if (
@@ -5893,6 +5940,19 @@ export class GameController {
     /** Mid-hop only - how high the unit is and how far it has spun, see hit-reaction.ts's arcingHop. */
     hop?: { lift: number; spin: number };
   } {
+    // Kneeling, and holding there until it's down (#crouch).
+    const crouch = this.#crouches.get(unit.id);
+    if (crouch && animMs >= crouch.kneelMs && animMs < crouch.downMs) {
+      return {
+        name: "Ability",
+        localT: Math.min(
+          (animMs - crouch.kneelMs) / 1000,
+          clipDuration(puppet, "Ability"),
+        ),
+        pos: null,
+        startMs: crouch.kneelMs,
+      };
+    }
     const anim = this.#animState.get(unit.id);
     if (anim) {
       const elapsed = (animMs - anim.startMs) / 1000;
@@ -6032,6 +6092,17 @@ export class GameController {
         // is going to shove it.
         const flinch = this.#earlierFlinchAt(unit, puppet, animMs);
         if (flinch) return { ...flinch, pos: anim.from ?? null };
+        // A sniper getting up goes on until this lands. Played as if it
+        // were all there is, so it ends, and fades out, as it always does.
+        if (anim.meanwhile) {
+          this.#animState.set(unit.id, anim.meanwhile);
+          const shown = this.#currentAnim(unit, puppet, animMs);
+          const { startMs } = this.#animState.get(unit.id) ?? {};
+          this.#animState.set(unit.id, anim);
+          if (startMs !== undefined) {
+            return { ...shown, startMs, pos: anim.from ?? null };
+          }
+        }
         // Scheduled to start later (e.g. Damaged/KnockedOut waiting on the
         // attacker's impact frame, see #attack) - not finished, just not
         // begun yet. Until it does, the unit holds the stance it was
@@ -6098,7 +6169,7 @@ export class GameController {
   /**
    * The clip `unit` is cross-fading out of at `animMs` (see #clipFades), for
    * poseAt. None once CLIP_BLEND_SECONDS have gone, or once the unit has
-   * been given another clip since the fade began: a clip played with no
+   * started another clip since the fade began: a clip played with no
    * blend ends a fade still running, as the original's FUN_00499410 does
    * when handed none (0x49948c).
    */
@@ -6110,18 +6181,23 @@ export class GameController {
     const fade = this.#clipFades.get(unit.id);
     if (!fade) return null;
     const elapsed = (animMs - fade.startMs) / 1000;
+    const from = fade.puppet ?? puppet;
     const anim = this.#animState.get(unit.id);
-    const replaced = anim !== undefined && anim.startMs > fade.startMs;
+    const replaced =
+      anim !== undefined &&
+      anim.startMs > fade.startMs &&
+      anim.startMs <= animMs;
     if (elapsed >= CLIP_BLEND_SECONDS || replaced) {
       this.#clipFades.delete(unit.id);
       return null;
     }
-    const duration = clipDuration(puppet, fade.name);
+    const duration = clipDuration(from, fade.name);
     const t = fade.t + elapsed;
     return {
       name: fade.name,
       t: fade.loop && duration > 0 ? t % duration : t,
       weight: 1 - elapsed / CLIP_BLEND_SECONDS,
+      puppet: from,
     };
   }
 
@@ -6410,6 +6486,7 @@ export class GameController {
         startMs: this.#animMs,
       });
     }
+    const current = this.#animState.get(unit.id);
     this.#animState.set(unit.id, {
       name,
       startMs: this.#animMs + delaySeconds * 1000,
@@ -6420,6 +6497,12 @@ export class GameController {
       facingTargetX,
       then,
       blend,
+      // One still waiting for its turn passes on what was playing.
+      meanwhile: current?.playsOn
+        ? current
+        : current && current.startMs > this.#animMs
+          ? current.meanwhile
+          : undefined,
     });
   }
 
@@ -6533,7 +6616,8 @@ export class GameController {
    * refillHand) - refreshes AP,
    * takes the side's bodies whose time is up off (#expireBodies), tops
    * the side's units back up to full charges (rules' refillCharges - a
-   * Barbed Crystal grows its thorns back), takes the turn's Shaolin combo
+   * Barbed Crystal grows its thorns back), has its snipers crouch
+   * (#crouch), takes the turn's Shaolin combo
    * debuffs off (rules' dropEndOfTurnBuffs) and drops the undo history (a
    * finished turn can't be taken back).
    *
@@ -6557,6 +6641,7 @@ export class GameController {
     this.game.ap = this.game.settings.actionPointsPerTurn;
     this.#expireBodies();
     refillCharges(this.game, this.game.activePlayer);
+    this.#crouch();
     dropEndOfTurnBuffs(this.game);
     // A new turn starts a new list of actions.
     noteAction(this.game, null);
@@ -6659,6 +6744,7 @@ export class GameController {
     this.ui.log(
       `${swapped} goes into the door. AP: ${this.game.ap} (replaced when the turn ends)`,
     );
+    this.#finishAction();
     this.#refresh();
     return true;
   }
@@ -6754,6 +6840,8 @@ export class GameController {
     // Seen afresh, the original's unanimated rebuild: the wisps just circle.
     this.#countedAuras.clear();
     this.#tierSwaps.clear();
+    this.#crouches.clear();
+    this.#actionDoneMs = 0;
     this.#fadingBodies.length = 0;
     this.#teleports.clear();
     this.#smokePuffs.length = 0;
@@ -7008,6 +7096,8 @@ export class GameController {
     // Affordable: a tile is only readied (or dragged) with the AP to deploy
     // it, and every other action drops the readied tile.
     const cost = this.#deployCost(typeName);
+    /** How long a unit's entrance takes; an item sets #actionEndsMs itself. */
+    let entranceSeconds = 0;
 
     const info = this.#powerups.get(typeName);
     if (info?.deployTarget === "unit") {
@@ -7096,19 +7186,21 @@ export class GameController {
       // Its record is done as its entrance is: the clip alongside the pop
       // (0x449c45), then the "done" call.
       const puppet = this.#unitPuppet(unit);
+      entranceSeconds = Math.max(
+        puppet ? clipDuration(puppet, entrance) : 0,
+        DEPLOY_POP_SECONDS,
+      );
       this.#sendTrains(
         before,
         { actorId: unit.id, kind: "other", targetId: null, events: [] },
-        Math.max(
-          puppet ? clipDuration(puppet, entrance) : 0,
-          DEPLOY_POP_SECONDS,
-        ),
+        entranceSeconds,
       );
     }
 
     this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers();
+    this.#finishAction(entranceSeconds);
   }
 
   /** Snapshots for undo, removes hand slot `handIndex`, and spends `cost` AP - the bookkeeping every #deploy() branch shares regardless of what the item actually does - deploying its tile onto `x`,`y`. */
@@ -7604,9 +7696,145 @@ export class GameController {
     }
   }
 
-  /** The original's puppet level (FUN_0044f650): the wraith's consumes, plus one while the unit is enraged (carriesBloodrage) - see #unitPuppet. */
+  /** The original's puppet level (FUN_0044f650): the wraith's consumes, plus one while the unit is enraged (carriesBloodrage) and one while it's crouched (#crouched) - see #unitPuppet. */
   #puppetLevel(unit: Unit): number {
-    return unit.soulsConsumed + (carriesBloodrage(unit) ? 1 : 0);
+    return (
+      unit.soulsConsumed +
+      (carriesBloodrage(unit) ? 1 : 0) +
+      (this.#crouched(unit) ? 1 : 0)
+    );
+  }
+
+  /** Whether `unit` carries a buff with `<UpgradesPuppet/>`, the TF2 sniper's crouch - the only one the game puts on a unit. */
+  #crouched(unit: Unit): boolean {
+    return unit.buffs.some(
+      (b) => this.#powerups.get(b.spec.name)?.upgradesPuppet,
+    );
+  }
+
+  /**
+   * What every action does last, once it's been worked out. It's done
+   * `seconds` from now, or at #actionEndsMs for one that sets it.
+   *
+   * A sniper it made stand up - by its own shot or move, or a hit - keeps
+   * its crouched look until then (FUN_0042ab20, as the action finishes; see
+   * #pushHistory, which held it), or until its own flinch or shove is over
+   * if that takes longer - another blow's too, if one comes before then -
+   * and gets up from there (#changeLook). The original cuts a flinch still
+   * going as the action finishes.
+   *
+   * And if it spent the last AP, the player's snipers crouch as it's done,
+   * without waiting for the turn to be sent: the original's executor gives
+   * them the buff as part of the action itself (FUN_004570c0, 0x42cc42), so
+   * undoing it takes it back. Not once it has won or lost the challenge:
+   * the celebration starts then.
+   */
+  #finishAction(seconds = 0): void {
+    this.#actionDoneMs = Math.max(
+      this.#animMs + seconds * 1000,
+      this.#actionEndsMs ?? 0,
+    );
+    for (const [unitId, swap] of this.#tierSwaps) {
+      if (swap.atMs === Infinity) swap.atMs = this.#actionDoneMs;
+      const clip = this.#animState.get(unitId);
+      if (swap.from && clip && clip.name !== "Move") {
+        const seconds = Math.max(
+          clipDuration(swap.from, clip.name),
+          clip.shoveSeconds ?? 0,
+        );
+        swap.atMs = Math.max(swap.atMs, clip.startMs + seconds * 1000);
+      }
+    }
+    if (this.game.ap <= 0 && !this.game.gameOver) this.#crouch();
+  }
+
+  /** The acting player's snipers crouch (rules' attachTurnEndBuffs), each kneeling once the last action is done (#kneel). */
+  #crouch(): void {
+    for (const unit of attachTurnEndBuffs(this.game, this.game.activePlayer)) {
+      this.ui.log(`${unit.typeName} crouches.`);
+      this.#kneel(unit);
+    }
+  }
+
+  /**
+   * Shows `unit` go down into the crouch it's just been given, as the
+   * original's Equip case does for a buff: its `<EquipAnim>`, Ability, on
+   * the standing puppet, held on its last frame - the buff's
+   * `<BlendAnimFromEquip>` is empty, so nothing follows the clip
+   * (FUN_0043fae0 at 0x43fb55) - until the equip is done,
+   * EQUIP_ACTION_SECONDS on, and its look changes to the crouched one
+   * (FUN_0042ab20). Both cross-fade (#changeLook).
+   */
+  #kneel(unit: Unit): void {
+    const from = this.#animatedPuppets.get(unit.typeName);
+    if (!from) return;
+    const kneelMs = Math.max(this.#animMs, this.#actionDoneMs);
+    this.#crouches.set(unit.id, {
+      kneelMs,
+      downMs: kneelMs + EQUIP_ACTION_SECONDS * 1000,
+      from,
+      kneeling: false,
+    });
+  }
+
+  /**
+   * Starts the cross-fades of a sniper changing its look, as each comes
+   * due: standing up, starting to kneel, and down. All are the 0.15s
+   * (0x519e40) of CLIP_BLEND_SECONDS, at 0x42abaf and 0x43fb5a.
+   *
+   * Standing up plays the crouch's `<UnequipAnim>`, Ability2, on the
+   * standing puppet: taking the buff off notes it on the unit's record
+   * (0x44c6a5), and the action's finish plays it (0x42abf7 ->
+   * FUN_00440010), but not on a unit that's knocked out. Nor here on one
+   * that's kneeling again at once, or whose game has just ended, which goes
+   * straight to its celebration. Nothing follows it in the original, which leaves the sniper on
+   * its last frame; it goes back to rest here, or to its selected loop.
+   */
+  #changeLook(unit: Unit): void {
+    const swap = this.#tierSwaps.get(unit.id);
+    if (swap?.from && this.#animMs >= swap.atMs) {
+      this.#tierSwaps.delete(unit.id);
+      this.#fadeFrom(unit, swap.from, swap.atMs);
+      if (!unit.knockedOut && !this.game.gameOver && !this.#crouched(unit)) {
+        this.#animState.set(unit.id, {
+          name: "Ability2",
+          startMs: swap.atMs,
+          // Dropped at once if it isn't selected (#currentAnim).
+          then: "IdleActive",
+          blend: true,
+          playsOn: true,
+        });
+      }
+    }
+    const crouch = this.#crouches.get(unit.id);
+    if (!crouch) return;
+    if (!crouch.kneeling && this.#animMs >= crouch.kneelMs) {
+      crouch.kneeling = true;
+      // One standing up as it starts to kneel again is fading already.
+      if (this.#clipFades.get(unit.id)?.startMs !== crouch.kneelMs) {
+        this.#fadeFrom(unit, crouch.from, crouch.kneelMs);
+      }
+    }
+    if (this.#animMs >= crouch.downMs) {
+      this.#fadeFrom(unit, crouch.from, crouch.downMs);
+      this.#crouches.delete(unit.id);
+    }
+  }
+
+  /**
+   * Cross-fades `unit` from what it showed on `puppet` just before `atMs`.
+   * One in the middle of a clip (a flinch), which both its puppets have,
+   * plays on: it's mixed with itself.
+   */
+  #fadeFrom(unit: Unit, puppet: AnimatedPuppet, atMs: number): void {
+    const before = this.#currentAnim(unit, puppet, atMs - 1);
+    this.#clipFades.set(unit.id, {
+      name: before.name,
+      t: before.localT,
+      loop: before.loop,
+      startMs: atMs,
+      puppet,
+    });
   }
 
   /** The units enraged right now, taken before an action for #showBloodrage. */
@@ -7692,10 +7920,10 @@ export class GameController {
       isTeleporterSquare(this.game, x, y);
     unit.x = x;
     unit.y = y;
-    // What it carried for this move is used up (see rules' applyMoveVerbose);
-    // its aura goes once it's there (#holdAuras below).
+    // What its move uses up is gone (see rules' applyMoveVerbose); its aura
+    // goes once it's there (#holdAuras below).
     this.#narrateBuffs(
-      consumeBuffs(unit, "onMove").map((buffName): GameEvent => ({
+      consumeMoveBuffs(unit).map((buffName): GameEvent => ({
         type: "buffConsumed",
         unitId: unit.id,
         buffName,
@@ -7771,6 +7999,7 @@ export class GameController {
     // picking it up again.
     this.#deselect();
     this.engine.checkSectionTriggers();
+    this.#finishAction(doneSeconds);
   }
 
   /**
@@ -8344,6 +8573,7 @@ export class GameController {
 
     this.#deselect();
     this.engine.checkSectionTriggers();
+    this.#finishAction();
   }
 
   /**
@@ -8523,6 +8753,7 @@ export class GameController {
 
     this.#deselect();
     this.engine.checkSectionTriggers();
+    this.#finishAction();
   }
 
   /**
@@ -8591,6 +8822,8 @@ export class GameController {
 
     this.#deselect();
     this.engine.checkSectionTriggers();
+    // Once both are on their new tiles.
+    this.#finishAction(timeline.ally.arrive);
   }
 
   /**
@@ -9608,14 +9841,19 @@ export class GameController {
    * `<Upgrade>` puppet for its tier - upgrade `n - 1` at tier `n`
    * (FUN_00434af0), the tier being #puppetLevel: the wraith's DE-Wraith2..4
    * after one, two and three consumes, a Tribe unit's BloodRage look while
-   * it's enraged. A tier just changed can wait a while (#tierSwaps). The
-   * tiers share every clip and tag, so timing lookups agree whichever one
+   * it's enraged, a TF2 sniper's crouched one. A tier just changed can
+   * wait a while (#tierSwaps, #crouches). The tiers share every clip and tag, so timing lookups agree whichever one
    * answers.
    */
   #unitPuppet(unit: Unit): AnimatedPuppet | undefined {
     const swap = this.#tierSwaps.get(unit.id);
+    const crouch = this.#crouches.get(unit.id);
     const tier =
-      swap && this.#animMs < swap.atMs ? swap.tier : this.#puppetLevel(unit);
+      swap && this.#animMs < swap.atMs
+        ? swap.tier
+        : crouch && this.#animMs < crouch.downMs
+          ? 0
+          : this.#puppetLevel(unit);
     const upgrades = this.#upgradePuppets.get(unit.typeName) ?? [];
     return (
       upgrades[Math.min(tier, upgrades.length) - 1] ??
@@ -9725,6 +9963,23 @@ export class GameController {
     // the healer's own attacks too, but no shipped healer has a
     // RepeatedAttackBonus.
     if (!attack) noteAction(this.game, null);
+    // A unit told to act before its last action, or its crouch, has played
+    // out skips the rest of it.
+    if ("from" in action) {
+      const actor = unitAt(this.game, action.from[0], action.from[1])!;
+      this.#crouches.delete(actor.id);
+      if (this.#tierSwaps.get(actor.id)?.from) this.#tierSwaps.delete(actor.id);
+    }
+    // A crouched sniper keeps its look through the action, even one that
+    // makes it stand - see #finishAction.
+    for (const unit of this.game.units) {
+      if (!this.#crouched(unit)) continue;
+      this.#tierSwaps.set(unit.id, {
+        tier: this.#puppetLevel(unit),
+        atMs: Infinity,
+        from: this.#unitPuppet(unit),
+      });
+    }
   }
 
   #refresh(): void {
