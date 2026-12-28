@@ -34,6 +34,11 @@ export type GamePlayer = {
    * colour, the one every player starts with.
    */
   color: string | null;
+  /**
+   * Their avatar, by its AvatarPacks.xml name, as they have it now. Null is
+   * the one every player starts with.
+   */
+  avatar: string | null;
 };
 
 /** A game, as one of its players sees it. */
@@ -894,7 +899,8 @@ async function gamesOf(
   const { rows: players } = await db.query<PlayerRow>(
     `SELECT p.game_id, p.seat, a.nickname, p.team,
             CASE p.seat WHEN 0 THEN c.home_color ELSE c.away_color END
-              AS color
+              AS color,
+            c.avatar
      FROM game_players p JOIN accounts a ON a.id = p.account_id
        LEFT JOIN player_customization c ON c.account_id = p.account_id
      WHERE p.game_id = ANY($1) ORDER BY p.seat`,
@@ -915,11 +921,12 @@ async function gamesOf(
     notify: game.notify,
     players: players
       .filter((player) => player.game_id === game.id)
-      .map(({ seat, nickname, team, color }) => ({
+      .map(({ seat, nickname, team, color, avatar }) => ({
         seat,
         nickname,
         team,
         color,
+        avatar,
       })),
   }));
 }

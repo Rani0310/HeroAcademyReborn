@@ -1,22 +1,33 @@
-// The Customize menu (the original's StoreViewController), in two levels,
-// each a screen of the app (see app.ts and routes.ts):
+// The Customize menu (the original's StoreViewController), in levels, each
+// a screen of the app (see app.ts and routes.ts):
 //
 //   the sections     - the four the original offers: Heroic Teams,
 //                      Avatars, Uniform Color, Taunts
+//   Avatars          - the packs avatars come in, out of AvatarPacks.xml
+//                      (section "avatars")
+//   Select Avatar    - one pack's avatars, where the player picks theirs
+//                      (section "avatars" with a pack)
 //   Uniform Colors   - where the player picks their home and away uniform
-//                      out of PlayerColors.xml (section "color"), kept on
-//                      their account by the games server - so they have to
-//                      be signed in, and their opponents see the picks
+//                      out of PlayerColors.xml (section "color")
 //
-// Only Uniform Color leads anywhere real. The other three are toasts, the
-// way the home screen's unbuilt buttons are: every player's avatar is the
-// same knight until one can be picked, Heroic Teams is team select (a
-// challenge infers its civ from the board - see civ.ts), and TauntPacks.xml
-// is a store listing for a consumable spent when submitting a turn. Their
-// art and strings are all here.
+// What's picked is kept on the player's account by the games server - so
+// they have to be signed in, and their opponents see it.
 //
-// Both levels are built from index.html's #customize-template, which holds
+// The other two sections are toasts, the way the home screen's unbuilt
+// buttons are: Heroic Teams is team select (a challenge infers its civ from
+// the board - see civ.ts), and TauntPacks.xml is a store listing for a
+// consumable spent when submitting a turn. Their art and strings are all
+// here.
+//
+// Every level is built from index.html's #customize-template, which holds
 // the markup of each; a screen unhides the level it shows.
+import {
+  DEFAULT_AVATAR,
+  hdArt,
+  loadAvatarPacks,
+  showAvatar,
+  type AvatarPack,
+} from "./avatars.js";
 import { lookupString } from "./strings.js";
 import {
   colorChoices,
@@ -62,10 +73,22 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
-/** What the Uniform Colors screen draws: the swatch fill, and the player's picks as the server has them. */
+/** The player's picks as the server has them: their uniform colours, and their avatar (null for the one every player starts with). */
+export interface PlayerPicks {
+  colors: Colors;
+  avatar: string | null;
+}
+
+/** What the Uniform Colors screen draws: the swatch fill, and the player's picks. */
 export interface UniformColors {
   fill: HTMLImageElement;
-  picks: Colors;
+  picks: PlayerPicks;
+}
+
+/** What a pack of avatars' screen draws: the pack, and the player's picks. */
+export interface SelectAvatar {
+  pack: AvatarPack;
+  picks: PlayerPicks;
 }
 
 /**
@@ -77,7 +100,7 @@ export interface UniformColors {
  * rectangle; picks that can't be fetched fail it too.
  */
 export async function loadUniformColors(
-  fetchPicks: () => Promise<Colors>,
+  fetchPicks: () => Promise<PlayerPicks>,
 ): Promise<UniformColors> {
   const [, fill, picks] = await Promise.all([
     loadPlayerColors(PATHS.playerColors),
@@ -89,43 +112,100 @@ export async function loadUniformColors(
 }
 
 /**
- * The four rows, labelled with the game's own strings. `toast` is what the
- * three that aren't built say instead; Uniform Color, with none, opens
- * Uniform Colors.
+ * Loads what the screen of the avatar pack `id` draws with: the pack,
+ * PlayerColors.xml's palettes, for the colour its avatars are in, and the
+ * player's picks, through `fetchPicks` as for Uniform Colors. A pack there
+ * isn't (an address typed wrong) fails the load.
  */
-const SECTIONS: { key: string; toast: string | null }[] = [
+export async function loadSelectAvatar(
+  id: string,
+  fetchPicks: () => Promise<PlayerPicks>,
+): Promise<SelectAvatar> {
+  const [packs, , picks] = await Promise.all([
+    loadAvatarPacks(PATHS.avatarPacks),
+    loadPlayerColors(PATHS.playerColors),
+    fetchPicks(),
+  ]);
+  const pack = packs.find((one) => one.id === id);
+  if (!pack) throw new Error(`no such avatar pack: ${id}`);
+  return { pack, picks };
+}
+
+/** An avatar's size in its pack at most, the gap between two, and the width a row of them has, in -hd pixels: 100, 4 and 360 points (getAvatarSize, re/README.md "iOS Avatars screens"). */
+const AVATAR_SIZE = 200;
+const AVATAR_GAP = 8;
+const AVATAR_ROW_WIDTH = 720;
+
+/** The most avatars a pack shows in one row. */
+const AVATAR_ROW_MAX = 5;
+
+/**
+ * How a pack's avatars are laid out: in one row, or over five in two, the
+ * second taking the odd one; and all at one size, the largest that fits
+ * the longer row in its width.
+ */
+export function avatarRows(avatars: readonly string[]): {
+  rows: string[][];
+  size: number;
+} {
+  const half = Math.floor(avatars.length / 2);
+  const rows =
+    avatars.length > AVATAR_ROW_MAX
+      ? [avatars.slice(0, half), avatars.slice(half)]
+      : [avatars.slice()];
+  const most = rows.at(-1)!.length;
+  const fits = Math.floor((AVATAR_ROW_WIDTH - AVATAR_GAP * (most - 1)) / most);
+  return { rows, size: Math.min(AVATAR_SIZE, fits) };
+}
+
+/**
+ * The four rows, labelled with the game's own strings: the section each
+ * opens, or what the two that aren't built say instead.
+ */
+const SECTIONS: (
+  { key: string; opens: CustomizeSection } | { key: string; toast: string }
+)[] = [
   {
     key: "Heroic Teams",
     toast: "Heroic Teams isn't built yet - challenges pick their own team.",
   },
-  {
-    key: "Avatars",
-    toast: "Avatars aren't built yet.",
-  },
-  { key: "Uniform Color", toast: null },
+  { key: "Avatars", opens: "avatars" },
+  { key: "Uniform Color", opens: "color" },
   { key: "Taunts", toast: "Taunts aren't built yet." },
 ];
 
+/** A section that's built, as its address names it (routes.ts). */
+export type CustomizeSection = "avatars" | "color";
+
 /**
- * Which level a screen shows: the sections, or Uniform Colors - drawn from
- * what loadUniformColors loaded, or showing the error it failed with.
+ * Which level a screen shows: the sections, Uniform Colors, the packs of
+ * avatars, or one of them - each but the first drawn from what was loaded
+ * for it (loadUniformColors, loadAvatarPacks, loadSelectAvatar), or showing
+ * the error that failed with.
  */
 export type CustomizeLevel =
-  { section: null } | { section: "color"; loaded: UniformColors | Error };
+  | { section: null }
+  | { section: "color"; loaded: UniformColors | Error }
+  | { section: "avatars"; loaded: AvatarPack[] | Error }
+  | { section: "avatar-pack"; loaded: SelectAvatar | Error };
 
 /** What the screens' buttons ask the rest of the app to do. */
 export interface CustomizeActions {
   /**
-   * Uniform Color: opens Uniform Colors - signing in first, as the picks
-   * are kept on the player's account. Answers with anything the player
-   * should be told (a sign-in that didn't work out).
+   * Opens a section - signing in first, as what's picked there is kept on
+   * the player's account. Answers with anything the player should be told
+   * (a sign-in that didn't work out).
    */
-  openColors(): Promise<string | undefined>;
+  open(section: CustomizeSection): Promise<string | undefined>;
+  /** Opens a pack of avatars, by its id. */
+  openPack(id: string): void;
   /**
    * Keeps the player's picks on their account, both at once. Answers with
    * why not, if they couldn't be kept.
    */
   saveColors(picks: Colors): Promise<string | undefined>;
+  /** Keeps the player's avatar on their account. Answers with why not, if it couldn't be kept. */
+  saveAvatar(avatar: string): Promise<string | undefined>;
   back(): void;
 }
 
@@ -166,15 +246,15 @@ export function createCustomizeScreen(
   if (level.section === null) {
     title.textContent = lookupString("Customize");
     const list = show(".customize-sections");
-    for (const { key, toast: notBuilt } of SECTIONS) {
+    for (const section of SECTIONS) {
       const button = document.createElement("button");
       button.className = "customize-section";
-      button.textContent = lookupString(key);
+      button.textContent = lookupString(section.key);
       button.addEventListener("click", () => {
         pressSound(SELECT_SOUND);
-        if (notBuilt) toast.show(notBuilt);
+        if ("toast" in section) toast.show(section.toast);
         else {
-          void actions.openColors().then((problem) => {
+          void actions.open(section.opens).then((problem) => {
             if (problem !== undefined) toast.show(problem);
           });
         }
@@ -184,32 +264,146 @@ export function createCustomizeScreen(
     return screen;
   }
 
-  // The Uniform Colors screen has art of its own behind it.
-  element.classList.add("customize-colors");
-  title.textContent = "Uniform Colors";
+  for (const rail of element.querySelectorAll<HTMLElement>(".navbar-rail")) {
+    rail.hidden = false;
+  }
+  /** Whether what the level draws with failed to load: if so, says why. */
+  const failed = <T>(loaded: T | Error): loaded is Error => {
+    if (!(loaded instanceof Error)) return false;
+    toast.show(`Failed to load the customize screen: ${loaded.message}`);
+    return true;
+  };
 
-  // The player's avatar (index.html draws it), in their primary colour,
-  // their home pick (renderRow).
+  if (level.section === "avatars") {
+    element.classList.add("customize-packs");
+    title.textContent = lookupString("Avatars");
+    if (failed(level.loaded)) return screen;
+    const list = show(".customize-pack-list");
+    const rowTemplate = find<HTMLTemplateElement>(
+      "template.customize-pack-template",
+    );
+    /** One row: `icon` is its picture, by its path under data/. */
+    const addRow = (name: string, description: string, icon: string) => {
+      const row = rowTemplate.content.firstElementChild!.cloneNode(
+        true,
+      ) as HTMLButtonElement;
+      row.querySelector<HTMLImageElement>(".customize-pack-icon")!.src =
+        PATHS.data(hdArt(icon));
+      row.querySelector(".customize-pack-name")!.textContent = name;
+      row.querySelector(".customize-pack-description")!.textContent =
+        description;
+      list.append(row);
+      return row;
+    };
+    for (const pack of level.loaded) {
+      addRow(pack.name, pack.description, pack.icon).addEventListener(
+        "click",
+        () => {
+          pressSound(SELECT_SOUND);
+          actions.openPack(pack.id);
+        },
+      );
+    }
+    // Under them, the original promises more. It opens nothing.
+    addRow(
+      lookupString("Coming Soon..."),
+      lookupString("Check back here for new avatar packs!"),
+      "UI/ComingSoon-RaceIcon.png",
+    ).disabled = true;
+    return screen;
+  }
+
+  // The other two have art of their own behind them, with a card on it for
+  // the player's avatar, in their primary colour, their home pick.
+  element.classList.add("customize-interior");
   const card = show(".customize-avatar-card");
   const avatar = find(".customize-avatar");
   card.querySelector(".customize-avatar-caption")!.textContent =
     "Current Avatar";
+  const tint = (box: HTMLElement, home: string | null) => {
+    const { r, g, b } = playerColor(0, [home])!;
+    box.style.setProperty("--team-colour", `rgb(${r}, ${g}, ${b})`);
+  };
 
+  if (level.section === "avatar-pack") {
+    title.textContent = lookupString("Select Avatar");
+    if (failed(level.loaded)) return screen;
+    const { pack, picks } = level.loaded;
+    const panel = show(".customize-avatar-panel");
+    find(".customize-pack-title").textContent = pack.name;
+    find(".customize-pack-blurb").textContent = pack.longDescription;
+    tint(avatar, picks.colors.home);
+
+    /** The avatar shown as picked, and the last the server said it kept: what one it refuses goes back to. */
+    let shown = picks.avatar ?? DEFAULT_AVATAR;
+    let kept = shown;
+    const buttons = new Map<string, HTMLElement>();
+    const render = () => {
+      showAvatar(avatar, shown);
+      for (const [name, button] of buttons) {
+        button.setAttribute("aria-checked", String(name === shown));
+      }
+    };
+    /** `name` picked: shown at once, then kept on the player's account. */
+    const pick = (name: string) => {
+      shown = name;
+      render();
+      void actions.saveAvatar(name).then((problem) => {
+        if (problem === undefined) {
+          kept = name;
+          return;
+        }
+        toast.show(problem);
+        shown = kept;
+        render();
+      });
+    };
+
+    const { rows, size } = avatarRows(pack.avatars);
+    panel.style.setProperty("--size", String(size));
+    const buttonTemplate = find<HTMLTemplateElement>(
+      "template.customize-pick-template",
+    );
+    for (const names of rows) {
+      const row = document.createElement("div");
+      row.className = "customize-pick-row";
+      for (const name of names) {
+        const button = buttonTemplate.content.firstElementChild!.cloneNode(
+          true,
+        ) as HTMLElement;
+        // "Knight_v1.jpg" is a Knight: the avatars have no other names.
+        button.setAttribute("aria-label", name.replace(/_.*/, ""));
+        const picture = button.querySelector<HTMLElement>(
+          ".customize-pick-avatar",
+        )!;
+        showAvatar(picture, name);
+        tint(picture, picks.colors.home);
+        button.addEventListener("click", () => {
+          pressSound(SELECT_SOUND);
+          pick(name);
+        });
+        buttons.set(name, button);
+        row.append(button);
+      }
+      find(".customize-picks").append(row);
+    }
+    render();
+    return screen;
+  }
+
+  title.textContent = "Uniform Colors";
   show(".customize-color-panel");
   find(".customize-panel-title").textContent = lookupString("Custom Color");
   find(".customize-panel-blurb").textContent = lookupString(
     "Unlock the ability to customize your team's uniforms with any of the home and away colors.",
   );
 
-  const { loaded } = level;
-  if (loaded instanceof Error) {
-    toast.show(`Failed to load the customize screen: ${loaded.message}`);
-    return screen;
-  }
-  const { fill } = loaded;
+  if (failed(level.loaded)) return screen;
+  const { fill, picks } = level.loaded;
+  showAvatar(avatar, picks.avatar);
   /** The picks shown, and the last the server said it kept: what a pick it refuses goes back to. */
-  let shown = loaded.picks;
-  let kept = loaded.picks;
+  let shown = picks.colors;
+  let kept = picks.colors;
   const sides = ["home", "away"] as const;
   const swatchTemplate = find<HTMLTemplateElement>(
     "template.customize-swatch-template",
@@ -259,12 +453,7 @@ export function createCustomizeScreen(
     }
 
     const current = playerColor(player, [shown.home, shown.away])!;
-    if (player === 0) {
-      avatar.style.setProperty(
-        "--team-colour",
-        `rgb(${current.r}, ${current.g}, ${current.b})`,
-      );
-    }
+    if (player === 0) tint(avatar, shown.home);
     const free = document.createElement("div");
     free.className = "customize-swatch-group";
     const boxed = document.createElement("div");

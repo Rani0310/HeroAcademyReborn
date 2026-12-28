@@ -171,6 +171,7 @@ class FakeController {
     player?: number;
     opponentCivName?: string;
     colors?: readonly (string | null)[];
+    avatars?: readonly (string | null)[];
     playerName?: string;
     opponentName?: string;
     challenge?: boolean;
@@ -630,6 +631,7 @@ test("an online game's board: played from the player's own side against the oppo
     playerName: "Ada_99",
     opponentName: "Bob-the-Brave",
     colors: ["Cyan", null],
+    avatars: [null, "Wraith_v2.jpg"],
     player: 1,
     tiles: { rack: ["axe"], deck: [] },
     lastTurn,
@@ -647,6 +649,7 @@ test("an online game's board: played from the player's own side against the oppo
   );
   // Each side's uniform, for its units and banner.
   deepEqual(game.options.colors, ["Cyan", null]);
+  deepEqual(game.options.avatars, [null, "Wraith_v2.jpg"]);
   deepEqual(game.lifecycle, [
     "start",
     'deal {"rack":["axe"],"deck":[]}',

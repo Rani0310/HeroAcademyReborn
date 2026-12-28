@@ -149,8 +149,20 @@ describe("games", () => {
           // Nothing to see of a game going.
           notify: false,
           players: [
-            { seat: 0, nickname: "Ada_99", team: "darkelves", color: null },
-            { seat: 1, nickname: "Bob-the-Brave", team: null, color: null },
+            {
+              seat: 0,
+              nickname: "Ada_99",
+              team: "darkelves",
+              color: null,
+              avatar: null,
+            },
+            {
+              seat: 1,
+              nickname: "Bob-the-Brave",
+              team: null,
+              color: null,
+              avatar: null,
+            },
           ],
         },
       );
@@ -433,6 +445,7 @@ describe("games", () => {
         nickname: "Ada_99",
         team: "humans",
         color: null,
+        avatar: null,
       };
       const game = {
         board: 1,
@@ -468,7 +481,13 @@ describe("games", () => {
         you: 1,
         players: [
           adasSeat,
-          { seat: 1, nickname: "Bob-the-Brave", team: "orcs", color: null },
+          {
+            seat: 1,
+            nickname: "Bob-the-Brave",
+            team: "orcs",
+            color: null,
+            avatar: null,
+          },
         ],
       });
       assert.deepEqual(await listGames(db, ada.id), [
@@ -703,8 +722,14 @@ describe("games", () => {
       );
       assert.ok(adas[0].lastTurnAt instanceof Date);
       assert.deepEqual(adas[1].players, [
-        { seat: 0, nickname: "Cyrano", team: "humans", color: null },
-        { seat: 1, nickname: "Ada_99", team: null, color: null },
+        {
+          seat: 0,
+          nickname: "Cyrano",
+          team: "humans",
+          color: null,
+          avatar: null,
+        },
+        { seat: 1, nickname: "Ada_99", team: null, color: null, avatar: null },
       ]);
       // Bob's: the one he started, then the one Ada did, with the newer
       // game ahead of the older.
@@ -845,8 +870,20 @@ describe("games", () => {
         ...game,
         you: 1,
         players: [
-          { seat: 0, nickname: "Ada_99", team: "humans", color: null },
-          { seat: 1, nickname: "Bob-the-Brave", team: "orcs", color: null },
+          {
+            seat: 0,
+            nickname: "Ada_99",
+            team: "humans",
+            color: null,
+            avatar: null,
+          },
+          {
+            seat: 1,
+            nickname: "Bob-the-Brave",
+            team: "orcs",
+            color: null,
+            avatar: null,
+          },
         ],
       });
       assert.equal(result.game.turn, 1);

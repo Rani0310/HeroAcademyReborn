@@ -29,9 +29,16 @@ export type Route =
   | { screen: "settings" }
   /**
    * Customize (the original's StoreViewController): its four sections, or
-   * with `section`, the one section built - "color", Uniform Colors.
+   * with `section`, one of them - "color", Uniform Colors.
    */
   | { screen: "customize"; section: "color" | null }
+  /**
+   * Customize's Avatars: the packs they come in (the original's
+   * AvatarStoreViewController), or with `pack`, one of them, its avatars to
+   * pick from (AvatarPackDetailsViewController), by its AvatarPacks.xml
+   * inventoryID.
+   */
+  | { screen: "customize"; section: "avatars"; pack: string | null }
   /** The challenge menu: the divisions, or with `pack`, one division's challenges. */
   | { screen: "challenges"; pack: string | null }
   /**
@@ -72,6 +79,13 @@ export function routeFromSearch(search: string): Route {
   }
   if (screen === "settings") return { screen: "settings" };
   if (screen === "customize") {
+    if (params.get("section") === "avatars") {
+      return {
+        screen: "customize",
+        section: "avatars",
+        pack: params.get("pack"),
+      };
+    }
     // Any other section (a typo, a stale bookmark) is the menu, rather
     // than a screen with nothing on it.
     return {
@@ -124,7 +138,10 @@ export function routeUrl(route: Route): string {
   if (route.screen === "customize") {
     return route.section === null
       ? "index.html?screen=customize"
-      : `index.html?screen=customize&section=${route.section}`;
+      : `index.html?screen=customize&section=${route.section}` +
+          (route.section === "avatars" && route.pack !== null
+            ? `&pack=${encodeURIComponent(route.pack)}`
+            : "");
   }
   if (route.screen === "match") {
     return `index.html?screen=match&board=${route.board}&team=${encodeURIComponent(route.team)}`;
@@ -141,8 +158,8 @@ export function routeUrl(route: Route): string {
  * The screen `route`'s back button leads to: a board goes back to the
  * division it's in, a division up to the list of divisions, that list (and
  * the games and settings screens, and a match) to the home screen, and the
- * home screen has none. A Customize section goes back to the Customize
- * menu, and that menu to the home screen - though, opened from the games
+ * home screen has none. A pack of avatars goes back to the packs, a
+ * Customize section to the Customize menu, and that menu to the home screen - though, opened from the games
  * list's Customize Your Team, its back pops back there. Create Game, a game's board and an invitation go
  * back to the games, the team picker (for a named opponent or a random
  * one) to Create Game, and a rematch's to the board of the game it's a rematch of (the original pushes it over
@@ -172,6 +189,9 @@ export function parentRoute(route: Route): Route | null {
     return { screen: "challenges", pack: route.pack };
   }
   if (route.screen === "customize") {
+    if (route.section === "avatars" && route.pack !== null) {
+      return { screen: "customize", section: "avatars", pack: null };
+    }
     return route.section === null
       ? { screen: "home" }
       : { screen: "customize", section: null };

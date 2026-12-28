@@ -2568,6 +2568,7 @@ async function board(
     player?: number;
     opponentCivName?: string;
     colors?: (string | null)[];
+    avatars?: (string | null)[];
     playerName?: string;
     opponentName?: string;
     challenge?: boolean;
@@ -14832,14 +14833,20 @@ test("an online game's banners name the two players, each on their own side, hom
   deepEqual(await names(1), ["Bob-the-Brave", "Ada_99"]);
 });
 
-/** The avatar's art, as the banners load it. */
+/** The art of the avatar every player starts with, and of another, as the banners load it. */
 const AVATAR = "UI/Avatars/Knight_v0.jpg";
 const AVATAR_COLOR = "UI/Avatars/Knight_v0_Color.png";
+const WRAITH = "UI/Avatars/Wraith_v2.jpg";
+const WRAITH_COLOR = "UI/Avatars/Wraith_v2_Color.png";
 
-/** The banners' avatars on an online game's board - or, with no `submit`, a challenge's - with `art` there to load. */
-async function avatarsWith(art: string[], submit?: "ready" | "waiting") {
+/** The banners' avatars on an online game's board - or, with no `submit`, a challenge's - with `art` there to load, each a pixel wider than the last, and the players' `avatars`. */
+async function avatarsWith(
+  art: string[],
+  submit?: "ready" | "waiting",
+  avatars?: (string | null)[],
+) {
   const loaded = Object.fromEntries(
-    art.map((name) => [name, { w: 256, h: 256 }]),
+    art.map((name, i) => [name, { w: 256 + i, h: 256 }]),
   );
   const { frames } = await board(
     WITH_CRYSTAL,
@@ -14848,7 +14855,7 @@ async function avatarsWith(art: string[], submit?: "ready" | "waiting") {
     [],
     { ...PLAYER_BANNER_ART, ...loaded },
     [],
-    { submit },
+    { submit, avatars },
   );
   return sidesOf(frames.at(-1)!).map((s) => s.avatar);
 }
@@ -14857,11 +14864,32 @@ test("an online game's banners show both players' avatars, each tinted in its pl
   await withTeamColours(async () => {
     for (const submit of ["ready", "waiting"] as const) {
       const [home, away] = await avatarsWith([AVATAR, AVATAR_COLOR], submit);
+      // Neither has picked one: both have the one they started with.
       equal(home!.picture.naturalWidth, 256);
-      equal(away!.picture, home!.picture);
+      equal(away!.picture.naturalWidth, 256);
       ok(home!.tint && away!.tint, "both tinted");
       ok(home!.tint !== away!.tint, "in their own colours");
     }
+  });
+});
+
+test("each banner shows its own side's player's avatar, by the side they're on", async () => {
+  await withTeamColours(async () => {
+    const art = [AVATAR, AVATAR_COLOR, WRAITH, WRAITH_COLOR];
+    const widths = async (avatars: (string | null)[]) =>
+      (await avatarsWith(art, "ready", avatars)).map((avatar) => [
+        avatar!.picture.naturalWidth,
+        avatar!.tint!.width,
+      ]);
+    const [knight, wraith] = [
+      [256, 257],
+      [258, 259],
+    ];
+    deepEqual(await widths([null, "Wraith_v2.jpg"]), [knight, wraith]);
+    deepEqual(await widths(["Wraith_v2.jpg", "Knight_v0.jpg"]), [
+      wraith,
+      knight,
+    ]);
   });
 });
 
@@ -14878,9 +14906,16 @@ test("an avatar whose colour mask won't load shows untinted; with no picture the
         .filter((message) => message.startsWith("Avatar art"));
     const [home] = await avatarsWith([AVATAR], "ready");
     equal(home!.tint, null);
-    deepEqual(warned(), ['Avatar art not found: "color"']);
+    // Once for each player.
+    deepEqual(
+      warned(),
+      Array(2).fill(`Avatar art not found: "${AVATAR_COLOR}"`),
+    );
     deepEqual(await avatarsWith([AVATAR_COLOR], "ready"), [null, null]);
-    deepEqual(warned().slice(1), ['Avatar art not found: "picture"']);
+    deepEqual(
+      warned().slice(2),
+      Array(2).fill(`Avatar art not found: "${AVATAR}"`),
+    );
   });
 });
 

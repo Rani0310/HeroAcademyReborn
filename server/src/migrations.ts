@@ -237,6 +237,9 @@ export const MIGRATIONS: readonly string[] = [
      home_color text,
      away_color text
    );`,
+  // 19: the avatar each player has picked there, by its AvatarPacks.xml
+  // name ("Priestess_v1.jpg"): null, the knight every player starts with.
+  `ALTER TABLE player_customization ADD COLUMN avatar text;`,
 ];
 
 /**

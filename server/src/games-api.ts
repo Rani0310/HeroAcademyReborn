@@ -26,6 +26,12 @@
 //                             {"home", "away"}}, each a PlayerColors.xml
 //                             name, or null for that side's first
 //   PUT  /colors              set them: {"home", "away"}, the same way
+//   GET  /avatar              the player's avatar: {"avatar"}, an
+//                             AvatarPacks.xml name ("Priestess_v1.jpg"),
+//                             or null for the one every player starts with
+//   PUT  /avatar              set it: {"avatar"}, the same way
+//   GET  /players/<nickname>/avatar
+//                             another player's, for the team picker too
 //
 // Every request carries the access token the game got from signing in
 // (Authorization: Bearer <token>), and that alone says who the player is.
@@ -40,8 +46,10 @@ import type { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type Provider from "oidc-provider";
 import {
+  avatarOf,
   colorsOf,
   findAccountByNickname,
+  setAvatar,
   setColors,
   type Colors,
 } from "./accounts.js";
@@ -71,6 +79,7 @@ export const GAMES_PATH = "/games";
 export const PLAYERS_PATH = "/players";
 export const MATCHMAKING_PATH = "/matchmaking";
 export const COLORS_PATH = "/colors";
+export const AVATAR_PATH = "/avatar";
 /** The most a request body may be: a new game's is a few dozen bytes. */
 export const MAX_BODY_BYTES = 16 * 1024;
 /** The most a turn's body may be: it carries the whole board, a few kilobytes. */
@@ -129,13 +138,14 @@ export interface GamesApiOptions {
   changes: EventEmitter;
 }
 
-/** Whether `url` is the API's: /games, /matchmaking, /colors, or something under /games/ or /players/. */
+/** Whether `url` is the API's: /games, /matchmaking, /colors, /avatar, or something under /games/ or /players/. */
 export function isApiRequest(url: string): boolean {
   const path = new URL(url, "http://localhost").pathname;
   return (
     path === GAMES_PATH ||
     path === MATCHMAKING_PATH ||
     path === COLORS_PATH ||
+    path === AVATAR_PATH ||
     path.startsWith(`${GAMES_PATH}/`) ||
     path.startsWith(`${PLAYERS_PATH}/`)
   );
@@ -145,16 +155,20 @@ export function isApiRequest(url: string): boolean {
 type ApiRoute =
   | { kind: "games" }
   | { kind: "matchmaking" }
-  | { kind: "colors" }
+  | { kind: "colors" | "avatar" }
   | { kind: "game"; id: string }
   | { kind: "accept" | "decline" | "cancel" | "turn" | "seen"; id: string }
-  | { kind: "player" | "player-colors"; nickname: string };
+  | {
+      kind: "player" | "player-colors" | "player-avatar";
+      nickname: string;
+    };
 
 /** `path`, one isApiRequest let through, as what it asks for. */
 function apiRoute(path: string): ApiRoute | null {
   if (path === GAMES_PATH) return { kind: "games" };
   if (path === MATCHMAKING_PATH) return { kind: "matchmaking" };
   if (path === COLORS_PATH) return { kind: "colors" };
+  if (path === AVATAR_PATH) return { kind: "avatar" };
   const [, top, item, answer, ...rest] = path.split("/");
   if (item === "" || rest.length > 0) return null;
   if (top === "games") {
@@ -171,11 +185,13 @@ function apiRoute(path: string): ApiRoute | null {
     }
     return null;
   }
-  // A player, or their colours.
-  if (answer !== undefined && answer !== "colors") return null;
+  // A player, or their colours or avatar.
+  if (answer !== undefined && answer !== "colors" && answer !== "avatar") {
+    return null;
+  }
   try {
     return {
-      kind: answer === undefined ? "player" : "player-colors",
+      kind: answer === undefined ? "player" : `player-${answer}`,
       nickname: decodeURIComponent(item),
     };
   } catch {
@@ -269,11 +285,12 @@ export function createGamesApi({
       const methods =
         route.kind === "games"
           ? ["GET", "POST"]
-          : route.kind === "colors"
+          : route.kind === "colors" || route.kind === "avatar"
             ? ["GET", "PUT"]
             : route.kind === "game" ||
                 route.kind === "player" ||
-                route.kind === "player-colors"
+                route.kind === "player-colors" ||
+                route.kind === "player-avatar"
               ? ["GET"]
               : ["POST"];
 
@@ -335,6 +352,16 @@ export function createGamesApi({
       }
       if (route.kind === "colors" && request.method === "GET") {
         send(200, { colors: await colorsOf(db, accountId) });
+        return;
+      }
+      if (route.kind === "player-avatar") {
+        const player = await findAccountByNickname(db, route.nickname);
+        if (player) send(200, { avatar: await avatarOf(db, player.id) });
+        else refuse(404, "no-such-player", "Invalid player name.");
+        return;
+      }
+      if (route.kind === "avatar" && request.method === "GET") {
+        send(200, { avatar: await avatarOf(db, accountId) });
         return;
       }
       if (route.kind === "decline") {
@@ -417,7 +444,8 @@ export function createGamesApi({
       }
 
       // Starting a game, finding a random opponent, accepting an
-      // invitation, taking a turn, or setting the player's colours.
+      // invitation, taking a turn, or setting the player's colours or
+      // avatar.
       let body: unknown;
       try {
         body = JSON.parse(
@@ -476,6 +504,19 @@ export function createGamesApi({
         }
         await setColors(db, accountId, colors);
         send(200, { colors });
+        return;
+      }
+      if (route.kind === "avatar") {
+        const { avatar } = (body ?? {}) as Record<string, unknown>;
+        if (
+          avatar !== null &&
+          !(typeof avatar === "string" && data.avatars.has(avatar))
+        ) {
+          refuse(400, "no-such-avatar", "That isn't an avatar to pick.");
+          return;
+        }
+        await setAvatar(db, accountId, avatar);
+        send(200, { avatar });
         return;
       }
       const { opponent, team, rematchOf } = (body ?? {}) as Record<

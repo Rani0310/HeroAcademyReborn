@@ -4,7 +4,8 @@
 // tiles a rack holds and whether a side's crystals are one pool
 // (settings.xml), how many boards a match can be played on
 // (gameboards.xml), which units count toward who's won (database.xml), and
-// the uniform colours a player can pick (PlayerColors.xml).
+// the uniform colours and avatars a player can pick (PlayerColors.xml and
+// AvatarPacks.xml).
 // The deploy has the whole repo, as for the art.
 import { readFile } from "node:fs/promises";
 import { buildDeck } from "@heroacademy/rules";
@@ -52,6 +53,8 @@ export interface GameData {
    * with.
    */
   colors: { home: string[]; away: string[] };
+  /** Every avatar a player can pick, by its AvatarPacks.xml name ("Priestess_v1.jpg"): every pack's, as there's no store. */
+  avatars: ReadonlySet<string>;
 }
 
 export const CIVS_FILE = "HeroAcademySteam/data/civs.xml";
@@ -59,6 +62,7 @@ export const SETTINGS_FILE = "HeroAcademySteam/data/settings.xml";
 export const GAMEBOARDS_FILE = "HeroAcademySteam/data/gameboards.xml";
 export const DATABASE_FILE = "HeroAcademySteam/data/database.xml";
 export const PLAYER_COLORS_FILE = "HeroAcademySteam/data/PlayerColors.xml";
+export const AVATAR_PACKS_FILE = "HeroAcademySteam/data/AvatarPacks.xml";
 
 /**
  * Reads the game data from `root` (the repo by default). A missing file,
@@ -66,7 +70,7 @@ export const PLAYER_COLORS_FILE = "HeroAcademySteam/data/PlayerColors.xml";
  * without them stops at startup instead of starting games it can't deal.
  */
 export async function readGameData(root: URL = REPO_ROOT): Promise<GameData> {
-  const [civs, settings, gameboards, database, playerColors] =
+  const [civs, settings, gameboards, database, playerColors, avatarPacks] =
     await Promise.all(
       [
         CIVS_FILE,
@@ -74,6 +78,7 @@ export async function readGameData(root: URL = REPO_ROOT): Promise<GameData> {
         GAMEBOARDS_FILE,
         DATABASE_FILE,
         PLAYER_COLORS_FILE,
+        AVATAR_PACKS_FILE,
       ].map(async (file) =>
         withoutComments(await readFile(new URL(file, root), "utf8")),
       ),
@@ -136,6 +141,11 @@ export async function readGameData(root: URL = REPO_ROOT): Promise<GameData> {
       home: colorNames(playerColors, "home"),
       away: colorNames(playerColors, "away"),
     },
+    avatars: new Set(
+      [...avatarPacks.matchAll(/<avatar>\s*([^<]*?)\s*<\/avatar>/g)].map(
+        ([, name]) => name!,
+      ),
+    ),
   };
 }
 

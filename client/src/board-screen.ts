@@ -32,6 +32,7 @@ export type BoardGame = Pick<
   | "player"
   | "opponentCivName"
   | "colors"
+  | "avatars"
   | "playerName"
   | "opponentName"
   | "turnNumber"

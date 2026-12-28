@@ -150,7 +150,11 @@ test("routeFromSearch/routeUrl: an invitation to answer, by its game's id; witho
 });
 
 test("routeFromSearch/routeUrl: a rematch's team picker, by the finished game's id and its opponent, which reads back; without either, home; its back goes to that game's board", () => {
-  const route = { screen: "rematch", id: "g 1", opponent: "Bob the Brave" } as const;
+  const route = {
+    screen: "rematch",
+    id: "g 1",
+    opponent: "Bob the Brave",
+  } as const;
   equal(
     routeUrl(route),
     "index.html?screen=rematch&id=g%201&opponent=Bob%20the%20Brave",
@@ -208,12 +212,20 @@ test("routeFromSearch: Customize's menu, its Uniform Colors section, and any oth
   });
 });
 
-test("routeUrl: Customize's two addresses, which routeFromSearch reads back", () => {
+test("routeUrl: Customize's addresses, which routeFromSearch reads back", () => {
   for (const [route, url] of [
     [{ screen: "customize", section: null }, "index.html?screen=customize"],
     [
       { screen: "customize", section: "color" },
       "index.html?screen=customize&section=color",
+    ],
+    [
+      { screen: "customize", section: "avatars", pack: null },
+      "index.html?screen=customize&section=avatars",
+    ],
+    [
+      { screen: "customize", section: "avatars", pack: "A PACK&" },
+      "index.html?screen=customize&section=avatars&pack=A%20PACK%26",
     ],
   ] as const) {
     equal(routeUrl(route), url);
@@ -221,7 +233,14 @@ test("routeUrl: Customize's two addresses, which routeFromSearch reads back", ()
   }
 });
 
-test("parentRoute: a Customize section goes back to the Customize menu, and the menu home", () => {
+test("parentRoute: a pack of avatars goes back to the packs, a Customize section to the Customize menu, and the menu home", () => {
+  const packs = {
+    screen: "customize",
+    section: "avatars",
+    pack: null,
+  } as const;
+  deepEqual(parentRoute({ ...packs, pack: "AVATARS_DE_SAMPLER" }), packs);
+  deepEqual(parentRoute(packs), { screen: "customize", section: null });
   deepEqual(parentRoute({ screen: "customize", section: "color" }), {
     screen: "customize",
     section: null,

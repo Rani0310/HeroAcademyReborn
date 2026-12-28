@@ -270,8 +270,14 @@ describe("signing in", () => {
       Number.isInteger(game.board) && game.board >= 0 && game.board < 7,
     );
     assert.deepEqual(game.players, [
-      { seat: 0, nickname: "Ada_99", team: "shaolin", color: null },
-      { seat: 1, nickname: "Grace_H", team: null, color: null },
+      {
+        seat: 0,
+        nickname: "Ada_99",
+        team: "shaolin",
+        color: null,
+        avatar: null,
+      },
+      { seat: 1, nickname: "Grace_H", team: null, color: null, avatar: null },
     ]);
   });
 

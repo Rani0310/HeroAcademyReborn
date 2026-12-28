@@ -33,6 +33,8 @@ export const PATHS = {
   // The five home and five away uniform colours a player's units can be
   // drawn in - see player-colors.ts.
   playerColors: `${ASSET_ROOT}/PlayerColors.xml`,
+  // The avatars a player can pick, in their packs - see avatars.ts.
+  avatarPacks: `${ASSET_ROOT}/AvatarPacks.xml`,
   // The named, randomised sounds a puppet tag or the game can ask for by
   // name ("Game_Damage_Opponent", "Damage_Crystal", ...) - see sound.ts.
   soundSets: `${ASSET_ROOT}/sound/SoundSets.xml`,
