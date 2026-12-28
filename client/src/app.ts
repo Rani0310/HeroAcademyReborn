@@ -25,12 +25,14 @@ import {
   FAILED_TO_RETRIEVE,
   matchEnding,
   openRoute,
+  resignedText,
   sectionOf,
 } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
 import {
   acceptOnlineGame,
   cancelOnlineGame,
+  resignOnlineGame,
   seenOnlineGame,
   activeGamesWith,
   declineOnlineGame,
@@ -699,9 +701,9 @@ export function startApp(
           players.find((p) => p.seat === seat)!,
         );
         // Whether the board knows its game's over: opened finished, or
-        // ended by its own Submit - whose answer can come after the watch
-        // has heard (the server tells it once the turn's taken), so a turn
-        // still being sent holds the watch's word on it.
+        // ended by its own Submit or Resign - whose answer can come after
+        // the watch has heard (the server tells it once the turn's taken),
+        // so one still being sent holds the watch's word on it.
         let over = game.game.complete;
         let sending = false;
         const board = await hud.during(
@@ -735,6 +737,29 @@ export function startApp(
               opponentHolding: game.opponentHolding,
               opponentTiles: game.opponentTiles ?? [],
               nextGame: nextGameFrom(route.id),
+              // Why it's the player's victory, if their opponent gave up.
+              notice:
+                game.game.outcome === "resigned" && game.game.winner === you
+                  ? resignedText(opponent.nickname)
+                  : undefined,
+              // Resign, behind "Resigning..." as the original's is. If it
+              // couldn't be, the game may have ended some other way
+              // meanwhile, which the watch's word was held on.
+              resign: async () => {
+                sending = true;
+                const answer = await hud.during(
+                  resignOnlineGame(browserSignInDeps(), route.id),
+                  "Resigning...",
+                );
+                sending = false;
+                if (answer.ok) {
+                  over = true;
+                  return null;
+                }
+                signOutIf(answer);
+                if (latestGames) reopen(latestGames);
+                return answer.message;
+              },
               // Rematch, once the game's over: the team picker for a new
               // game with the same opponent, over the board (the
               // original's gotoRematchScreen).

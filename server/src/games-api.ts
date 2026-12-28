@@ -9,6 +9,7 @@
 //   POST /games/<id>/decline  decline its invitation
 //   POST /games/<id>/cancel   stop waiting in it for a random opponent
 //   POST /games/<id>/turn     take a turn: {"rack", "returned", "board"}
+//   POST /games/<id>/resign   give it up: the other player wins it
 //   POST /games/<id>/seen     say the player's opened it and seen how it
 //                             ended (its "notify")
 //   POST /matchmaking         find a random opponent: {"team": "<civ>"}; a
@@ -67,6 +68,7 @@ import {
   gamesVersion,
   playersOf,
   openGame,
+  resignGame,
   startGame,
   seenEnding,
   sweepGames,
@@ -157,7 +159,10 @@ type ApiRoute =
   | { kind: "matchmaking" }
   | { kind: "colors" | "avatar" }
   | { kind: "game"; id: string }
-  | { kind: "accept" | "decline" | "cancel" | "turn" | "seen"; id: string }
+  | {
+      kind: "accept" | "decline" | "cancel" | "turn" | "resign" | "seen";
+      id: string;
+    }
   | {
       kind: "player" | "player-colors" | "player-avatar";
       nickname: string;
@@ -179,6 +184,7 @@ function apiRoute(path: string): ApiRoute | null {
       answer === "decline" ||
       answer === "cancel" ||
       answer === "turn" ||
+      answer === "resign" ||
       answer === "seen"
     ) {
       return { kind: answer, id: item };
@@ -380,6 +386,16 @@ export function createGamesApi({
           // The game words it itself, by this code.
           refuse(409, "not-waiting", "That game has its opponent already.");
         }
+        return;
+      }
+      if (route.kind === "resign") {
+        const result = await resignGame(db, accountId, route.id);
+        if (result.ok) {
+          send(200, { game: result.game });
+          await tell(route.id);
+        } else if (result.problem === "no-such-game") {
+          refuse(404, "no-such-game", "That game isn't one of yours.");
+        } else refuse(409, "not-going", "That game can't be resigned.");
         return;
       }
       if (route.kind === "seen") {

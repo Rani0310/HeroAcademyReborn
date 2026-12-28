@@ -57,21 +57,23 @@ export interface Game {
   /**
    * How a finished game ended: "declined" when the invited player turned
    * it down, "won" when a turn won it, "timed-out" when the player whose
-   * turn it was didn't take it in time (sweepGames); null while it's going.
+   * turn it was didn't take it in time (sweepGames), "resigned" when a
+   * player gave it up (resignGame); null while it's going.
    */
   outcome: Outcome | null;
   /**
    * The seat that won it, once it's won, or timed out after a turn was
-   * taken (the other seat's); null otherwise - a game timed out before
-   * anyone took a turn has none.
+   * taken or resigned (the other seat's); null otherwise - a game timed
+   * out before anyone took a turn has none, nor has one its creator
+   * resigned before its invitation was accepted.
    */
   winner: number | null;
   /** The asking player's own seat. */
   you: number;
   /**
    * Whether the asking player has still to open the game to see how it
-   * ended: it was won by a turn their opponent sent, and they haven't
-   * opened it since (seenEnding). The game list keeps it with the games
+   * ended: it was won by a turn their opponent sent, or their opponent
+   * resigned it, and they haven't opened it since (seenEnding). The game list keeps it with the games
    * on their turn till then. The original's notify_own_status_change
    * (iOS 0x2ed5a2).
    */
@@ -145,7 +147,7 @@ const CHANGES_LOCK = 8_430_003;
 const ONE_CHANGE_AT_A_TIME = `(SELECT pg_advisory_xact_lock(${CHANGES_LOCK})) AS one_change`;
 
 /** How a game ended. */
-export type Outcome = "declined" | "won" | "timed-out";
+export type Outcome = "declined" | "won" | "timed-out" | "resigned";
 
 export type StartResult =
   | { ok: true; game: Game }
@@ -393,7 +395,8 @@ export async function activeGameCount(
 /**
  * Where `accountId`'s games stand: the highest change among them (see
  * migration 7), or 0 with none. It goes up as any of them changes - a game
- * started with them, accepted, declined, a turn taken in it, or timed out.
+ * started with them, accepted, declined, a turn taken in it, resigned, or
+ * timed out.
  * It only goes down when a long-finished game is deleted (sweepGames),
  * which no one waiting needs to hear of.
  */
@@ -700,24 +703,29 @@ export async function acceptGame(
   team: string,
   tiles: Tiles,
 ): Promise<AnswerResult> {
-  // The game changes with it (games.change).
-  const { rows } = await db.query(
-    `WITH accepted AS (
-       UPDATE game_players p SET team = $3, rack = $4::jsonb, deck = $5::jsonb
-       FROM games g, ${ONE_CHANGE_AT_A_TIME}
-       WHERE ${INVITED_STILL} RETURNING p.game_id
-     )
-     UPDATE games SET change = nextval('game_changes')
-     WHERE id IN (SELECT game_id FROM accepted) RETURNING id`,
-    [
-      id,
-      accountId,
-      team,
-      JSON.stringify(tiles.rack),
-      JSON.stringify(tiles.deck),
-    ],
-  );
-  return answered(db, accountId, id, rows.length > 0);
+  const took = await db.transaction(async (tx) => {
+    // First, so the game's looked at as whatever held the lock left it: its
+    // creator can be resigning it (resignGame).
+    await tx.query(`SELECT 1 FROM ${ONE_CHANGE_AT_A_TIME}`);
+    // The game changes with it (games.change).
+    const { rows } = await tx.query(
+      `WITH accepted AS (
+         UPDATE game_players p SET team = $3, rack = $4::jsonb, deck = $5::jsonb
+         FROM games g WHERE ${INVITED_STILL} RETURNING p.game_id
+       )
+       UPDATE games SET change = nextval('game_changes')
+       WHERE id IN (SELECT game_id FROM accepted) RETURNING id`,
+      [
+        id,
+        accountId,
+        team,
+        JSON.stringify(tiles.rack),
+        JSON.stringify(tiles.deck),
+      ],
+    );
+    return rows.length > 0;
+  });
+  return answered(db, accountId, id, took);
 }
 
 /**
@@ -740,6 +748,59 @@ export async function declineGame(
     [id, accountId],
   );
   return answered(db, accountId, id, rows.length > 0);
+}
+
+export type ResignResult =
+  | { ok: true; game: Game }
+  | { ok: false; problem: "no-such-game" | "not-going" };
+
+/**
+ * Resigns game `id` for `accountId`: the original's Resign. It's over, on
+ * either player's turn, and the other player's won it - and has still to
+ * see it end (Game.notify), as the original told them ("%@ resigned!").
+ * Resigned by its creator before its invitation's been accepted, no one's
+ * won it, and there's nothing for the invited player to open: a game no
+ * one played has no winner, as for one timed out (sweepGames).
+ *
+ * Only a game that's going, that they've a team in (an invitation is
+ * declined instead) and an opponent (waiting for one is cancelled
+ * instead). Resigning again a game they've resigned is fine: the first
+ * answer may never have reached them.
+ */
+export async function resignGame(
+  db: Database,
+  accountId: string,
+  id: string,
+): Promise<ResignResult> {
+  return db.transaction(async (tx) => {
+    // First, so the game's looked at as whatever held the lock left it: a
+    // turn that won it, or its invitation accepted.
+    await tx.query(`SELECT 1 FROM ${ONE_CHANGE_AT_A_TIME}`);
+    const { rows } = await tx.query<{ winner: number | null }>(
+      `UPDATE games g SET is_complete = true, outcome = 'resigned',
+         winner = CASE WHEN them.team IS NULL THEN NULL ELSE them.seat END,
+         ended_at = now(), change = nextval('game_changes')
+       FROM game_players me, game_players them
+       WHERE g.id = $1 AND NOT g.is_complete
+         AND me.game_id = g.id AND me.account_id = $2 AND me.team IS NOT NULL
+         AND them.game_id = g.id AND them.seat <> me.seat
+       RETURNING g.winner`,
+      [id, accountId],
+    );
+    const winner = rows[0]?.winner ?? null;
+    if (winner !== null) {
+      await tx.query(
+        "UPDATE game_players SET notify = true WHERE game_id = $1 AND seat = $2",
+        [id, winner],
+      );
+    }
+    const game = await findGame(tx, accountId, id);
+    if (!game) return { ok: false, problem: "no-such-game" };
+    // With no winner, it was its creator, seat 0, who resigned it.
+    const theirs =
+      game.outcome === "resigned" && (game.winner ?? 1) !== game.you;
+    return theirs ? { ok: true, game } : { ok: false, problem: "not-going" };
+  });
 }
 
 export type SeenResult = { ok: true } | { ok: false; problem: "no-such-game" };

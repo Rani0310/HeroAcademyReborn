@@ -5825,6 +5825,20 @@ export class GameController {
   }
 
   /**
+   * The player's resigned the game (the original's 0x47f170, as the
+   * server's answer comes in): it's their defeat (endMatch), on whoever's
+   * turn it was. Nothing's left to do or undo on it, and Submit greys.
+   */
+  resigned(): void {
+    this.history.length = 0;
+    this.#clearHandSelection();
+    this.#deselect();
+    this.#submit = "waiting";
+    this.endMatch("defeat");
+    this.#refresh();
+  }
+
+  /**
    * Which Submit art this frame shows, and its glow: greyed until it can be
    * pressed (submitEnabled - and so once the turn's sent); otherwise held
    * while pressed, and - once the player's out of AP - with the glow over

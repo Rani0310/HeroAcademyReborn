@@ -9955,6 +9955,26 @@ test("Rematch: on an online board once it shows the game's over - plain, held - 
   equal(rematchLook(frame)!.glow!.alpha, rematchGlowAlpha(4800));
 });
 
+test("resigned: on the player's own turn, part way through it, the game's their defeat there and then: Submit greys, nothing's left selected or to undo, and Rematch comes up", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
+    submit: "ready",
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  advance(1000);
+  game.handleTileClick(1, 2);
+  ok(game.submitEnabled && game.canUndo());
+  ok(game.selectedUnit);
+  game.resigned();
+  equal(game.game.gameOver, "defeat");
+  equal(game.submitState, "waiting");
+  equal(game.canUndo(), false);
+  const frame = advance(0);
+  equal(game.selectedUnit, null);
+  ok(srcOf(frame.submitButton!.image).endsWith("/UI_SubmitButtonDis-hd.png"));
+  ok(rematchLook(frame));
+});
+
 test("Rematch: never on a challenge's board, nor before the game's over, nor while its last turn plays back - its glow starting once that's done; with no art there's no button, and without its held art or glow it goes without", async () => {
   const challenge = await board(STANDARD, {}, {}, [], REMATCH_ART);
   challenge.game.endMatch("victory");

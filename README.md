@@ -604,6 +604,7 @@ and see their games:
 | `POST /games/<id>/decline`       | Declines its invitation: the game ends, declined                                                                                                                                       |
 | `POST /games/<id>/cancel`        | Stops waiting in it for a random opponent: 204, the game gone                                                                                                                          |
 | `POST /games/<id>/turn`          | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                                                        |
+| `POST /games/<id>/resign`        | Gives it up: the game ends, resigned, and the other player wins it                                                                                                                     |
 | `POST /games/<id>/seen`          | Says the player's opened it and seen how it ended (its `notify`): 204                                                                                                                  |
 | `POST /matchmaking`              | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`                                                    |
 | `GET /players/<nickname>`        | Looks a player up before a game with them, as the original's Create Game does                                                                                                          |
@@ -639,7 +640,8 @@ end: their `notify` is set (migration 17; the original's player records
 had `notify_own_status_change`), whoever won. The games list keeps that
 game in "Your turn", and Next Game goes to it, until they open it. Its
 board plays the winning turn back, then the ending (You lost or Victory),
-with Rematch and Next Game. Opening it tells the server (`POST
+with Rematch and Next Game. A game their opponent resigned waits for them
+the same way, its board saying who resigned. Opening it tells the server (`POST
 /games/<id>/seen`), and it moves to Completed. Timed-out games aren't
 held back like this, as there's no winning turn to play back.
 
@@ -733,7 +735,14 @@ server's own memory (the `changes` option), so a second copy of the
 server behind the same address wouldn't hear the first's changes:
 Postgres's LISTEN/NOTIFY would be the way to share them.
 
-Not yet: Resign.
+A player can resign a game they've a team in, on either player's turn
+(`resignGame`; the board's Settings menu, once confirmed). It ends with the
+outcome "resigned" (migration 20), won by the other player. Resigning an
+invitation that hasn't been accepted withdraws it: it has no winner, as a
+game timed out before anyone took a turn has none, and the invited player's
+list says so. Only a game that's going can be resigned (`not-going`); one
+the player has already resigned answers the same again, in case the first
+answer was lost.
 
 | File              | Owns                                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------------ |

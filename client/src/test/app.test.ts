@@ -2256,7 +2256,9 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
     );
     equal(location.search, "?screen=game&id=g-1");
     const game = games.at(-1)!;
-    const { screen, submit, nextGame, rematch, ...options } = game.options;
+    const { screen, submit, nextGame, rematch, resign, ...options } =
+      game.options;
+    equal(typeof resign, "function");
     equal(typeof nextGame, "function");
     equal(typeof rematch, "function");
     // Ada made the game: home, on the left, her turn; Bob's team isn't
@@ -2276,6 +2278,7 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       lastTurn: null,
       yourTurn: true,
       ending: undefined,
+      notice: undefined,
       turnNumber: 1,
       opponentHolding: false,
       opponentTiles: [],
@@ -2590,7 +2593,9 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     });
     await settle();
     const game = games.at(-1)!;
-    const { screen, submit, nextGame, rematch, ...options } = game.options;
+    const { screen, submit, nextGame, rematch, resign, ...options } =
+      game.options;
+    equal(typeof resign, "function");
     equal(typeof nextGame, "function");
     equal(typeof rematch, "function");
     // Away, on the right, against Bob's orcs, his last turn played back:
@@ -2608,6 +2613,7 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
       lastTurn: LAST_TURN,
       yourTurn: true,
       ending: undefined,
+      notice: undefined,
       turnNumber: 5,
       opponentHolding: true,
       opponentTiles: ["axe", "orc"],
@@ -3221,6 +3227,141 @@ test("startApp: a Submit that wins answers with the player's victory, and the bo
     server.restore();
   }
   clearStorage();
+  setSearch("");
+});
+
+/** Bob's game from Ada's side, resigned: won by `winner`. */
+const resignedTo = (winner: number) => ({
+  ...WAITING_ON_BOB,
+  complete: true,
+  outcome: "resigned",
+  winner,
+});
+
+test("startApp: Resign asks the server behind Resigning..., and the board stays up for its defeat - the watch's word that the game's over, before the answer or after, doesn't open it again", async () => {
+  const watch = heldWaits();
+  let answer!: (response: Response) => void;
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games/g-1"
+        ? Response.json({ ...BOBS_TURN_TAKEN })
+        : new Promise((resolve) => (answer = resolve)),
+    watch.wait,
+  );
+  try {
+    await startSignedIn("?screen=game&id=g-1", ADA);
+    await settle();
+    const game = games.at(-1)!;
+    game.load();
+    await settle();
+    const resigning = game.options.resign!();
+    await settle();
+    const { method, url } = server.requests.at(-1)!;
+    deepEqual([method, url], ["POST", "/games/g-1/resign"]);
+    ok(
+      document
+        .getElementById("loading-hud")!
+        .textContent!.includes("Resigning..."),
+    );
+    watch.send([resignedTo(0)], 1);
+    await settle();
+    equal(games.at(-1), game, "not while it's asking");
+    answer(Response.json({ game: resignedTo(0) }));
+    equal(await resigning, null);
+    watch.send([resignedTo(0)], 2);
+    await settle();
+    equal(games.at(-1), game, "nor once it's resigned");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a Resign that fails says so, the board staying up - unless the game's over all the same, when it opens again to show how; told you're signed out, it forgets you", async () => {
+  for (const [response, over, signedIn] of [
+    [() => new Response("", { status: 500 }), false, true],
+    [() => new Response("", { status: 409 }), true, true],
+    [() => new Response("", { status: 401 }), false, false],
+  ] as const) {
+    const watch = heldWaits();
+    let answer!: (response: Response) => void;
+    const opened = [
+      BOBS_TURN_TAKEN,
+      { game: wonBy(0), tiles: ADAS_TILES, board: LAST_TURN },
+    ];
+    const server = fakeGamesServer(
+      (method, url) =>
+        url === "/games/g-1"
+          ? Response.json(opened.shift())
+          : new Promise((resolve) => (answer = resolve)),
+      watch.wait,
+    );
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      const game = games.at(-1)!;
+      game.load();
+      await settle();
+      const resigning = game.options.resign!();
+      await settle();
+      if (over) {
+        watch.send([wonBy(0)], 1);
+        await settle();
+        equal(games.at(-1), game, "not while it's asking");
+      }
+      answer(response());
+      const failed = await resigning;
+      if (signedIn) ok(failed!.includes("Failed to resign."), failed!);
+      else equal(failed, "Not logged in.");
+      await settle();
+      equal(localStorage.getItem(PLAYER_KEY) !== null, signedIn);
+      if (over) {
+        notEqual(games.at(-1), game);
+        equal(games.at(-1)!.options.ending, "defeat");
+      } else equal(games.at(-1), game);
+    } finally {
+      server.restore();
+    }
+    clearStorage();
+  }
+  setSearch("");
+});
+
+test("startApp: a game the opponent resigned opens on nobody's turn as the player's victory, saying who resigned; one they resigned themselves is their defeat, with nothing to say - and a board that's up when it happens opens again for it", async () => {
+  for (const [winner, ending, notice] of [
+    [1, "victory", "[Bob-the-Brave resigned!]"],
+    [0, "defeat", undefined],
+  ] as const) {
+    const watch = heldWaits();
+    const over = { game: resignedTo(winner), tiles: ADAS_TILES, board: null };
+    const server = fakeGamesServer(
+      fetchesOfG1(
+        { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+        over,
+      ),
+      watch.wait,
+    );
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      const before = games.at(-1)!;
+      equal(before.options.notice, undefined);
+      before.load();
+      await settle();
+      watch.send([over.game], 1);
+      await settle();
+      const { options } = games.at(-1)!;
+      notEqual(options, before.options);
+      deepEqual(
+        [options.yourTurn, options.ending, options.notice],
+        [false, ending, notice],
+      );
+    } finally {
+      server.restore();
+    }
+    clearStorage();
+  }
   setSearch("");
 });
 

@@ -382,6 +382,17 @@ test("statusText: ready to attack on the player's turn, impatiently awaiting oth
   equal(statusText(game({ complete: true })), "not sure what happened with");
 });
 
+test("statusText: a resigned game was given up by whoever resigned it and won by the other, as the original says; an invitation resigned before it was accepted, with no winner, was withdrawn", () => {
+  const resigned = (you: number, winner: number | null) =>
+    statusText(game({ complete: true, outcome: "resigned", winner, you }));
+  for (const you of [0, 1]) {
+    equal(resigned(you, you), "you defeated");
+    equal(resigned(you, 1 - you), "you gave up against");
+  }
+  equal(resigned(0, null), "you gave up against");
+  equal(resigned(1, null), "invitation withdrawn by");
+});
+
 test("timeAgo: the original's words for how long ago, each count rounded, and the date past four weeks", () => {
   const ago = (seconds: number) => timeAgo(new Date(NOW - seconds * 1000), NOW);
   const expected: [number, string][] = [
@@ -1420,15 +1431,32 @@ test("openRoute: a game still going goes to its board - to play on the player's 
       "Looking back at a timed-out game isn't built yet.",
     );
   }
+  // Resigned: its board too, but for an invitation withdrawn unanswered.
+  const resigned = { id: "g-8", complete: true, outcome: "resigned" } as const;
+  for (const winner of [0, 1]) {
+    deepEqual(openRoute({ game: game({ ...resigned, winner }), tiles }), {
+      screen: "game",
+      id: "g-8",
+    });
+  }
+  equal(
+    openRoute({ game: game({ ...resigned, you: 1 }), tiles: null }),
+    "That invitation was withdrawn before you answered it.",
+  );
   equal(FAILED_TO_LOAD_GAME, "Failed to load game. Please try again later.");
 });
 
-test("matchEnding: a won game is the player's victory if they're its winner, their defeat if not; any other game has no ending", () => {
+test("matchEnding: a won or resigned game is the player's victory if they're its winner, their defeat if not; any other game has no ending", () => {
   for (const you of [0, 1]) {
     const won = (winner: number) =>
       matchEnding(game({ you, complete: true, outcome: "won", winner }));
     equal(won(you), "victory");
     equal(won(1 - you), "defeat");
+    const resigned = (winner: number | null) =>
+      matchEnding(game({ you, complete: true, outcome: "resigned", winner }));
+    equal(resigned(you), "victory");
+    equal(resigned(1 - you), "defeat");
+    equal(resigned(null), "defeat");
   }
   equal(matchEnding(game({})), null);
   equal(

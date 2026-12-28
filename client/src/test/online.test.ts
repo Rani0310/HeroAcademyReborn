@@ -25,6 +25,7 @@ import {
   REQUEST_LIMIT_MS,
   sendOnlineTurn,
   startOnlineGame,
+  resignOnlineGame,
   submitOnlineTurn,
   type OnlineGame,
   type ServerDeps,
@@ -374,7 +375,7 @@ test("sendOnlineTurn: posts the turn as JSON to the game's turn address (id esca
   deepEqual(JSON.parse(requests[0]!.init.body as string), turn);
 });
 
-test("what's safe to ask again - a game, the list, a player, a turn - is given up on after a minute, from when it's sent; the rest isn't", async () => {
+test("what's safe to ask again - a game, the list, a player, a turn, a resignation - is given up on after a minute, from when it's sent; the rest isn't", async () => {
   equal(REQUEST_LIMIT_MS, 60_000);
   const { timeout } = AbortSignal;
   try {
@@ -383,6 +384,7 @@ test("what's safe to ask again - a game, the list, a player, a turn - is given u
       [(deps: ServerDeps) => listOnlineGames(deps), true],
       [(deps: ServerDeps) => lookUpPlayer(deps, "Bob"), true],
       [(deps: ServerDeps) => sendOnlineTurn(deps, "g-1", TURN), true],
+      [(deps: ServerDeps) => resignOnlineGame(deps, "g-1"), true],
       [(deps: ServerDeps) => startOnlineGame(deps, "Bob", "orcs"), false],
       [(deps: ServerDeps) => findRandomOpponent(deps, "orcs"), false],
     ] as const) {
@@ -691,6 +693,39 @@ test("activeGamesWith: the unfinished games against that opponent, whatever the 
   // The player's own nickname isn't an opponent.
   equal(activeGamesWith(games, "Ada_99"), 0);
   equal(activeGamesWith([], "Bob"), 0);
+});
+
+test("resignOnlineGame: posts to the game's resign address (id escaped), and answers with the game; refused or out of reach, it has the original's words for it, out of the string table, but for not being signed in", async () => {
+  const restore = mockFetch({
+    "loc.strings": {
+      body: `"Failed to resign.\\nPlease try again later." = "Fight on.";\n`,
+    },
+  });
+  await loadStrings("loc.strings");
+  restore();
+  const resigned = { ...GAME, complete: true, outcome: "resigned", winner: 1 };
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(() => Response.json({ game: resigned }));
+  deepEqual(await resignOnlineGame(deps, "g 1"), { ok: true, value: resigned });
+  equal(requests[0]!.url, `${SERVER}/games/g%201/resign`);
+  equal(requests[0]!.init.method, "POST");
+  const cases: [() => Response | Promise<Response>, string, boolean][] = [
+    [() => Promise.reject(new TypeError("no")), "Fight on.", false],
+    [
+      () => Response.json({ error: "x", message: "No." }, { status: 409 }),
+      "Fight on.",
+      false,
+    ],
+    [() => new Response("", { status: 401 }), NOT_LOGGED_IN, true],
+  ];
+  for (const [answer, message, signedOut] of cases) {
+    rememberTokens(TOKENS);
+    deepEqual(await resignOnlineGame(server(answer).deps, "g-1"), {
+      ok: false,
+      message,
+      signedOut,
+    });
+  }
 });
 
 test("seenOnlineGame: posts to the game's seen address (id escaped), answered with nothing; signed out, says so", async () => {

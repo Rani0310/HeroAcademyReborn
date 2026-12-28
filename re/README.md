@@ -2548,6 +2548,18 @@ Resign, Training, Sound: OFF, Partial Undo: ON and Close.
   point box, centred (alignment 1), in Localized.cfg's headerFont, at 26
   points shrinking to 10. No colour is set, so white. Each is the button's
   child at its centre less 1 point (lower on screen).
+- **Resign** (traced 2026-12-28; iOS `0xdd1fa`, Steam `0x47ecf0`) asks
+  first, on the bare base popup "Submit Victory!" uses (`0x172de0`, Steam
+  `0x439650`): the large button says "Resign" and sounds
+  `Game_Resign.mp3`, and Cancel sounds `Game_Cancel_Submission.mp3`. It's
+  sent behind "Resigning..." (iOS `0xdd2fc`, Steam `0x479650`). Once it's
+  through (Steam `0x47f170`) the game's over and the board shows a defeat;
+  if it fails, a popup says "Failed to resign.\nPlease try again later."
+  The end reasons are strings from the server (Steam `0x40d640`), 4 being
+  "resigned": the games list's "you gave up against". The other player's
+  own status is 2, "you defeated", and they're told "Congratulations",
+  "%@ resigned!" (iOS `0x29d50c`-`0x29d592`), or in Steam by a
+  notification (`0x4b3404`).
 - **The presses.** Every one plays `sound/Generic_Push_Button.mp3`. Sound
   turns the setting over first (`0x19d674`), then plays it, then relabels
   (`0x1956f0`). Close and Replay fade the layer out over 0.15s and then
@@ -2560,7 +2572,10 @@ Resign, Training, Sound: OFF, Partial Undo: ON and Close.
 Replay, then Resign while it's going, or Delete and Rematch once it's over.
 A challenge shows only Training, Sound, Partial Undo and Close. That's the
 user's choice (2026-12-22), since Replay could only reset the turn there,
-and Delete and Rematch mean nothing. Sound, Rematch and Close work. The
+and Delete and Rematch mean nothing. Resign, Sound, Rematch and Close
+work: Resign as the original's, but that a failure is told on the same
+popup, to try again, and the other player's told on the game's board as
+they open it, not by an alert. The
 rest say they aren't built yet and leave the menu up. Partial Undo always
 reads OFF, as the home screen's Settings does. The whole menu fades in and
 out, the fade included. Whether the original's fade reaches its children
@@ -3276,8 +3291,8 @@ is `GameController.endMatch` (the match's puppets in
 the server's answer to the winning turn, or by a finished game's
 `outcome` and `winner` as its replay ends; such a game opens on
 nobody's turn. Not ported: the shared-chest guard (every game deals
-split chests), the taunt award, posing the rack's units, hiding the
-wheel, and Resign. Rematch is below.
+split chests), the taunt award, posing the rack's units and hiding the
+wheel. Resign is with the in-game menu above, Rematch below.
 
 ### Rematch (both builds, traced 2026-11-18)
 

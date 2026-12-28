@@ -28,6 +28,8 @@ export type BoardGame = Pick<
   | "civName"
   | "tiles"
   | "submit"
+  | "resign"
+  | "notice"
   | "yourTurn"
   | "player"
   | "opponentCivName"

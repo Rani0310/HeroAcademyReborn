@@ -40,6 +40,10 @@ export const NOT_BUILT = new Map([
 export const FAILED_TO_LOAD_GAME =
   "Failed to load game. Please try again later.";
 
+/** What an invitation withdrawn before the player answered it says: words of our own. */
+export const INVITATION_WITHDRAWN =
+  "That invitation was withdrawn before you answered it.";
+
 /** The other player in `game`, or undefined while it's waiting for a random one. */
 export function opponentIn(
   game: OnlineGame,
@@ -52,15 +56,20 @@ export function opponentIn(
  * invitation the player hasn't answered (no team picked yet) to the team
  * picker to accept it (gotoAcceptScreen), and a game still going to its
  * board - to play on their turn, to look at on the opponent's - as is a
- * won one, its last turn played back and then its ending (matchEnding);
- * or what stops it: a declined or a timed-out game, which aren't built, or
- * one still waiting for a random opponent, with no one to play yet.
+ * won or resigned one, its last turn played back and then its ending
+ * (matchEnding); or what stops it: a declined or a timed-out game, which
+ * aren't built, an invitation its sender resigned before the player
+ * answered it, or one still waiting for a random opponent, with no one to
+ * play yet.
  */
 export function openRoute({
   game,
   tiles,
 }: Pick<OpenedGame, "game" | "tiles">): Route | string {
-  if (game.complete && game.outcome !== "won") {
+  if (game.outcome === "resigned" && tiles === null) {
+    return INVITATION_WITHDRAWN;
+  }
+  if (game.complete && game.outcome !== "won" && game.outcome !== "resigned") {
     return NOT_BUILT.get(
       game.outcome === "timed-out" ? "timed-out" : "finished",
     )!;
@@ -73,10 +82,12 @@ export function openRoute({
 /**
  * How `game` ended for the player asking - won or lost, as the original
  * reads it off the server's game (0x459db0: its end reason for the local
- * player, 2 for "you defeated") - or null for a game that wasn't won.
+ * player, 2 for "you defeated") - or null for a game that wasn't won. One
+ * that was resigned is lost by whoever resigned it, even with no winner
+ * (its invitation never accepted): only they can open it then.
  */
 export function matchEnding(game: OnlineGame): "victory" | "defeat" | null {
-  if (game.outcome !== "won") return null;
+  if (game.outcome !== "won" && game.outcome !== "resigned") return null;
   return game.winner === game.you ? "victory" : "defeat";
 }
 
@@ -154,6 +165,16 @@ export function failedToQueueText(): string {
   );
 }
 
+/** The original's words for a Resign that didn't go through (Steam 0x47f248). */
+export function failedToResignText(): string {
+  return lookupString("Failed to resign.\nPlease try again later.");
+}
+
+/** What the player's told as they open a game `opponent` resigned: the original's words for it (iOS 0x29d5a6). */
+export function resignedText(opponent: string): string {
+  return lookupString("%@ resigned!").replace("%@", opponent);
+}
+
 /** A team symbol for a player with no team yet, or one civs.xml doesn't know. */
 export const UNKNOWN_SYMBOL = "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png";
 
@@ -173,10 +194,10 @@ export type Row =
 
 /**
  * Which section `game` goes in: 0 for the player's turn, 1 for waiting on
- * the opponent, 2 for finished. A game won on the opponent's turn stays
- * with the player's turn until they've opened it to see it end (its
- * notify): the user's call (2026-12-22), so the loser doesn't miss how
- * they lost, or the Rematch after.
+ * the opponent, 2 for finished. A game won on the opponent's turn, or
+ * that the opponent resigned, stays with the player's turn until they've
+ * opened it to see it end (its notify): the user's call (2026-12-22), so
+ * the loser doesn't miss how they lost, or the Rematch after.
  */
 export function sectionOf(game: OnlineGame): number {
   if (game.notify) return 0;
@@ -252,8 +273,12 @@ export function rowArt(
  * timed out is given up (4, "you gave up against") by the player who let
  * their turn run out, and won by the other - unless no turn was ever
  * taken, when no one won it: "timed out with" for both, words of our own
- * (the user's, 2026-11-20; the original had no such ending). Any other
- * ending has the original's words for one it doesn't know.
+ * (the user's, 2026-11-20; the original had no such ending). A game
+ * resigned is given up by the player who resigned it, in the original too
+ * (its end reason 4 is "resigned", Steam 0x40d640), and won by the other -
+ * unless they'd never accepted its invitation, when it was withdrawn:
+ * words of our own again. Any other ending has the original's words for
+ * one it doesn't know.
  */
 export function statusText(game: OnlineGame): string {
   if (game.outcome === "won") {
@@ -262,6 +287,13 @@ export function statusText(game: OnlineGame): string {
   if (game.outcome === "timed-out") {
     if (game.winner === null) return "timed out with";
     return game.winner === game.you ? "you defeated" : "you gave up against";
+  }
+  if (game.outcome === "resigned") {
+    if (game.winner === game.you) return "you defeated";
+    // With no winner, it was its creator, seat 0, who resigned it.
+    return game.winner === null && game.you === 1
+      ? "invitation withdrawn by"
+      : "you gave up against";
   }
   if (game.outcome === "declined") {
     // Only the invited player, seat 1, can decline.

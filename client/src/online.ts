@@ -8,6 +8,7 @@ import type { Rack } from "@heroacademy/rules";
 import { accessToken, type SignInDeps } from "./account.js";
 import {
   failedToQueueText,
+  failedToResignText,
   opponentJoinedText,
   opponentTooManyGamesText,
   tooManyGamesText,
@@ -36,7 +37,7 @@ export const FAILED_TO_CONNECT =
  * dead, so what waits on it ("Loading Game...", "Submitting...") doesn't
  * wait for good: about as long as the server can take to wake (Render's
  * free plan). Only where asking again does no harm: asking for something,
- * or sending a turn (submitOnlineTurn).
+ * sending a turn (submitOnlineTurn), or resigning (resignOnlineGame).
  */
 export const REQUEST_LIMIT_MS = 60_000;
 
@@ -76,20 +77,21 @@ export interface OnlineGame {
   /**
    * How a finished game ended: "declined" when the invited player turned
    * it down, "won" when a turn won it, "timed-out" when the player whose
-   * turn it was didn't take it in time (the server gives a week); null
-   * while it's going.
+   * turn it was didn't take it in time (the server gives a week),
+   * "resigned" when a player gave it up; null while it's going.
    */
-  outcome: "declined" | "won" | "timed-out" | null;
+  outcome: "declined" | "won" | "timed-out" | "resigned" | null;
   /**
    * The seat that won it, once it's won, or timed out after a turn was
-   * taken (the other seat's); null otherwise - a game timed out before
-   * anyone took a turn has none.
+   * taken or resigned (the other seat's); null otherwise - a game timed
+   * out before anyone took a turn has none, nor has one its creator
+   * resigned before its invitation was accepted.
    */
   winner: number | null;
   /**
    * Whether the asking player has still to open it to see how it ended:
-   * their opponent's turn won it, and they haven't opened it since
-   * (seenOnlineGame). The list keeps it with the games on their turn till
+   * their opponent's turn won it, or their opponent resigned it, and they
+   * haven't opened it since (seenOnlineGame). The list keeps it with the games on their turn till
    * then.
    */
   notify: boolean;
@@ -493,6 +495,26 @@ export function cancelOnlineGame(
     { method: "POST" },
     (body) => body,
   );
+}
+
+/**
+ * Resigns game `id`: the original's Resign, whose failure has its own
+ * words. The server takes it as well a second time as the first, so it can
+ * be asked again if its answer's lost.
+ */
+export async function resignOnlineGame(
+  deps: ServerDeps,
+  id: string,
+): Promise<Answer<OnlineGame>> {
+  const answer = await call(
+    deps,
+    `/games/${encodeURIComponent(id)}/resign`,
+    { limited: true, method: "POST" },
+    (body) => (body as { game: OnlineGame }).game,
+  );
+  return answer.ok || answer.signedOut
+    ? answer
+    : { ...answer, message: failedToResignText() };
 }
 
 /**
