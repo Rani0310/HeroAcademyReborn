@@ -99,13 +99,15 @@ export interface OnlineGame {
    * Both players - or only the player asking, while the game's waiting for
    * a random opponent - each with the uniform colour they wear in it: by
    * its PlayerColors.xml name, their home pick in seat 0 and their away
-   * pick in seat 1, or null for that side's first.
+   * pick in seat 1, or null for that side's first. And their avatar, by its
+   * AvatarPacks.xml name, or null for the one every player starts with.
    */
   players: {
     seat: number;
     nickname: string;
     team: string | null;
     color: string | null;
+    avatar: string | null;
   }[];
 }
 
@@ -158,6 +160,43 @@ export function saveColors(
     (body) => (body as { colors: Colors }).colors,
   );
 }
+
+/** The signed-in player's avatar, as the server keeps it on their account: by its AvatarPacks.xml name, null for the one every player starts with. */
+export function fetchAvatar(deps: ServerDeps): Promise<Answer<string | null>> {
+  return call(deps, "/avatar", {}, avatarIn);
+}
+
+/** Another player's avatar, by their nickname, for a new game's team picker. */
+export function fetchPlayerAvatar(
+  deps: ServerDeps,
+  nickname: string,
+): Promise<Answer<string | null>> {
+  return call(
+    deps,
+    `/players/${encodeURIComponent(nickname)}/avatar`,
+    {},
+    avatarIn,
+  );
+}
+
+/** Sets the signed-in player's avatar: what the server kept, or why not. */
+export function saveAvatar(
+  deps: ServerDeps,
+  avatar: string,
+): Promise<Answer<string | null>> {
+  return call(
+    deps,
+    "/avatar",
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ avatar }),
+    },
+    avatarIn,
+  );
+}
+
+const avatarIn = (body: unknown) => (body as { avatar: string | null }).avatar;
 
 /** The player's games, the latest turn (or newest game) first. */
 export function listOnlineGames(

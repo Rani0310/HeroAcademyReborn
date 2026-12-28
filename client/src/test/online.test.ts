@@ -10,13 +10,16 @@ import {
   activeGamesWith,
   declineOnlineGame,
   FAILED_TO_CONNECT,
+  fetchAvatar,
   fetchColors,
+  fetchPlayerAvatar,
   fetchPlayerColors,
   findRandomOpponent,
   listOnlineGames,
   lookUpPlayer,
   NOT_LOGGED_IN,
   openOnlineGame,
+  saveAvatar,
   saveColors,
   waitForGames,
   REQUEST_LIMIT_MS,
@@ -180,8 +183,14 @@ const GAME: OnlineGame = {
   notify: false,
   you: 0,
   players: [
-    { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
-    { seat: 1, nickname: "Bob-the-Brave", team: null, color: null },
+    { seat: 0, nickname: "Ada_99", team: "orcs", color: null, avatar: null },
+    {
+      seat: 1,
+      nickname: "Bob-the-Brave",
+      team: null,
+      color: null,
+      avatar: null,
+    },
   ],
 };
 
@@ -645,8 +654,20 @@ test("activeGamesWith: the unfinished games against that opponent, whatever the 
       id: "g-4",
       you: 1,
       players: [
-        { seat: 0, nickname: "bob-the-brave", team: "humans", color: null },
-        { seat: 1, nickname: "Ada_99", team: "orcs", color: null },
+        {
+          seat: 0,
+          nickname: "bob-the-brave",
+          team: "humans",
+          color: null,
+          avatar: null,
+        },
+        {
+          seat: 1,
+          nickname: "Ada_99",
+          team: "orcs",
+          color: null,
+          avatar: null,
+        },
       ],
     },
     // Against someone else.
@@ -654,8 +675,14 @@ test("activeGamesWith: the unfinished games against that opponent, whatever the 
       ...GAME,
       id: "g-5",
       players: [
-        { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
-        { seat: 1, nickname: "Cyrano", team: null, color: null },
+        {
+          seat: 0,
+          nickname: "Ada_99",
+          team: "orcs",
+          color: null,
+          avatar: null,
+        },
+        { seat: 1, nickname: "Cyrano", team: null, color: null, avatar: null },
       ],
     },
   ];
@@ -741,4 +768,54 @@ test("fetchPlayerColors: asks for another player's colours by their nickname, es
   });
   equal(requests[0]!.url, `${SERVER}/players/Bob%20the%2FBrave/colors`);
   deepEqual(requests[0]!.init.headers, { authorization: "Bearer at-1" });
+});
+
+test("fetchAvatar and fetchPlayerAvatar: ask for the player's avatar, and another's by their nickname, escaped; null is one they haven't picked", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(
+    () => Response.json({ avatar: null }),
+    () => Response.json({ avatar: "Spy_v1.jpg" }),
+  );
+  deepEqual(await fetchAvatar(deps), { ok: true, value: null });
+  deepEqual(await fetchPlayerAvatar(deps, "Bob the/Brave"), {
+    ok: true,
+    value: "Spy_v1.jpg",
+  });
+  deepEqual(
+    requests.map(({ url }) => url),
+    [`${SERVER}/avatar`, `${SERVER}/players/Bob%20the%2FBrave/avatar`],
+  );
+  for (const { init } of requests) {
+    deepEqual(init.headers, { authorization: "Bearer at-1" });
+  }
+});
+
+test("saveAvatar: puts the avatar as JSON, and answers with what the server kept - or its words for a refusal", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(
+    () => Response.json({ avatar: "Spy_v1.jpg" }),
+    () =>
+      Response.json(
+        { error: "no-such-avatar", message: "That isn't an avatar to pick." },
+        { status: 400 },
+      ),
+  );
+  deepEqual(await saveAvatar(deps, "Spy_v1.jpg"), {
+    ok: true,
+    value: "Spy_v1.jpg",
+  });
+  equal(requests[0]!.url, `${SERVER}/avatar`);
+  equal(requests[0]!.init.method, "PUT");
+  deepEqual(requests[0]!.init.headers, {
+    "content-type": "application/json",
+    authorization: "Bearer at-1",
+  });
+  deepEqual(JSON.parse(String(requests[0]!.init.body)), {
+    avatar: "Spy_v1.jpg",
+  });
+  deepEqual(await saveAvatar(deps, "Nobody.jpg"), {
+    ok: false,
+    message: "That isn't an avatar to pick.",
+    signedOut: false,
+  });
 });

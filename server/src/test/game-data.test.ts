@@ -9,6 +9,7 @@ import {
   DATABASE_FILE,
   GAMEBOARDS_FILE,
   PLAYER_COLORS_FILE,
+  AVATAR_PACKS_FILE,
   SETTINGS_FILE,
   readGameData,
 } from "../game-data.js";
@@ -47,7 +48,16 @@ describe("readGameData", () => {
        <SKU>HA_UNIFORM_COLORS</SKU>
      </PlayerColors>`;
 
-  /** A repo root holding just these five files. */
+  const AVATAR_PACKS = `<AvatarPacks>
+       <AvatarPack>
+         <icon>UI/Avatars/Knight_v0.jpg</icon>
+         <avatar>Knight_v0.jpg</avatar>
+         <!-- <avatar>Knight_v9.jpg</avatar> -->
+       </AvatarPack>
+       <AvatarPack><avatar> Wraith_v1.jpg </avatar><HideUntilOwned/></AvatarPack>
+     </AvatarPacks>`;
+
+  /** A repo root holding just these six files. */
   async function repoWith(
     civs: string,
     gameboards: string,
@@ -62,6 +72,7 @@ describe("readGameData", () => {
       [SETTINGS_FILE, settings],
       [DATABASE_FILE, database],
       [PLAYER_COLORS_FILE, playerColors],
+      [AVATAR_PACKS_FILE, AVATAR_PACKS],
     ]) {
       await mkdir(join(dir, file, ".."), { recursive: true });
       await writeFile(join(dir, file), text);
@@ -70,7 +81,7 @@ describe("readGameData", () => {
   }
 
   it("reads the repo's own copy of the original's data", async () => {
-    const { decks, keepsPlayerInGame, victoryUnits, units, ...rest } =
+    const { decks, keepsPlayerInGame, victoryUnits, units, avatars, ...rest } =
       await readGameData();
     assert.deepEqual(rest, {
       teams: ["humans", "darkelves", "dwarves", "orcs", "tf2a", "shaolin"],
@@ -83,6 +94,13 @@ describe("readGameData", () => {
         away: ["Red", "Green", "Yellow", "Orange", "White"],
       },
     });
+    // Every pack's avatars, free or once for sale: 18 for each team but the
+    // Team Fortress one's, which are a pair of nines.
+    assert.equal(avatars.size, 108);
+    for (const avatar of ["Knight_v0.jpg", "Priestess_v1.jpg", "Spy_v1.jpg"])
+      assert.ok(avatars.has(avatar), avatar);
+    // In no pack, though the art's there.
+    assert.ok(!avatars.has("Knight_v2.jpg"));
     // The units an opening rack is forced to hold: every hero, and bamboo
     // (which the deal itself leaves out), but no gear, buff or power.
     assert.equal(units.size, 44);
@@ -144,7 +162,7 @@ describe("readGameData", () => {
          <boardgame/>
        </gameboards>`,
     );
-    const { decks, keepsPlayerInGame, victoryUnits, units, ...rest } =
+    const { decks, keepsPlayerInGame, victoryUnits, units, avatars, ...rest } =
       await readGameData(repo);
     assert.deepEqual(rest, {
       teams: ["humans", "orcs", "elves", "dwarves"],
@@ -158,6 +176,7 @@ describe("readGameData", () => {
       // Each side's colours in order, leaving out commented-out ones.
       colors: { home: ["Blue", "Cyan"], away: ["Red"] },
     });
+    assert.deepEqual([...avatars], ["Knight_v0.jpg", "Wraith_v1.jpg"]);
     // Each entity by its flags, leaving out commented-out ones.
     assert.deepEqual([...keepsPlayerInGame], ["knight"]);
     assert.deepEqual([...victoryUnits], ["Crystal"]);

@@ -268,6 +268,8 @@ export interface GameOptions {
   opponentCivName?: string;
   /** Each side's uniform colour, for its units and banner (see GameController's options.colors). */
   colors?: ColorPicks;
+  /** Each side's avatar, for its banner (see GameController's options.avatars). */
+  avatars?: readonly (string | null)[];
   /** The two players' nicknames, for an online game's banners (see GameController). */
   playerName?: string;
   opponentName?: string;
@@ -462,6 +464,7 @@ export async function startGame(
       player: options.player,
       opponentCivName: options.opponentCivName,
       colors: options.colors,
+      avatars: options.avatars,
       playerName: options.playerName,
       opponentName: options.opponentName,
       challenge: matchBoard === undefined,

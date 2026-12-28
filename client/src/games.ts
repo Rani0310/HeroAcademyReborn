@@ -15,6 +15,7 @@
 import { MAX_ACTIVE_GAMES } from "@heroacademy/rules";
 import type { Player } from "./account.js";
 import type { OnlineGame, OpenedGame } from "./online.js";
+import { showAvatar } from "./avatars.js";
 import { seatColor } from "./player-colors.js";
 import type { Route } from "./routes.js";
 import type { Screen } from "./screen-stack.js";
@@ -31,7 +32,6 @@ export const NOT_BUILT = new Map([
   ["news", "News isn't built yet."],
   ["challenge-friends", "Challenging Facebook friends isn't built yet."],
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
-  ["avatar", "Changing your avatar isn't built yet."],
   ["finished", "Looking back at a declined game isn't built yet."],
   ["timed-out", "Looking back at a timed-out game isn't built yet."],
 ]);
@@ -325,6 +325,8 @@ export interface GamesList {
    * tab wears; null for none, the home palette's first.
    */
   homeColor: string | null;
+  /** The player's own avatar, which their tab shows; null for the one every player starts with. */
+  avatar: string | null;
 }
 
 /**
@@ -363,6 +365,8 @@ export interface GamesActions {
    * StoreViewController, which its home screen's Customize opens too).
    */
   customize(): void;
+  /** Opens Customize's Avatars: the player's own avatar, in every tab, does (avatarPressed, iOS 0x295be0). */
+  avatars(): void;
   /** Fetches the player's games: the list, or what to tell the player if it couldn't. */
   loadGames(): Promise<GamesList | string>;
   /**
@@ -443,17 +447,22 @@ export function createGamesScreen(
   };
 
   // What the list shows: the games told to it later keep its symbols.
-  let shown: GamesList = { games: [], symbols: new Map(), homeColor: null };
+  let shown: GamesList = {
+    games: [],
+    symbols: new Map(),
+    homeColor: null,
+    avatar: null,
+  };
   const render = (next: GamesList) => {
     shown = next;
-    const { games, symbols, homeColor } = next;
+    const { games, symbols } = next;
     const symbol = (team: string | null) =>
       (team === null ? undefined : symbols.get(team)) ?? UNKNOWN_SYMBOL;
     list.replaceChildren(
       ...listRows(games).flatMap((rows, section) =>
         rows.length === 0
           ? []
-          : [sectionElement(rows, section, symbol, homeColor, now())],
+          : [sectionElement(rows, section, symbol, next, now())],
       ),
     );
     void document.fonts.load(NAME_FONT).then(fitNames);
@@ -582,6 +591,7 @@ export function createGamesScreen(
       if (action === "keep-waiting") return hideCancel();
       // Not a new game, so no cap on games going holds it back.
       if (action === "store") return actions.customize();
+      if (action === "avatar") return actions.avatars();
       const start = starts.get(action);
       if (!start) toast.show(NOT_BUILT.get(action)!);
       // As the original's createGameButtonPressed (0x29deee) and
@@ -657,7 +667,7 @@ function sectionElement(
   rows: Row[],
   section: number,
   symbol: (team: string | null) => string,
-  homeColor: string | null,
+  own: Pick<GamesList, "homeColor" | "avatar">,
   now: number,
 ): HTMLElement {
   const element = make("div", "games-section");
@@ -676,7 +686,8 @@ function sectionElement(
   );
   // The player's own avatar, in their home colour.
   const avatar = actionButton("games-avatar", "avatar", "Your avatar");
-  tint(avatar, 0, homeColor);
+  showAvatar(avatar, own.avatar);
+  tint(avatar, 0, own.homeColor);
   tab.append(avatar, make("span", "games-tab-label", SECTION_LABELS[section]));
   element.append(tab);
   return element;
@@ -763,7 +774,10 @@ function rowContents(
         "span",
         opponent ? "games-opponent-avatar" : "games-opponent-avatar unknown",
       );
-      if (opponent) tint(avatar, opponent.seat, opponent.color);
+      if (opponent) {
+        showAvatar(avatar, opponent.avatar);
+        tint(avatar, opponent.seat, opponent.color);
+      }
       // In drawRect:'s order: what's drawn later is over what's drawn first.
       cell.append(
         name,

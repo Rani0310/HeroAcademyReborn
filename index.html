@@ -701,9 +701,22 @@
         transform: scaleX(-1);
       }
 
+      /* --- Avatars ------------------------------------------------------ */
+
+      /* What every avatar box below draws, unless avatars.ts's showAvatar
+         has said otherwise: the avatar every player starts with,
+         AvatarPacks.xml's Council Basic Pack (the one marked
+         <AlwaysUnlocked/>) and its first entry, Knight_v0 - its picture,
+         and the _Color companion laid over it. */
+      :root {
+        --avatar: url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg");
+        --avatar-color: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png");
+      }
+
       /* --- Customize --------------------------------------------------- */
 
-      /* Two levels, the sections over the shop exterior and Uniform Colors
+      /* The sections over the shop exterior, the packs of avatars over the
+         menus' own background, and one pack's avatars and Uniform Colors
          over the color-selector interior (client/src/customize.ts). */
       .customize-screen {
         background-image: url("HeroAcademySteam/data/UI/GiftShopScreen.jpg");
@@ -714,15 +727,19 @@
          the phones', 32: left where it was, bare wall showed between the
          rail and the avatar's card. The right rail covers the 32 this leaves
          at the other end. */
-      .customize-screen.customize-colors {
+      .customize-screen.customize-interior {
         background-image: url("HeroAcademySteam/data/UI/Avatar-ColorSelector-hd.jpg");
         background-position: calc(-32 * var(--u)) 0;
       }
 
-      /* Both levels' markup is in the template and customize.ts unhides the
+      .customize-screen.customize-packs {
+        background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
+      }
+
+      /* Every level's markup is in the template and customize.ts unhides the
          one it is showing. The rules below set `display`, which beats the
          UA stylesheet's own `[hidden] { display: none }` on specificity, so
-         `hidden` has to say it louder or the other level shows through. */
+         `hidden` has to say it louder or the other levels show through. */
       .customize-screen [hidden] {
         display: none !important;
       }
@@ -794,33 +811,30 @@
         height: calc(103 * 2 * var(--u));
       }
 
-      /* The player's avatar: for now everyone's knight, AvatarPacks.xml's
-         Council Basic Pack (the one marked <AlwaysUnlocked/>) and its first
-         entry, Knight_v0 - the art, then its _Color companion over it,
-         tinted in the player's primary colour, their home pick
-         (customize.ts sets --team-colour out of PlayerColors.xml, and
-         changes it as they pick): the companion multiplied by the colour,
-         keeping its own alpha (autoColorizedImageNamed:color:). */
-      .customize-avatar {
+      /* The player's avatar, here and among its pack's: the art, then its
+         _Color companion over it, tinted in the player's primary colour,
+         their home pick (customize.ts sets --team-colour out of
+         PlayerColors.xml): the companion multiplied by the colour, keeping
+         its own alpha (autoColorizedImageNamed:color:). */
+      .customize-avatar,
+      .customize-pick-avatar {
         position: relative;
         width: calc(72 * 2 * var(--u));
         height: calc(72 * 2 * var(--u));
-        background-image: url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg");
+        background-image: var(--avatar);
         background-size: 100% 100%;
       }
-      .customize-avatar::after {
+      .customize-avatar::after,
+      .customize-pick-avatar::after {
         content: "";
         position: absolute;
         inset: 0;
         background:
-          url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
-            100% 100%,
+          var(--avatar-color) 0 0 / 100% 100%,
           var(--team-colour);
         background-blend-mode: multiply;
-        -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
-          0 0 / 100% 100%;
-        mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0
-          0 / 100% 100%;
+        -webkit-mask: var(--avatar-color) 0 0 / 100% 100%;
+        mask: var(--avatar-color) 0 0 / 100% 100%;
       }
 
       /* "Current Avatar", 72x28 points under it: black, in the light font 16
@@ -841,7 +855,9 @@
         color: #000;
       }
 
-      /* Holds the rest, each piece placed on the screen itself. */
+      /* Holds the rest of either screen, each piece placed on the screen
+         itself. */
+      .customize-avatar-panel,
       .customize-color-panel {
         position: absolute;
         z-index: 1;
@@ -1014,6 +1030,228 @@
       }
       .customize-swatch[aria-checked="true"] .customize-socket {
         background-image: url("HeroAcademySteam/data/UI/Socket-Filled-hd.png");
+      }
+
+      /* The packs of avatars, as AvatarStoreViewController lays them out on
+         the iPad (re/README.md "iOS Avatars screens"): a list 460x289 points
+         in the middle of its nib's 480x320, stretched to the iPad's height,
+         its rows starting 8 points down (the ::before) and scrolling. */
+      .customize-pack-list {
+        position: absolute;
+        left: calc(52 * var(--u));
+        top: calc((31 + (64 * 31) / 320) * 2 * var(--u));
+        width: calc(920 * var(--u));
+        height: calc((289 + (64 * 289) / 320) * 2 * var(--u));
+        overflow-x: hidden;
+        overflow-y: auto;
+        scrollbar-width: none;
+      }
+      .customize-pack-list::before {
+        content: "";
+        display: block;
+        height: calc(16 * var(--u));
+      }
+
+      /* A pack's row, AvatarStoreTableViewCell: 460x71 points, its bar
+         BarButton-hd.png at its own size, 30 in. What's in it is placed
+         from the bar's corner, so 30 less than the nib has it. */
+      .customize-pack {
+        position: relative;
+        display: block;
+        margin-left: calc(30 * 2 * var(--u));
+        width: calc(700 * var(--u));
+        height: calc(142 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/BarButton-hd.png");
+        background-size: 100% 100%;
+      }
+      /* Pressed, its glow lies over all of it. */
+      .customize-pack:active:enabled::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: url("HeroAcademySteam/data/UI/BarButtonSelect-hd.png");
+        background-size: 100% 100%;
+      }
+
+      /* One of its avatars, in its own colours, 55 points centred on
+         (66.5, 34.5); then the avatar symbol, 32 centred on (114, 35). */
+      .customize-pack-icon {
+        position: absolute;
+        left: calc((39 - 30) * 2 * var(--u));
+        top: calc(7 * 2 * var(--u));
+        width: calc(55 * 2 * var(--u));
+        height: calc(55 * 2 * var(--u));
+      }
+      .customize-pack-symbol {
+        position: absolute;
+        left: calc((98 - 30) * 2 * var(--u));
+        top: calc(19 * 2 * var(--u));
+        width: calc(64 * var(--u));
+        height: calc(64 * var(--u));
+      }
+
+      /* Its name, 224x27 points at (131, 3), white, in the heavy font 26
+         points high with a hard black shadow 1 point down and right; and
+         under it, 224x34 at (131, 29), what's in it, a quarter grey, in the
+         light font 12 points high. */
+      .customize-pack-name {
+        position: absolute;
+        left: calc((131 - 30) * 2 * var(--u));
+        top: calc(3 * 2 * var(--u));
+        width: calc(224 * 2 * var(--u));
+        height: calc(27 * 2 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(26 * 2 * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        color: #fff;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 #000;
+      }
+      .customize-pack-description {
+        position: absolute;
+        left: calc((131 - 30) * 2 * var(--u));
+        top: calc(29 * 2 * var(--u));
+        width: calc(224 * 2 * var(--u));
+        height: calc(34 * 2 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(12 * 2 * var(--u));
+        line-height: 1;
+        text-align: center;
+        color: #404040;
+      }
+
+      /* The buy button, 128x90 points centred on (415, 35), as it looks
+         once the pack's bought. Every pack is available here (there is no
+         store), so it always is - but for "Coming Soon...", which has no
+         button. It hangs over the rows either side, whose presses it
+         leaves alone. */
+      .customize-pack-owned {
+        position: absolute;
+        left: calc((351 - 30) * 2 * var(--u));
+        top: calc(-10 * 2 * var(--u));
+        width: calc(256 * var(--u));
+        height: calc(180 * var(--u));
+        pointer-events: none;
+      }
+      .customize-pack:disabled .customize-pack-owned {
+        display: none;
+      }
+
+      /* One pack's avatars, as AvatarPackDetailsViewController lays them out
+         on the iPad: doubled, and 32 right as Uniform Colors is. Its name,
+         271x29 points centred on (244.5, 64.5), in "Custom Color"'s
+         lettering. */
+      .customize-pack-title {
+        position: absolute;
+        left: calc((109 * 2 + 32) * var(--u));
+        top: calc(50 * 2 * var(--u));
+        width: calc(271 * 2 * var(--u));
+        height: calc(29 * 2 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(34 * 2 * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        color: #bfbfbf;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 #000;
+      }
+
+      /* Its buy button, 128x90 points centred on (423, 65), bought. */
+      .customize-pack-check {
+        position: absolute;
+        left: calc((359 * 2 + 32) * var(--u));
+        top: calc(20 * 2 * var(--u));
+        width: calc(256 * var(--u));
+        height: calc(180 * var(--u));
+      }
+
+      /* Its avatars, in one row or two (customize.ts avatarRows, which works
+         out --size, in -hd pixels), in the middle of the 360 points from
+         105 and, whatever hangs under them, centred on y 400 down the
+         screen; 8 between two, and 60 between rows. */
+      .customize-picks {
+        position: absolute;
+        left: calc((105 * 2 + 32) * var(--u));
+        top: calc(400 * var(--u));
+        width: calc(360 * 2 * var(--u));
+        display: grid;
+        row-gap: calc(30 * 2 * var(--u));
+        transform: translateY(-50%);
+      }
+      .customize-pick-row {
+        display: flex;
+        justify-content: center;
+        gap: calc(4 * 2 * var(--u));
+        height: calc(var(--size) * var(--u));
+      }
+
+      /* AvatarButton: the avatar, and 3 points under it, the socket, lit on
+         the player's own; 28 points taller than the avatar in all. */
+      .customize-pick {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: calc(3 * 2 * var(--u));
+        width: calc(var(--size) * var(--u));
+        height: calc((var(--size) + 28 * 2) * var(--u));
+        border: none;
+        padding: 0;
+        background: transparent;
+      }
+      .customize-pick-avatar {
+        flex: none;
+        width: calc(var(--size) * var(--u));
+        height: calc(var(--size) * var(--u));
+      }
+      .customize-pick-socket {
+        flex: none;
+        width: calc(50 * var(--u));
+        height: calc(50 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Socket-Empty-hd.png");
+        background-size: 100% 100%;
+      }
+      .customize-pick[aria-checked="true"] .customize-pick-socket {
+        background-image: url("HeroAcademySteam/data/UI/Socket-Filled-hd.png");
+      }
+
+      /* What's in the pack, in the light font 12 points high, and left of it
+         the avatar symbol: where the launch trailer has them, held to the
+         bottom of the screen as the nib's label is (the iPad's is 64 points
+         taller). iOS 1.4.7 has dropped the symbol, and has the text 28.5
+         points lower. */
+      .customize-pack-foot {
+        position: absolute;
+        left: calc(248 * var(--u));
+        top: calc(648 * var(--u));
+        width: calc(64 * var(--u));
+        height: calc(64 * var(--u));
+      }
+      .customize-pack-blurb {
+        position: absolute;
+        left: calc(320 * var(--u));
+        top: calc(649 * var(--u));
+        width: calc(580 * var(--u));
+        height: calc(31 * 2 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(12 * 2 * var(--u));
+        line-height: 1;
+        text-align: center;
+        color: #bfbfbf;
       }
 
       /* --- Your games ------------------------------------------------- */
@@ -1300,18 +1538,17 @@
       }
 
       /* The opponent's avatar, 50 points at (291, 11), facing the player's
-         (drawn mirrored): for now everyone's knight, in the opponent's
-         pick for their seat - their home colour for the player who made
-         the game, their away one for the one who joined it (games.ts sets
-         --team-colour out of PlayerColors.xml) - drawn as the tab's
-         avatar is (.games-avatar). */
+         (drawn mirrored): in their pick for their seat - their home colour
+         for the player who made the game, their away one for the one who
+         joined it (games.ts sets --team-colour out of PlayerColors.xml) -
+         drawn as the tab's avatar is (.games-avatar). */
       .games-opponent-avatar {
         position: absolute;
         left: calc(291 * 2 * var(--u));
         top: calc((var(--y) + 11) * 2 * var(--u));
         width: calc(100 * var(--u));
         height: calc(100 * var(--u));
-        background-image: url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg");
+        background-image: var(--avatar);
         background-size: 100% 100%;
         transform: scaleX(-1);
       }
@@ -1320,14 +1557,11 @@
         position: absolute;
         inset: 0;
         background:
-          url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
-            100% 100%,
+          var(--avatar-color) 0 0 / 100% 100%,
           var(--team-colour);
         background-blend-mode: multiply;
-        -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
-          0 0 / 100% 100%;
-        mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0
-          0 / 100% 100%;
+        -webkit-mask: var(--avatar-color) 0 0 / 100% 100%;
+        mask: var(--avatar-color) 0 0 / 100% 100%;
       }
       /* Waiting for a random opponent, who they'll be isn't known: the
          original's picture for that, in its own colours. */
@@ -1541,9 +1775,7 @@
          companion multiplied by the colour, keeping its own alpha). The
          256-pixel art is shrunk to the button, as the original shrinks
          it. The colour is the player's home pick (games.ts sets
-         --team-colour out of PlayerColors.xml). Until avatars can be
-         picked, everyone is the Council Basic Pack's knight
-         (AvatarPacks.xml's always-unlocked pack). */
+         --team-colour out of PlayerColors.xml). */
       .games-avatar {
         position: absolute;
         left: calc(10 * 2 * var(--u));
@@ -1552,7 +1784,7 @@
         height: calc(134 * var(--u));
         border: none;
         padding: 0;
-        background-image: url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg");
+        background-image: var(--avatar);
         background-size: 100% 100%;
       }
       .games-avatar::after {
@@ -1560,14 +1792,11 @@
         position: absolute;
         inset: 0;
         background:
-          url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
-            100% 100%,
+          var(--avatar-color) 0 0 / 100% 100%,
           var(--team-colour);
         background-blend-mode: multiply;
-        -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
-          0 0 / 100% 100%;
-        mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0
-          0 / 100% 100%;
+        -webkit-mask: var(--avatar-color) 0 0 / 100% 100%;
+        mask: var(--avatar-color) 0 0 / 100% 100%;
       }
 
       /* The tab's label: 67x16 points at (9, 85), black, centred, in the
@@ -1784,13 +2013,13 @@
       }
 
       /* The two players' avatars, 50x50 at (24, 41) and (408, 41): the
-         knight every player is for now, in the home side's Blue on the left
+         one every player starts with, in the home side's Blue on the left
          and the away side's Red on the right (the original colours them
          blue and red when the players' own colours aren't known), drawn as
          the games list's avatar is (.games-avatar). The opponent's is
          mirrored, whoever they are, so the two face each other (viewDidLoad
          scales it by -1, 1: iOS 0x2c0042). Against a named opponent, each
-         is its player's own pick for their seat instead (select-team.ts
+         is its player's own, in their pick for their seat (select-team.ts
          sets --team-colour out of PlayerColors.xml): a new game's or a
          rematch's maker home and the opponent away, an invitation's
          answerer away and the one who invited them home. Finding a random
@@ -1801,7 +2030,7 @@
         top: calc((41 * 2 + 30) * var(--u));
         width: calc(100 * var(--u));
         height: calc(100 * var(--u));
-        background-image: url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg");
+        background-image: var(--avatar);
         background-size: 100% 100%;
       }
       .select-team-avatar.left {
@@ -1826,14 +2055,11 @@
         position: absolute;
         inset: 0;
         background:
-          url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
-            100% 100%,
+          var(--avatar-color) 0 0 / 100% 100%,
           var(--team-colour);
         background-blend-mode: multiply;
-        -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
-          0 0 / 100% 100%;
-        mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0
-          0 / 100% 100%;
+        -webkit-mask: var(--avatar-color) 0 0 / 100% 100%;
+        mask: var(--avatar-color) 0 0 / 100% 100%;
       }
 
       /* "Start game with <nickname>": 330x31 at (76, 44), white, centred, in
@@ -2996,15 +3222,60 @@
              strings. -->
         <div class="customize-sections" hidden></div>
 
-        <!-- Uniform Colors. -->
+        <!-- Every other level has the rails. -->
+        <div class="navbar-rail" hidden></div>
+        <div class="navbar-rail right" hidden></div>
+
+        <!-- The packs of avatars, a row each. -->
+        <div class="customize-pack-list" hidden></div>
+        <template class="customize-pack-template">
+          <button class="customize-pack">
+            <img class="customize-pack-icon" alt="" />
+            <img
+              class="customize-pack-symbol"
+              src="HeroAcademySteam/data/UI/SymbolAvatar-hd.png"
+              alt=""
+            />
+            <img
+              class="customize-pack-owned"
+              src="HeroAcademySteam/data/UI/BoughtSymbol-hd.png"
+              alt=""
+            />
+            <span class="customize-pack-name"></span>
+            <span class="customize-pack-description"></span>
+          </button>
+        </template>
+
+        <!-- One pack's avatars, and Uniform Colors: both with the player's
+             avatar on the card. -->
         <div class="customize-avatar-card" hidden>
           <div class="customize-avatar"></div>
           <div class="customize-avatar-caption"></div>
         </div>
 
+        <div class="customize-avatar-panel" hidden>
+          <img
+            class="customize-pack-check"
+            src="HeroAcademySteam/data/UI/BoughtSymbol-hd.png"
+            alt=""
+          />
+          <div class="customize-pack-title"></div>
+          <div class="customize-picks" role="radiogroup"></div>
+          <img
+            class="customize-pack-foot"
+            src="HeroAcademySteam/data/UI/SymbolAvatar-hd.png"
+            alt=""
+          />
+          <div class="customize-pack-blurb"></div>
+        </div>
+        <template class="customize-pick-template">
+          <button class="customize-pick" role="radio" aria-checked="false">
+            <span class="customize-pick-avatar"></span>
+            <span class="customize-pick-socket"></span>
+          </button>
+        </template>
+
         <div class="customize-color-panel" hidden>
-          <div class="navbar-rail"></div>
-          <div class="navbar-rail right"></div>
           <img
             class="customize-panel-icon"
             src="HeroAcademySteam/data/UI/SymbolColor-hd.png"

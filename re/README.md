@@ -2721,9 +2721,7 @@ rules' `UnitStats` and `GameSettings`.
 Checked in headless Chromium on challenge082 against the user's iPhone
 screenshot: every piece lands where it does there.
 
-An online game's board shows both players' nicknames and avatars. Until
-avatars can be picked, everyone's is the Council's knight
-(`UI/Avatars/Knight_v0`), as on the games list.
+An online game's board shows both players' nicknames and avatars.
 
 Not ported: the player card a tap on an avatar opens (a tap goes straight
 to "The reinforcements list" below), the "x1" label,
@@ -6271,6 +6269,60 @@ trailer (0:53).
   left than the sums above put them, which leaves the card 7 from the rail, as
   on both the iPad and the phone (the trailer shows the phone's screen). The
   panel is where the iPad has it.
+
+### iOS Avatars screens (confirmed 2026-12-28)
+
+`AvatarStoreViewController`, the list of packs, and
+`AvatarPackDetailsViewController`, one pack's avatars, from their nibs and
+code in the same binary. The second was checked against the launch trailer
+(0:49). The first is the avatar on the games list's destination too
+(`-[GamesListTableView avatarPressed]`, `0x295be0`).
+
+- **The list.** `viewDidLoad` (`0x26d240`): `UIBackground-hd.jpg`, a `NavBar`
+  titled "Avatars", the side rails, and the nib's table, 460x289 points
+  centred on (240, 175.5), which stretches with the view (mask 29): 920 wide
+  at x 52 on the iPad, from y 74 to the bottom. Its contents start 8 points
+  down and its rows are 71 high. There's one for each pack in
+  `AvatarPacks.xml`, in its order - but for one marked `HideUntilOwned` that
+  the player doesn't own - and a last one, "Coming Soon...", with
+  `ComingSoon-RaceIcon-hd.png`, no buy button, and nothing to open.
+- **A row**, `AvatarStoreTableViewCell`, in points: `BarButton-hd.png`
+  350x71 at x 30, `BarButtonSelect-hd.png` over it while it's pressed; the
+  pack's icon 55x55 centred on (66.5, 34.5), not tinted;
+  `SymbolAvatar-hd.png` 32x32 centred on (114, 35); the name 224x27 at
+  (131, 3), white `headerFont` 26 high with a black shadow of (1, 1); the
+  description 224x34 at (131, 29), 0.25 grey `detailsFont` 12 high; and the
+  buy button 128x90 centred on (415, 35), `BoughtSymbol-hd.png` once owned.
+- **A pack.** `viewDidLoad` (`0x269f08`) and `setPack:color:` (`0x268a7c`):
+  `Avatar-ColorSelector-hd.jpg`, titled "Select Avatar", with the same
+  `CurrentAvatarView` in the same place as Uniform Colors, and doubled and
+  shifted as that is. The name is 271x29 centred on (244.5, 64.5), 0.75 grey
+  `headerFont` 34 high; the buy button 128x90 centred on (423, 65); the long
+  description 334x31 centred on (281, 304.5), 0.75 grey `detailsFont` 12
+  high, held to the bottom right (mask 9). The words are the string table's,
+  `AvatarPack_<inventoryID>_DisplayName`, `_Description` and
+  `_LongDescription`; the XML's own are wrong for some packs.
+- **Its avatars.** `getAvatarSize`: 100 points, 4 apart, or as much as fits
+  a row into 360 points, rounded down in pixels - 137 pixels for five. The
+  row is centred in the 360 points from x 105, and half way down the view
+  (y 400 of the iPad's 768). Over five go in two rows, the first of half of
+  them rounded down, both at the longer row's size, 30 points between.
+- **`AvatarButton`.** The avatar, tinted in the player's home colour
+  (`autoColorizedImageNamed:color:`), and 3 points under it a 25-point
+  socket (`PipIndicator setState:`): `Socket-Filled` on the player's own,
+  `Socket-Empty` on the others, `Socket-Disabled` on a pack they don't own.
+  The pick is kept under `LocalPlayerAvatar`. Neither it nor a row makes a
+  sound when pressed.
+- **The trailer's differs.** It has the avatar symbol left of the
+  description, which 1.4.7's nib has dropped, and the description higher:
+  both centred on y 276 of the phone's 320 points, not 304.5. The remake has
+  the trailer's, held to the bottom as the nib's is, so centred on y 680 of
+  768.
+- **Ours differs too** in that every pack is owned, there being no store, so
+  every row and pack has the check; and a press on either plays
+  `UI_Front_End_Select.mp3`, as the remake's other Customize presses do.
+- **Not ported.** `AVATARS_TF2_VANITY`'s avatars "will place special hats on
+  your Hero Academy TF2 units" (its long description).
 
 ### iOS board music (confirmed 2026-10-16)
 

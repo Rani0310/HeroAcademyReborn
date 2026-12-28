@@ -199,6 +199,7 @@ back - or straight away, when settings' Sound is turned back on. Each screen has
 own address (`routes.ts`): `index.html`, `index.html?screen=games`,
 `index.html?screen=settings`,
 `index.html?screen=customize`, `index.html?screen=customize&section=color`,
+`index.html?screen=customize&section=avatars` (and `&pack=<inventoryID>`),
 `index.html?screen=challenges`, `index.html?screen=challenges&pack=<slug>`,
 `index.html?screen=board&pack=<slug>&id=<puzzle>`. Each is a history entry, so
 the browser's back and forward move through the stack like the screens'
@@ -235,7 +236,8 @@ screen. The board is a screen of the stack too - see below.
   awaiting", when the last move was in the original's words ("About an
   hour ago", "3 days ago") and when the game was made. Each row's art
   depends on its place in its section and whether it's the player's turn.
-  Until avatars can be picked, every player is the Council knight, in the
+  Each player is shown as their avatar (tapping your own opens
+  Customize's Avatars, as in the original), in the
   colour they've picked for their side: the game's creator is home, and
   the invited player away (the original keeps a home and an away
   colour, `LocalPlayerHomeColor` and `LocalPlayerAwayColor`). Create Game (in
@@ -397,14 +399,16 @@ screen. The board is a screen of the stack too - see below.
   waiting, in its art and laid out as its Submit confirmation. How the
   strip settles on a page, and how fast a flick has to be to move on one,
   are UIKit's own scroll view in the original, so those are a stand-in.
-- Customize (`customize.ts`), in two levels: the original's four
+- Customize (`customize.ts`), in levels: the original's four
   sections (Heroic Teams, Avatars, Uniform Color, Taunts) over the gift
   shop art, its buttons laid out as on the iPad (re/README.md "iOS
-  Customize screen"), and Uniform Colors, laid out the same way ("iOS
+  Customize screen"); Uniform Colors, laid out the same way ("iOS
   Uniform Colors screen"), where the player picks a home and an away
   uniform out of PlayerColors.xml, each swatch tinted the way the units
-  are. Only Uniform Color is built; the other three show a "not built
-  yet" toast. Only a signed-in player gets here - the home screen's
+  are; and Avatars ("iOS Avatars screens"), AvatarPacks.xml's 22 packs in
+  a list, each opening Select Avatar, where the player picks one of its
+  avatars. The original sold most of the packs; here every one is
+  available. The other two sections show a "not built yet" toast. Only a signed-in player gets here - the home screen's
   Customize signs in first, as Play does, though the original's doesn't
   ask - as the picks are kept on the games server (see "Team colours").
   Opened from the home screen, the title theme plays on (the
@@ -606,6 +610,9 @@ and see their games:
 | `GET /players/<nickname>/colors` | Their uniform colours, as `GET /colors` has the player's own: a new game's team picker dresses them in their away one                                                                  |
 | `GET /colors`                    | The player's uniform colours: `{"colors": {"home", "away"}}`, each a `PlayerColors.xml` name, or null for that side's first                                                            |
 | `PUT /colors`                    | Sets them: `{"home", "away"}`, the same way; refused unless each is null or from its own side's palette                                                                                |
+| `GET /players/<nickname>/avatar` | Their avatar, as `GET /avatar` has the player's own: a new game's team picker shows it                                                                                                 |
+| `GET /avatar`                    | The player's avatar: `{"avatar"}`, an `AvatarPacks.xml` name, or null for the one every player starts with                                                                             |
+| `PUT /avatar`                    | Sets it: `{"avatar"}`; refused unless it's in one of the packs                                                                                                                         |
 
 Every request carries the access token the game got from signing in
 (`Authorization: Bearer <token>`), and that alone says who the player
@@ -907,7 +914,7 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   losing" below.
 - The player banners across the top: each side's ribbon in its team
   colour, its player's nickname in an online game ("You" and "Opponent"
-  in a challenge) and their avatar (every player's the knight for now; a
+  in a challenge) and their avatar (a
   challenge has none), a bar for the side's crystals (their combined health,
   moving with each crystal's own bar and pulsing red below a quarter),
   and, while the board is touched, each side's percentage - or, for a
@@ -998,6 +1005,15 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   player is in their primary colour, their home pick, and the opponent is
   the unknown picture. Uniform Colors shows the player's avatar in their
   home pick too, changing as they pick.
+
+- **Avatars**: a player's avatar goes by its picture's name in
+  `AvatarPacks.xml` ("Priestess_v1.jpg"), and is kept with their colours
+  (`player_customization`, `GET`/`PUT /avatar`), so their opponents see it
+  on the games list, in the team picker and on the board's banners. One
+  who's picked none has the Council knight, the first of the pack the file
+  marks always unlocked. Each picture has a `_Color` companion, tinted as
+  a uniform is. See `avatars.ts`. Not ported: the hats that the TF2
+  Variety Pack's avatars put on the player's TF2 units.
 
 ## What's a placeholder, not reverse-engineered
 

@@ -182,6 +182,35 @@ export async function setColors(
   );
 }
 
+/**
+ * `id`'s avatar, as they've picked it on the Customize screen
+ * (player_customization), by its AvatarPacks.xml name: null if they've
+ * picked none, for the one every player starts with.
+ */
+export async function avatarOf(
+  db: Queryable,
+  id: string,
+): Promise<string | null> {
+  const { rows } = await db.query<{ avatar: string | null }>(
+    "SELECT avatar FROM player_customization WHERE account_id = $1",
+    [id],
+  );
+  return rows[0]?.avatar ?? null;
+}
+
+/** Sets `id`'s avatar, their colours left as they are: their customization row, made with it if it's their first pick. */
+export async function setAvatar(
+  db: Queryable,
+  id: string,
+  avatar: string | null,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO player_customization (account_id, avatar) VALUES ($1, $2)
+     ON CONFLICT (account_id) DO UPDATE SET avatar = $2`,
+    [id, avatar],
+  );
+}
+
 /** The account whose nickname is `nickname`, whatever its case (nicknames are unique ignoring it). */
 export async function findAccountByNickname(
   db: Database,

@@ -107,8 +107,11 @@ class ServingTest(unittest.TestCase):
             "/HeroAcademySteam/data/database.xml",
             "/HeroAcademySteam/data/Civ/Human/Fighter/Death01.PuppetAnim",
             "/Payload/itactics.app/Puzzles/challengesCategories.xml",
-            # The knight avatar's team-colour mask, and the team picker's art.
-            "/HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
+            # The avatars a player can pick, one with its team-colour mask,
+            # and the team picker's art.
+            "/HeroAcademySteam/data/AvatarPacks.xml",
+            "/HeroAcademySteam/data/UI/Avatars/Wraith_v2-hd.jpg",
+            "/HeroAcademySteam/data/UI/Avatars/Wraith_v2_Color-hd.png",
             "/HeroAcademySteam/data/UI/TeamSelectDarkBar-hd.png",
             "/HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
             "/HeroAcademySteam/data/UI/Button-Cancel-186-hd.png",
@@ -246,6 +249,9 @@ class ExportTest(unittest.TestCase):
             "HeroAcademySteam/data/UI/TooltipIcon_Range-hd.png",
             "HeroAcademySteam/data/UI/TooltipIcon_Movement-hd.png",
             "HeroAcademySteam/data/UI/Avatars/Wizard_v1-hd.jpg",
+            # As an avatar, it has its team-colour mask too.
+            "HeroAcademySteam/data/UI/Avatars/Wizard_v1_Color-hd.png",
+            "HeroAcademySteam/data/AvatarPacks.xml",
             # The three item portraits that are PNGs.
             "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-Typhoon-hd.png",
             "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-Mutton-hd.png",
@@ -260,11 +266,11 @@ class ExportTest(unittest.TestCase):
         ]:
             self.assertTrue((self.dest / rel).is_file(), rel)
 
-    def test_leaves_the_portraits_masks_and_small_copies_out(self):
+    def test_leaves_the_portraits_small_copies_and_other_art_out(self):
         avatars = "HeroAcademySteam/data/UI/Avatars"
         for name in [
             "Wizard_v1.jpg",
-            "Wizard_v1_Color-hd.png",
+            "Wizard_v1_Color.png",
             "Avatar_ORC-Typhoon.png",
             # Beside the item portraits, and no piece's.
             "Avatar_ORC-Bloodrage-hd.png",

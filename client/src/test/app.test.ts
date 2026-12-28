@@ -32,6 +32,10 @@ const ROUTES = {
       <civ name="humans" ID="0"><largeEmblemImage>UI/Hum-Emblem-hd.png</largeEmblemImage><emblemImage>UI/HUM-Symbol-hd.png</emblemImage></civ>
       <civ name="orcs" ID="3"><largeEmblemImage>UI/OR-Emblem-hd.png</largeEmblemImage><emblemImage>UI/OR-Symbol-hd.png</emblemImage></civ>
     </civs>`,
+  // A pack of avatars.
+  "HeroAcademySteam/data/AvatarPacks.xml": `<AvatarPacks>
+      <AvatarPack><inventoryID>PACK</inventoryID><icon>UI/Avatars/Spy_v1.jpg</icon><avatar>Spy_v1.jpg</avatar><avatar>Pyro_v1.jpg</avatar></AvatarPack>
+    </AvatarPacks>`,
   // Uniform Colors' palettes, two a side.
   "HeroAcademySteam/data/PlayerColors.xml": `<PlayerColors>
       <home><color name="Blue" red="45" green="130" blue="200"/><color name="Cyan" red="0" green="225" blue="200"/></home>
@@ -134,6 +138,26 @@ const PAGE = `
       <button class="navbar-news"></button>
       <div class="navbar-title"></div>
       <div class="customize-sections" hidden></div>
+      <div class="navbar-rail" hidden></div>
+      <div class="navbar-rail right" hidden></div>
+      <div class="customize-pack-list" hidden></div>
+      <template class="customize-pack-template">
+        <button class="customize-pack">
+          <img class="customize-pack-icon">
+          <span class="customize-pack-name"></span>
+          <span class="customize-pack-description"></span>
+        </button>
+      </template>
+      <div class="customize-avatar-panel" hidden>
+        <div class="customize-pack-title"></div>
+        <div class="customize-picks"></div>
+        <div class="customize-pack-blurb"></div>
+      </div>
+      <template class="customize-pick-template">
+        <button class="customize-pick" role="radio" aria-checked="false">
+          <span class="customize-pick-avatar"></span>
+        </button>
+      </template>
       <div class="customize-avatar-card" hidden>
         <div class="customize-avatar"></div>
         <div class="customize-avatar-caption"></div>
@@ -841,9 +865,11 @@ test("startApp: Create Game's other problems leave the player signed in", async 
  * answered by `answer` - but for the waits on the player's games
  * (`/games?after=`, the app's watch on them), each kept apart with what
  * it waits past and answered by `wait`: never, until it's given up on, by
- * default; and for the player's colours (`/colors`, asked for as they
- * sign in and by Uniform Colors), each kept apart with its method and
- * body and answered by `colors`: no picks, by default.
+ * default; and for the player's colours and avatar (`/colors` and
+ * `/avatar`, asked for as they sign in and by the Customize screens), each
+ * kept apart with its method and body and answered by `colors` and
+ * `avatar`: no picks, by default. Another player's are the same, answered
+ * by `playerColors` and `playerAvatar`.
  */
 function fakeGamesServer(
   answer: (method: string, url: string) => Response | Promise<Response>,
@@ -856,6 +882,12 @@ function fakeGamesServer(
     Response.json({ colors: { home: null, away: null } }),
   playerColors: (nickname: string) => Response | Promise<Response> = () =>
     Response.json({ colors: { home: null, away: null } }),
+  avatar: (
+    method: string,
+    body: unknown,
+  ) => Response | Promise<Response> = () => Response.json({ avatar: null }),
+  playerAvatar: (nickname: string) => Response | Promise<Response> = () =>
+    Response.json({ avatar: null }),
 ) {
   const realFetch = globalThis.fetch;
   const requests: {
@@ -867,6 +899,9 @@ function fakeGamesServer(
   const colorRequests: { method: string; body: unknown }[] = [];
   /** Each player whose colours were asked for, by the nickname asked with. */
   const playerColorRequests: string[] = [];
+  const avatarRequests: { method: string; body: unknown }[] = [];
+  /** Each player whose avatar was asked for. */
+  const playerAvatarRequests: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith(LOCAL_ACCOUNTS_SERVER)) return realFetch(input, init);
@@ -878,9 +913,19 @@ function fakeGamesServer(
       colorRequests.push({ method, body });
       return colors(method, body);
     }
-    const theirs = /^\/players\/([^/]+)\/colors$/.exec(path);
+    if (path === "/avatar") {
+      const body =
+        init?.body === undefined ? undefined : JSON.parse(String(init.body));
+      avatarRequests.push({ method, body });
+      return avatar(method, body);
+    }
+    const theirs = /^\/players\/([^/]+)\/(colors|avatar)$/.exec(path);
     if (theirs) {
       const nickname = decodeURIComponent(theirs[1]!);
+      if (theirs[2] === "avatar") {
+        playerAvatarRequests.push(nickname);
+        return playerAvatar(nickname);
+      }
       playerColorRequests.push(nickname);
       return playerColors(nickname);
     }
@@ -910,6 +955,8 @@ function fakeGamesServer(
     waits,
     colorRequests,
     playerColorRequests,
+    avatarRequests,
+    playerAvatarRequests,
     restore: () => (globalThis.fetch = realFetch),
   };
 }
@@ -926,8 +973,14 @@ const BOBS_GAME = {
   outcome: null,
   you: 0,
   players: [
-    { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
-    { seat: 1, nickname: "Bob-the-Brave", team: null, color: null },
+    { seat: 0, nickname: "Ada_99", team: "orcs", color: null, avatar: null },
+    {
+      seat: 1,
+      nickname: "Bob-the-Brave",
+      team: null,
+      color: null,
+      avatar: null,
+    },
   ],
 };
 
@@ -945,8 +998,20 @@ async function openTeamPicker(
           ...BOBS_GAME,
           id: "g-3",
           players: [
-            { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
-            { seat: 1, nickname: "Cyrano", team: null, color: null },
+            {
+              seat: 0,
+              nickname: "Ada_99",
+              team: "orcs",
+              color: null,
+              avatar: null,
+            },
+            {
+              seat: 1,
+              nickname: "Cyrano",
+              team: null,
+              color: null,
+              avatar: null,
+            },
           ],
         },
       ],
@@ -1111,8 +1176,14 @@ const MATCHED_GAME = {
   winner: null,
   you: 1,
   players: [
-    { seat: 0, nickname: "Bob-the-Brave", team: "orcs", color: null },
-    { seat: 1, nickname: "Ada_99", team: "humans", color: null },
+    {
+      seat: 0,
+      nickname: "Bob-the-Brave",
+      team: "orcs",
+      color: null,
+      avatar: null,
+    },
+    { seat: 1, nickname: "Ada_99", team: "humans", color: null, avatar: null },
   ],
 };
 
@@ -1121,7 +1192,9 @@ const WAITING_GAME = {
   ...MATCHED_GAME,
   id: "g-10",
   you: 0,
-  players: [{ seat: 0, nickname: "Ada_99", team: "humans", color: null }],
+  players: [
+    { seat: 0, nickname: "Ada_99", team: "humans", color: null, avatar: null },
+  ],
 };
 
 /** Signed in on your games, through Create Game and Random Opponent to the team picker; `found` answers Search!, and `one` a fetch of a game. */
@@ -1348,10 +1421,12 @@ test("startApp: Customize, signed out, brings up the sign-in window straight awa
   setSearch("");
 });
 
-test("startApp: signed out, neither of Customize's addresses opens it, nor does going forward to it after logging out: the home screen's in its place", async () => {
+test("startApp: signed out, none of Customize's addresses opens it, nor does going forward to it after logging out: the home screen's in its place", async () => {
   for (const search of [
     "?screen=customize",
     "?screen=customize&section=color",
+    "?screen=customize&section=avatars",
+    "?screen=customize&section=avatars&pack=PACK",
   ]) {
     await startSignedIn(search, null);
     deepEqual(frame(), ["home"], search);
@@ -1609,9 +1684,218 @@ test("startApp: a challenge's board is never dressed in the player's picks - sig
       await settle();
       equal(game.options.puzzleId, CHALLENGE.puzzle);
       equal(game.options.colors, undefined);
+      equal(game.options.avatars, undefined);
       await stack.back();
       await settle();
     }
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+/** The avatar `box` on the screen on top shows, by its picture's name. */
+const pictureOf = (box: string) =>
+  /Avatars\/(\w+)-hd\.jpg/.exec(
+    top().querySelector<HTMLElement>(box)!.style.getPropertyValue("--avatar"),
+  )?.[1];
+
+test("startApp: Customize's Avatars opens the packs, a pack its avatars behind Loading..., the one the server keeps lit, and a pick is kept there; back goes back each step", async () => {
+  let kept: string | null = "Pyro_v1.jpg";
+  let answerLoad: (() => void) | null = null;
+  let asked = 0;
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    () => Response.json({ colors: { home: "Cyan", away: null } }),
+    undefined,
+    (method, body) => {
+      if (method === "PUT") kept = (body as { avatar: string }).avatar;
+      // The first ask is the one signing in makes; the second, the pack's.
+      const answer = () => Response.json({ avatar: kept });
+      return ++asked === 2
+        ? new Promise((resolve) => (answerLoad = () => resolve(answer())))
+        : answer();
+    },
+  );
+  const back = async () => {
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
+    await settle();
+  };
+  try {
+    await startSignedIn("?screen=customize", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    (top().querySelectorAll(".customize-section")[1] as HTMLElement).click();
+    await settle();
+    equal(location.search, "?screen=customize&section=avatars");
+    equal(frame().at(-1), 'customize "[Avatars]"');
+
+    (top().querySelector(".customize-pack") as HTMLElement).click();
+    await settle();
+    ok(loadingShown(), "the indicator is up while it asks");
+    answerLoad!();
+    await settle();
+    ok(!loadingShown());
+    equal(location.search, "?screen=customize&section=avatars&pack=PACK");
+    equal(frame().at(-1), 'customize "[Select Avatar]"');
+    equal(pictureOf(".customize-avatar"), "Pyro_v1");
+    equal(
+      top()
+        .querySelector<HTMLElement>(".customize-avatar")!
+        .style.getPropertyValue("--team-colour"),
+      CYAN,
+    );
+
+    (
+      top().querySelector('.customize-pick[aria-label="Spy"]') as HTMLElement
+    ).click();
+    await settle();
+    equal(pictureOf(".customize-avatar"), "Spy_v1");
+    deepEqual(server.avatarRequests, [
+      { method: "GET", body: undefined },
+      { method: "GET", body: undefined },
+      { method: "PUT", body: { avatar: "Spy_v1.jpg" } },
+    ]);
+
+    await back();
+    equal(frame().at(-1), 'customize "[Avatars]"');
+    await back();
+    deepEqual(frame(), ['customize "[Customize]"']);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: your avatar on your games opens Avatars, and back on them it's the one you've just picked", async () => {
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    undefined,
+    undefined,
+    (method, body) =>
+      Response.json(method === "PUT" ? body : { avatar: "Pyro_v1.jpg" }),
+  );
+  try {
+    const stack = await startSignedIn("?screen=games", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    await settle();
+    equal(pictureOf(".games-avatar"), "Pyro_v1");
+    (top().querySelector(".games-avatar") as HTMLElement).click();
+    await settle();
+    equal(location.search, "?screen=customize&section=avatars");
+    (top().querySelector(".customize-pack") as HTMLElement).click();
+    await settle();
+    (
+      top().querySelector('.customize-pick[aria-label="Spy"]') as HTMLElement
+    ).click();
+    await settle();
+    await stack.back();
+    await settle();
+    await stack.back();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(pictureOf(".games-avatar"), "Spy_v1");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a pack whose picks the server won't give says why; an avatar it won't keep says why and goes back - told you're signed out, either way it forgets you", async () => {
+  for (const [status, message, signedOut] of [
+    [500, "Failed to connect to the server.\nPlease try again later.", false],
+    [401, "Not logged in.", true],
+  ] as const) {
+    let refuse = false;
+    const server = fakeGamesServer(
+      () => Response.json({ games: [] }),
+      undefined,
+      undefined,
+      undefined,
+      () =>
+        refuse
+          ? Response.json({ error: "x", message: "x" }, { status })
+          : Response.json({ avatar: "Pyro_v1.jpg" }),
+    );
+    const ada = { id: "id-1", nickname: "Ada_99" };
+    const pack = {
+      screen: "customize",
+      section: "avatars",
+      pack: "PACK",
+    } as const;
+    try {
+      const stack = await startSignedIn("?screen=customize", ada);
+      refuse = true;
+      await stack.push(pack);
+      await settle();
+      equal(
+        top().querySelector(".toast")!.textContent,
+        `Failed to load the customize screen: ${message}`,
+      );
+      equal(localStorage.getItem(PLAYER_KEY) === null, signedOut, message);
+
+      refuse = false;
+      await startSignedIn("?screen=customize&section=avatars&pack=PACK", ada);
+      refuse = true;
+      (
+        top().querySelector('.customize-pick[aria-label="Spy"]') as HTMLElement
+      ).click();
+      await settle();
+      equal(top().querySelector(".toast")!.textContent, message);
+      equal(pictureOf(".customize-avatar"), "Pyro_v1", "back to the kept one");
+      equal(localStorage.getItem(PLAYER_KEY) === null, signedOut, message);
+    } finally {
+      server.restore();
+    }
+    clearStorage();
+  }
+  setSearch("");
+});
+
+test("startApp: a new game's team picker shows your avatar and the opponent's, asked of the server; one that can't say leaves them the one every player starts with - told you're signed out, it forgets you; a random opponent's shows yours alone", async () => {
+  let theirs = () => Response.json({ avatar: "Spy_v1.jpg" });
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    undefined,
+    undefined,
+    () => Response.json({ avatar: "Pyro_v1.jpg" }),
+    () => theirs(),
+  );
+  const ada = { id: "id-1", nickname: "Ada_99" };
+  const shown = () => [
+    pictureOf(".select-team-avatar.left"),
+    pictureOf(".select-team-avatar.right"),
+  ];
+  const open = async (search: string) => {
+    await startSignedIn(search, ada);
+    await settle();
+  };
+  try {
+    await open("?screen=new-game&opponent=Bob-the-Brave");
+    deepEqual(shown(), ["Pyro_v1", "Spy_v1"]);
+    deepEqual(server.playerAvatarRequests, ["Bob-the-Brave"]);
+    await open("?screen=random-opponent");
+    deepEqual(shown(), ["Pyro_v1", undefined]);
+    equal(server.playerAvatarRequests.length, 1);
+
+    theirs = () => Response.json({ error: "x" }, { status: 503 });
+    await open("?screen=new-game&opponent=Bob-the-Brave");
+    deepEqual(shown(), ["Pyro_v1", "Knight_v0"]);
+    ok(localStorage.getItem(PLAYER_KEY), "still signed in");
+    theirs = () => Response.json({ error: "x", message: "x" }, { status: 401 });
+    await open("?screen=new-game&opponent=Bob-the-Brave");
+    equal(localStorage.getItem(PLAYER_KEY), null);
   } finally {
     server.restore();
   }
@@ -1840,12 +2124,19 @@ test("startApp: your games wait for your colours, asked for as you signed in: yo
           {
             ...BOBS_GAME,
             players: [
-              { seat: 0, nickname: "Ada_99", team: "orcs", color: "Cyan" },
+              {
+                seat: 0,
+                nickname: "Ada_99",
+                team: "orcs",
+                color: "Cyan",
+                avatar: null,
+              },
               {
                 seat: 1,
                 nickname: "Bob-the-Brave",
                 team: null,
                 color: "Green",
+                avatar: null,
               },
             ],
           },
@@ -1980,6 +2271,7 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       playerName: "Ada_99",
       opponentName: "Bob-the-Brave",
       colors: [null, null],
+      avatars: [null, null],
       tiles: ADAS_TILES,
       lastTurn: null,
       yourTurn: true,
@@ -2262,8 +2554,20 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     // Listed away first, to show it's by seat: Bob's home pick, Cyan, and
     // Ada's away pick, Green.
     players: [
-      { seat: 1, nickname: "Ada_99", team: "humans", color: "Green" },
-      { seat: 0, nickname: "Bob-the-Brave", team: "orcs", color: "Cyan" },
+      {
+        seat: 1,
+        nickname: "Ada_99",
+        team: "humans",
+        color: "Green",
+        avatar: "Spy_v1.jpg",
+      },
+      {
+        seat: 0,
+        nickname: "Bob-the-Brave",
+        team: "orcs",
+        color: "Cyan",
+        avatar: null,
+      },
     ],
   };
   const server = fakeGamesServer((method, url) =>
@@ -2299,6 +2603,7 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
       playerName: "Ada_99",
       opponentName: "Bob-the-Brave",
       colors: ["Cyan", "Green"],
+      avatars: [null, "Spy_v1.jpg"],
       tiles: ADAS_TILES,
       lastTurn: LAST_TURN,
       yourTurn: true,
@@ -2340,8 +2645,14 @@ const WAITING_ON_BOB = {
   turn: 0,
   turnCount: 1,
   players: [
-    { seat: 0, nickname: "Bob-the-Brave", team: "orcs", color: null },
-    { seat: 1, nickname: "Ada_99", team: "humans", color: null },
+    {
+      seat: 0,
+      nickname: "Bob-the-Brave",
+      team: "orcs",
+      color: null,
+      avatar: null,
+    },
+    { seat: 1, nickname: "Ada_99", team: "humans", color: null, avatar: null },
   ],
 };
 /** The same game opened again once Bob's had his turn: hers, with his to play back. */
@@ -3026,8 +3337,8 @@ test("startApp: your games list shows the player's games as they change while it
     ...BOBS_GAME,
     id: "g-2",
     players: [
-      { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
-      { seat: 1, nickname: "Cyrano", team: null, color: null },
+      { seat: 0, nickname: "Ada_99", team: "orcs", color: null, avatar: null },
+      { seat: 1, nickname: "Cyrano", team: null, color: null, avatar: null },
     ],
   };
   const server = fakeGamesServer(
@@ -3105,8 +3416,14 @@ const BOBS_INVITATION = {
   you: 1,
   turn: 1,
   players: [
-    { seat: 0, nickname: "Bob-the-Brave", team: "orcs", color: "Cyan" },
-    { seat: 1, nickname: "Ada_99", team: null, color: "Green" },
+    {
+      seat: 0,
+      nickname: "Bob-the-Brave",
+      team: "orcs",
+      color: "Cyan",
+      avatar: null,
+    },
+    { seat: 1, nickname: "Ada_99", team: null, color: "Green", avatar: null },
   ],
 };
 

@@ -119,6 +119,7 @@ import {
   teamFacing,
   withMirroredOpponentZone,
 } from "./sides.js";
+import { avatarArt } from "./avatars.js";
 import { playerColor, tintedMask, type ColorPicks } from "./player-colors.js";
 import type { PlayerColor } from "./player-colors.js";
 import { lookupString } from "./strings.js";
@@ -1799,11 +1800,13 @@ export class GameController {
     color: HTMLImageElement | null;
     vsBadge: HTMLImageElement | null;
   } = { banner: null, color: null, vsBadge: null };
-  /** The avatar on both banners of an online game's board, and its `_Color` mask - see #loadAvatarArt(). With no picture there are no avatars. */
+  /** The players' avatars, by side, as the constructor's options.avatars. */
+  #avatars: readonly (string | null)[];
+  /** The avatar on each side's banner of an online game's board, and its `_Color` mask - see #loadAvatarArt(). With no picture there's no avatar. */
   #avatarImages: {
     picture: HTMLImageElement | null;
     color: HTMLImageElement | null;
-  } = { picture: null, color: null };
+  }[] = [];
   /**
    * Per player: its banner bar's latest move, as fractions of its victory
    * pool - NaN for a side with no pool, which the bar shows full. See
@@ -2245,6 +2248,8 @@ export class GameController {
        * wears its palette's first, as both do in a challenge.
        */
       colors?: ColorPicks;
+      /** Each side's avatar, by its AvatarPacks.xml name, indexed by side: an online game's players'. A side with none has the one every player starts with. */
+      avatars?: readonly (string | null)[];
       /** The two players' nicknames, for the banners (an online game's). Without them they read "You" and "Opponent". */
       playerName?: string;
       opponentName?: string;
@@ -2254,6 +2259,7 @@ export class GameController {
   ) {
     this.#me = options.player ?? HUMAN_PLAYER;
     this.#colors = options.colors ?? [];
+    this.#avatars = options.avatars ?? [];
     this.#playerName = options.playerName;
     this.#opponentName = options.opponentName;
     this.#challenge = options.challenge ?? false;
@@ -2985,21 +2991,26 @@ export class GameController {
   }
 
   /**
-   * Loads the players' avatar - see #avatarImages - on an online game's
-   * board: a challenge's has none, as in the original (0x4801e2). Until
-   * avatars can be picked, every player's is the Council's knight, as on
-   * the games list.
+   * Loads the players' avatars - see #avatarImages - on an online game's
+   * board: a challenge's has none, as in the original (0x4801e2).
    */
   async #loadAvatarArt(): Promise<void> {
     if (!this.#submit) return;
-    const [picture, color] = await Promise.all([
-      loadTexture("UI/Avatars/Knight_v0.jpg"),
-      loadTexture("UI/Avatars/Knight_v0_Color.png"),
-    ]);
-    this.#avatarImages = { picture, color };
-    for (const [name, img] of Object.entries(this.#avatarImages)) {
-      if (!img) console.warn(`Avatar art not found: "${name}"`);
-    }
+    this.#avatarImages = await Promise.all(
+      [0, 1].map(async (side) => {
+        const art = avatarArt(this.#avatars[side] ?? null);
+        const load = async (path: string) => {
+          const img = await loadTexture(path);
+          if (!img) console.warn(`Avatar art not found: "${path}"`);
+          return img;
+        };
+        const [picture, color] = await Promise.all([
+          load(art.picture),
+          load(art.color),
+        ]);
+        return { picture, color };
+      }),
+    );
   }
 
   /** Loads the bio cards' art, and the portrait of each type this board can show - see #unitBioArt. */
@@ -4499,8 +4510,8 @@ export class GameController {
   #playerBannerDraw(): PlayerBannerDraw | null {
     const { banner, color, vsBadge } = this.#playerBannerImages;
     if (!banner || this.engine.hiddenUi.has("PlayerBanner")) return null;
-    const { picture, color: avatarColor } = this.#avatarImages;
     const side = (player: number): PlayerBannerSide => {
+      const avatar = this.#avatarImages[player];
       const colour = playerColor(player, this.#colors);
       const tinted = (mask: HTMLImageElement | null) =>
         mask && colour ? tintedMask(mask, colour) : null;
@@ -4508,7 +4519,9 @@ export class GameController {
       const lowSince = this.#poolLowWarnings.get(player);
       return {
         tint: tinted(color),
-        avatar: picture ? { picture, tint: tinted(avatarColor) } : null,
+        avatar: avatar?.picture
+          ? { picture: avatar.picture, tint: tinted(avatar.color) }
+          : null,
         // The players' nicknames, or a challenge's two sides (0x47d324):
         // the human, and whoever they're up against.
         name:

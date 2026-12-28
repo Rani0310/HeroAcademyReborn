@@ -11,6 +11,7 @@
 // half-transparent and dead for Random (updateInfo:). Create! starts the
 // game with the picked team, or a team picked at random for Random
 // (getCivSelection:).
+import { showAvatar } from "./avatars.js";
 import type { PlayerColor } from "./player-colors.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
@@ -111,14 +112,14 @@ export interface SelectTeamOptions {
    */
   rematch?: boolean;
   /**
-   * The two avatars' colours, when the players' picks are known: the
-   * player's on the left, the opponent's on the right - an invitation's
-   * are its two players' picks for their seats - or null for a random
-   * opponent's, who isn't known (drawn in its own colours, index.html).
-   * Without them, the left is the home side's Blue and the right the away
-   * side's Red (index.html).
+   * The two players as their avatars show them, when their picks are known:
+   * the player on the left, the opponent on the right - an invitation's
+   * are in its two players' picks for their seats - or null for a random
+   * opponent, who isn't known (a picture of its own, index.html). Without
+   * them, both are the avatar every player starts with, the left in the
+   * home side's Blue and the right in the away side's Red (index.html).
    */
-  colors?: readonly [PlayerColor, PlayerColor | null];
+  players?: readonly [PickerPlayer, PickerPlayer | null];
   /** civs.xml's teams, in its order. */
   teams: Team[];
   /** How many games the player already has going with the opponent, once known (null if it can't be, or for a random one). */
@@ -129,6 +130,12 @@ export interface SelectTeamOptions {
   frame?: (draw: (now: number) => void) => void;
   /** The time in milliseconds, for how fast a drag is going: performance.now by default. */
   now?: () => number;
+}
+
+/** A player as the team picker shows them: their avatar (null for the one every player starts with), in their colour. */
+export interface PickerPlayer {
+  avatar: string | null;
+  color: PlayerColor;
 }
 
 export interface SelectTeamActions {
@@ -166,14 +173,14 @@ export function createSelectTeamScreen(
     element.querySelector<T>(selector)!;
   const toast = toaster(find(".toast"));
 
-  options.colors?.forEach((colour, i) => {
-    if (colour === null) return;
-    find(
+  options.players?.forEach((player, i) => {
+    if (player === null) return;
+    const box = find(
       i === 0 ? ".select-team-avatar.left" : ".select-team-avatar.right",
-    ).style.setProperty(
-      "--team-colour",
-      `rgb(${colour.r}, ${colour.g}, ${colour.b})`,
     );
+    showAvatar(box, player.avatar);
+    const { r, g, b } = player.color;
+    box.style.setProperty("--team-colour", `rgb(${r}, ${g}, ${b})`);
   });
 
   const invitation = options.invitation ?? false;

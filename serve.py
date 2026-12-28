@@ -121,16 +121,20 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/Avatar-ColorSelector-hd.jpg",
     "HeroAcademySteam/data/UI/ColorSwatch-hd.png",
     "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
-    # The default avatar on that screen's card - AvatarPacks.xml's
-    # always-unlocked Council pack leads with it. Just the one file: there
-    # is no avatar picker yet, so the other 281 stay closed.
-    "HeroAcademySteam/data/UI/Avatars/Knight_v0.jpg",
     "HeroAcademySteam/data/UI/ColorBox-hd.png",
     "HeroAcademySteam/data/UI/Socket-Empty-hd.png",
     "HeroAcademySteam/data/UI/Socket-Filled-hd.png",
     "HeroAcademySteam/data/UI/SymbolColor-hd.png",
     "HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
     "HeroAcademySteam/data/UI/TextDivider-hd.png",
+    # Its Avatars: the packs, their rows' bar (and pressed), the symbol on
+    # them and "Coming Soon..."'s picture. The avatars themselves are
+    # ALLOWED_PORTRAIT_PATTERN and ALLOWED_AVATAR_MASK_PATTERN, below.
+    "HeroAcademySteam/data/AvatarPacks.xml",
+    "HeroAcademySteam/data/UI/BarButton-hd.png",
+    "HeroAcademySteam/data/UI/BarButtonSelect-hd.png",
+    "HeroAcademySteam/data/UI/SymbolAvatar-hd.png",
+    "HeroAcademySteam/data/UI/ComingSoon-RaceIcon-hd.png",
     "HeroAcademySteam/data/UI_BackButton-hd.png",
     "HeroAcademySteam/data/UI_HelpButton-hd.png",
     # The board screen's dialog box (index.html): the game's own
@@ -172,8 +176,7 @@ ALLOWED_STEAM_DATA_FILES = {
     # The games list (index.html's .games-list): its rows' art for each
     # shape and section, their pressed glows and dividers, the sections'
     # tabs, the teams' symbols (civs.xml's emblemImage, and the one for a
-    # player who hasn't picked), and the knight avatar every player has for
-    # now, with its team-colour companion.
+    # player who hasn't picked).
     "HeroAcademySteam/data/UI/GamesList-TopBar-hd.png",
     "HeroAcademySteam/data/UI/GamesList-TopBarNoGames-hd.png",
     "HeroAcademySteam/data/UI/GamesList-NA-TopBar-hd.png",
@@ -202,7 +205,6 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/OR-Symbol-hd.png",
     "HeroAcademySteam/data/UI/TF2a-Symbol-hd.png",
     "HeroAcademySteam/data/UI/SH-Symbol-hd.png",
-    "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
     # Submit's confirmation on an online game's board (index.html's
     # #submit-confirm): the fade behind it. Its buttons' art is the end
     # card's, above. The board's Settings menu (#game-menu) has the same
@@ -325,12 +327,17 @@ ALLOWED_HEALTH_BAR_PATTERN = re.compile(
     r"^HeroAcademySteam/data/UI/Health-(Background|MainBar|EffectBar|LowWarning)(-hd)?\.png$"
 )
 
-# The portrait on each piece's bio card, from database.xml's <Portrait>: the
-# -hd JPEGs, so not the _Color masks beside them, and the three items' that
-# are PNGs.
+# The players' avatars, from AvatarPacks.xml, and the portrait on each
+# piece's bio card, from database.xml's <Portrait>, which are among them: the
+# -hd JPEGs, and the three items' that are PNGs.
 ALLOWED_PORTRAIT_PATTERN = re.compile(
     r"^HeroAcademySteam/data/UI/Avatars/"
     r"(?:[\w.-]+-hd\.jpg|Avatar_ORC-(?:Typhoon|Mutton|SpikeArmor)-hd\.png)$"
+)
+
+# The team-colour masks of those avatars, which take the player's colour.
+ALLOWED_AVATAR_MASK_PATTERN = re.compile(
+    r"^HeroAcademySteam/data/UI/Avatars/[\w-]+_v\d+_Color-hd\.png$"
 )
 
 # Each piece's picture in the reinforcements list, from database.xml's
@@ -442,6 +449,7 @@ def is_allowed(url_path: str) -> bool:
         or ALLOWED_SHARED_TEXTURE_PATTERN.match(path)
         or ALLOWED_HEALTH_BAR_PATTERN.match(path)
         or ALLOWED_PORTRAIT_PATTERN.match(path)
+        or ALLOWED_AVATAR_MASK_PATTERN.match(path)
         or ALLOWED_LARGE_PORTRAIT_PATTERN.match(path)
         or ALLOWED_SOUND_PATTERN.match(path)
     ):

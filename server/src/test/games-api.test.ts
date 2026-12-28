@@ -66,6 +66,7 @@ const DATA = {
     "spear",
   ]),
   colors: { home: ["Blue", "Cyan"], away: ["Red", "Green"] },
+  avatars: new Set(["Knight_v0.jpg", "Priestess_v1.jpg"]),
 };
 
 /** A unit on a turn's board, standing at full health. */
@@ -232,8 +233,20 @@ describe("the games API", () => {
       you: 0,
       notify: false,
       players: [
-        { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
-        { seat: 1, nickname: "Bob-the-Brave", team: null, color: null },
+        {
+          seat: 0,
+          nickname: "Ada_99",
+          team: "orcs",
+          color: null,
+          avatar: null,
+        },
+        {
+          seat: 1,
+          nickname: "Bob-the-Brave",
+          team: null,
+          color: null,
+          avatar: null,
+        },
       ],
     });
   });
@@ -340,8 +353,14 @@ describe("the games API", () => {
     });
     assert.equal(status, 201);
     assert.deepEqual(body.game.players, [
-      { seat: 0, nickname: "Bob-the-Brave", team: "humans", color: null },
-      { seat: 1, nickname: "Ada_99", team: null, color: null },
+      {
+        seat: 0,
+        nickname: "Bob-the-Brave",
+        team: "humans",
+        color: null,
+        avatar: null,
+      },
+      { seat: 1, nickname: "Ada_99", team: null, color: null, avatar: null },
     ]);
     const { rows } = await db.query(
       "SELECT rematch_of FROM games WHERE id = $1",
@@ -435,7 +454,13 @@ describe("the games API", () => {
     assert.equal(waiting.board, 4);
     assert.equal(picks.at(-1), 7);
     assert.deepEqual(waiting.players, [
-      { seat: 0, nickname: "Ada_99", team: "humans", color: null },
+      {
+        seat: 0,
+        nickname: "Ada_99",
+        team: "humans",
+        color: null,
+        avatar: null,
+      },
     ]);
     assert.deepEqual((await heard).body.games, [waiting]);
     assert.ok(Date.now() - asked < 1000, "as soon as it's waiting");
@@ -462,8 +487,20 @@ describe("the games API", () => {
     assert.equal(game.you, 1);
     assert.equal(game.turn, 1);
     assert.deepEqual(game.players, [
-      { seat: 0, nickname: "Ada_99", team: "humans", color: null },
-      { seat: 1, nickname: "Bob-the-Brave", team: "orcs", color: null },
+      {
+        seat: 0,
+        nickname: "Ada_99",
+        team: "humans",
+        color: null,
+        avatar: null,
+      },
+      {
+        seat: 1,
+        nickname: "Bob-the-Brave",
+        team: "orcs",
+        color: null,
+        avatar: null,
+      },
     ]);
     assert.deepEqual((await adas).body.games, [
       { ...game, you: 0 },
@@ -689,6 +726,9 @@ describe("the games API", () => {
       ["/colors", "POST", "GET, PUT"],
       ["/colors", "DELETE", "GET, PUT"],
       ["/players/Bob-the-Brave/colors", "PUT", "GET"],
+      ["/avatar", "POST", "GET, PUT"],
+      ["/avatar", "DELETE", "GET, PUT"],
+      ["/players/Bob-the-Brave/avatar", "PUT", "GET"],
     ]) {
       const response = await call(path, ada, { method });
       assert.equal(response.status, 405, `${method} ${path}`);
@@ -722,8 +762,20 @@ describe("the games API", () => {
         ...body.game,
         you: 1,
         players: [
-          { seat: 0, nickname: "Ada_99", team: "humans", color: null },
-          { seat: 1, nickname: "Bob-the-Brave", team: "orcs", color: null },
+          {
+            seat: 0,
+            nickname: "Ada_99",
+            team: "humans",
+            color: null,
+            avatar: null,
+          },
+          {
+            seat: 1,
+            nickname: "Bob-the-Brave",
+            team: "orcs",
+            color: null,
+            avatar: null,
+          },
         ],
       },
     });
@@ -1766,6 +1818,98 @@ describe("the games API", () => {
     ]);
   });
 
+  /** Sets `account`'s avatar with `body`. */
+  const putAvatar = (account: Account | null, body: unknown) =>
+    call("/avatar", account, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it("keeps each player's avatar: none picked to start with, then whichever of AvatarPacks.xml's they set - null back to the first - apart from their colours", async () => {
+    const fresh = await call("/avatar", ada);
+    assert.equal(fresh.status, 200);
+    assert.equal(fresh.headers.get("access-control-allow-origin"), GAME_SITE);
+    assert.deepEqual(fresh.body, { avatar: null });
+
+    const set = await putAvatar(ada, { avatar: "Priestess_v1.jpg" });
+    assert.equal(set.status, 200);
+    assert.deepEqual(set.body, { avatar: "Priestess_v1.jpg" });
+    assert.deepEqual((await call("/avatar", ada)).body, {
+      avatar: "Priestess_v1.jpg",
+    });
+    // Only theirs.
+    assert.deepEqual((await call("/avatar", bob)).body, { avatar: null });
+
+    // Picking colours leaves it alone, and it leaves them.
+    await putColors(ada, { home: "Cyan", away: null });
+    assert.deepEqual((await call("/avatar", ada)).body, {
+      avatar: "Priestess_v1.jpg",
+    });
+    await putAvatar(ada, { avatar: "Knight_v0.jpg" });
+    assert.deepEqual((await call("/colors", ada)).body, {
+      colors: { home: "Cyan", away: null },
+    });
+    await putAvatar(ada, { avatar: null });
+    assert.deepEqual((await call("/avatar", ada)).body, { avatar: null });
+  });
+
+  it("refuses an avatar that isn't one of AvatarPacks.xml's, changing nothing", async () => {
+    await putAvatar(ada, { avatar: "Priestess_v1.jpg" });
+    for (const body of [
+      { avatar: "Knight_v2.jpg" },
+      { avatar: "../secret" },
+      { avatar: 1 },
+      {},
+      null,
+    ]) {
+      const refused = await putAvatar(ada, body);
+      assert.equal(refused.status, 400, JSON.stringify(body));
+      assert.deepEqual(refused.body, {
+        error: "no-such-avatar",
+        message: "That isn't an avatar to pick.",
+      });
+    }
+    assert.deepEqual((await call("/avatar", ada)).body, {
+      avatar: "Priestess_v1.jpg",
+    });
+  });
+
+  it("tells anyone signed in another player's avatar, by their nickname whatever its case - but no one's who doesn't exist, and nothing to anyone signed out", async () => {
+    await putAvatar(bob, { avatar: "Priestess_v1.jpg" });
+    const found = await call("/players/bob-THE-brave/avatar", ada);
+    assert.equal(found.status, 200);
+    assert.deepEqual(found.body, { avatar: "Priestess_v1.jpg" });
+    const nobody = await call("/players/Nobody/avatar", ada);
+    assert.equal(nobody.status, 404);
+    assert.deepEqual(nobody.body, {
+      error: "no-such-player",
+      message: "Invalid player name.",
+    });
+    for (const path of ["/avatar", "/players/Bob-the-Brave/avatar"]) {
+      assert.equal((await call(path, null)).status, 401, path);
+    }
+    const refused = await putAvatar(null, { avatar: "Knight_v0.jpg" });
+    assert.equal(refused.status, 401);
+  });
+
+  it("a game's players each have their own avatar, as they have it now, in the game and in the list", async () => {
+    const { body } = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    await putAvatar(bob, { avatar: "Priestess_v1.jpg" });
+    const avatarsOf = (game: { players: { avatar: string | null }[] }) =>
+      game.players.map(({ avatar }) => avatar);
+    const opened = await call(`/games/${body.game.id}`, ada);
+    assert.deepEqual(avatarsOf(opened.body.game), [null, "Priestess_v1.jpg"]);
+    const listed = await call("/games", ada);
+    assert.deepEqual(avatarsOf(listed.body.games[0]), [
+      null,
+      "Priestess_v1.jpg",
+    ]);
+  });
+
   it("finds nothing at a players address that names no one", async () => {
     for (const path of [
       "/players/",
@@ -1773,6 +1917,9 @@ describe("the games API", () => {
       "/players/%E0%A4%A",
       "/players/a/colors/b",
       "/players/%E0%A4%A/colors",
+      "/players/a/avatar/b",
+      "/players/%E0%A4%A/avatar",
+      "/players/a/taunts",
     ]) {
       const response = await call(path, ada);
       assert.equal(response.status, 404, path);
@@ -1958,6 +2105,8 @@ describe("isApiRequest", () => {
       "/players/Ada_99?x=1",
       "/colors",
       "/colors?x=1",
+      "/avatar",
+      "/avatar?x=1",
     ]) {
       assert.equal(isApiRequest(url), true, url);
     }
@@ -1970,6 +2119,8 @@ describe("isApiRequest", () => {
       "/playersx/Ada",
       "/colors/",
       "/colors/home",
+      "/avatar/",
+      "/avatars",
       "/",
       "/me",
       "/interaction/games",

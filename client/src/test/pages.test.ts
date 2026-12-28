@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 
+import { avatarArt, DEFAULT_AVATAR, hdArt } from "../avatars.js";
 import { rowArt, UNKNOWN_SYMBOL } from "../games.js";
 
 /** The repo's root, where the pages are (this file runs from client/dist/test/). */
@@ -19,25 +20,28 @@ const parseRoot = (page: string) =>
   new DOMParser().parseFromString(readRoot(page), "text/html");
 
 /**
- * Whether serve.py would serve `path`, asked of serve.py itself (as the
- * challenge harness does) so there's no second copy of its allowlist. -B
- * keeps it from writing a __pycache__ into the repo.
+ * Those of `paths` serve.py wouldn't serve, asked of serve.py itself (as
+ * the challenge harness does) so there's no second copy of its allowlist.
+ * -B keeps it from writing a __pycache__ into the repo.
  */
-function served(path: string): boolean {
+function unserved(paths: string[]): string[] {
   const script = [
     "import sys",
     "sys.path.insert(0, sys.argv[1])",
     "import serve",
-    "print(serve.is_allowed(sys.argv[2]))",
+    "print('\\n'.join(p for p in sys.argv[2:] if not serve.is_allowed(p)))",
   ].join("\n");
   const run = spawnSync(
     "python3",
-    ["-B", "-c", script, decodeURIComponent(ROOT.pathname), path],
+    ["-B", "-c", script, decodeURIComponent(ROOT.pathname), ...paths],
     { encoding: "utf8" },
   );
   equal(run.status, 0, run.stderr);
-  return run.stdout.trim() === "True";
+  return run.stdout.split("\n").filter((path) => path !== "");
 }
+
+/** Whether serve.py would serve `path`. */
+const served = (path: string) => unserved([path]).length === 0;
 
 /** Each page, the entry module it starts, and the function that starts it. */
 const PAGES = [
@@ -121,7 +125,9 @@ function indexCss(): (selector: string, property: string) => string {
   style.remove();
   return (selector, property) => {
     const matching = rules.filter(
-      (rule) => rule.selectorText?.replace(/\s+/g, " ") === selector,
+      (rule) =>
+        rule.selectorText?.replace(/\s+/g, " ") === selector ||
+        rule.selectorText?.split(/,\s*/).includes(selector),
     );
     if (matching.length === 0) {
       throw new Error(`index.html has no ${selector} rule`);
@@ -892,7 +898,7 @@ test("Uniform Colors is laid out as the original's TeamColorViewController is on
   // it, so no bare wall shows between them.
   const RAIL = sum(css(".navbar-rail", "width"), "rail");
   const [artLeft, artTop] = css(
-    ".customize-screen.customize-colors",
+    ".customize-screen.customize-interior",
     "background-position",
   ).split(/(?<=\)) /);
   equal(sum(artLeft!, "the art's left"), RAIL - 64);
@@ -1001,13 +1007,185 @@ test("Uniform Colors is laid out as the original's TeamColorViewController is on
     );
   }
 
-  // The side rails are on this level only.
-  equal(
-    template.content.querySelectorAll(".customize-color-panel .navbar-rail")
-      .length,
-    2,
-  );
+  // The side rails, hidden until a level that has them shows them.
+  equal(template.content.querySelectorAll(".navbar-rail[hidden]").length, 2);
   equal(template.content.querySelectorAll(".navbar-rail").length, 2);
+});
+
+test("the packs of avatars, and a pack's own, are laid out as the original's AvatarStoreViewController and AvatarPackDetailsViewController are on the iPad", () => {
+  const css = indexCss();
+  /** A calc() of numbers and --u, in design pixels. */
+  const px = (selector: string, property: string) => {
+    const value = css(selector, property);
+    if (/^0(px)?$/.test(value)) return 0;
+    const inner = value.match(/^calc\((-?[\d\s()+*/.-]+) \* var\(--u\)\)$/);
+    ok(inner, `${selector}'s ${property}: ${value}`);
+    return Number(new Function(`return ${inner![1]}`)());
+  };
+  const frame = (selector: string) =>
+    ["left", "top", "width", "height"].map((property) =>
+      px(selector, property),
+    );
+  // The list, down to the bottom of the screen, its rows 16 down in it.
+  const [left, top, width, height] = frame(".customize-pack-list");
+  deepEqual([left, width], [52, 920]);
+  ok(Math.abs(top! - 74.4) < 0.01 && Math.abs(top! + height! - 768) < 0.01);
+  equal(css(".customize-pack-list", "overflow-y"), "auto");
+  equal(px(".customize-pack-list::before", "height"), 16);
+  equal(px(".customize-pack", "margin-left"), 60);
+
+  // What's in a row, from its bar's corner; and a pack's own screen.
+  const template = parseRoot("index.html").querySelector<HTMLTemplateElement>(
+    "#customize-template",
+  )!.content;
+  const FRAMES: Record<string, number[]> = {
+    ".customize-pack-icon": [18, 14, 110, 110],
+    ".customize-pack-symbol": [136, 38, 64, 64],
+    ".customize-pack-name": [202, 6, 448, 54],
+    ".customize-pack-description": [202, 58, 448, 68],
+    ".customize-pack-owned": [642, -20, 256, 180],
+    ".customize-pack-title": [250, 100, 542, 58],
+    ".customize-pack-check": [750, 40, 256, 180],
+    ".customize-pack-foot": [248, 648, 64, 64],
+    ".customize-pack-blurb": [320, 649, 580, 62],
+  };
+  for (const [selector, expected] of Object.entries(FRAMES)) {
+    deepEqual(frame(selector), expected, selector);
+    equal(css(selector, "position"), "absolute", selector);
+  }
+
+  // Art at its own size.
+  const art = (selector: string) =>
+    css(selector, "background-image").match(/^url\("(.+)"\)$/)![1]!;
+  const size = (selector: string) => ({
+    width: px(selector, "width"),
+    height: px(selector, "height"),
+  });
+  deepEqual(artSize(art(".customize-pack")), size(".customize-pack"));
+  deepEqual(
+    artSize(art(".customize-pack:active:enabled::after")),
+    size(".customize-pack"),
+  );
+  for (const socket of [
+    ".customize-pick-socket",
+    '.customize-pick[aria-checked="true"] .customize-pick-socket',
+  ]) {
+    deepEqual(artSize(art(socket)), size(".customize-pick-socket"), socket);
+  }
+  const rowTemplate = template.querySelector<HTMLTemplateElement>(
+    ".customize-pack-template",
+  )!.content;
+  for (const [selector, holder] of [
+    [".customize-pack-symbol", rowTemplate],
+    [".customize-pack-owned", rowTemplate],
+    [".customize-pack-check", template],
+    [".customize-pack-foot", template],
+  ] as const) {
+    const src = holder.querySelector(selector)!.getAttribute("src")!;
+    deepEqual(artSize(src), size(selector), selector);
+  }
+  // The ring reaches over the next row, whose presses it must leave alone;
+  // the last row, with nothing to have, has none.
+  equal(css(".customize-pack-owned", "pointer-events"), "none");
+  equal(
+    css(".customize-pack:disabled .customize-pack-owned", "display"),
+    "none",
+  );
+
+  // The avatars: centred on y 400 between x 242 and 962, 8 apart, the rows
+  // 60, each avatar with its socket 6 under it.
+  deepEqual(
+    ["left", "top", "width"].map((property) =>
+      px(".customize-picks", property),
+    ),
+    [242, 400, 720],
+  );
+  equal(css(".customize-picks", "transform"), "translateY(-50%)");
+  equal(px(".customize-picks", "row-gap"), 60);
+  equal(px(".customize-pick-row", "gap"), 8);
+  equal(px(".customize-pick", "gap"), 6);
+
+  // The lettering.
+  for (const [selector, font, points, color] of [
+    [".customize-pack-name", "Blambot Heavy", 52, "rgb(255, 255, 255)"],
+    [
+      ".customize-pack-description",
+      "BlambotFXProLightBB",
+      24,
+      "rgb(64, 64, 64)",
+    ],
+    [".customize-pack-title", "Blambot Heavy", 68, "rgb(191, 191, 191)"],
+    [".customize-pack-blurb", "BlambotFXProLightBB", 24, "rgb(191, 191, 191)"],
+  ] as const) {
+    match(css(selector, "font-family"), new RegExp(`^"?${font}"?,`), selector);
+    equal(px(selector, "font-size"), points, selector);
+    equal(css(selector, "color"), color, selector);
+  }
+});
+
+test("every avatar box draws the avatar it's given, the one every player starts with until then", () => {
+  const css = indexCss();
+  const drawn = avatarArt(DEFAULT_AVATAR);
+  for (const [name, path] of [
+    ["--avatar", drawn.picture],
+    ["--avatar-color", drawn.color],
+  ] as const) {
+    equal(
+      css(":root", name).trim().replaceAll('"', ""),
+      `url(HeroAcademySteam/data/${hdArt(path)})`,
+    );
+  }
+  for (const box of [
+    "customize-avatar",
+    "customize-pick-avatar",
+    "games-avatar",
+    "games-opponent-avatar",
+    "select-team-avatar",
+  ]) {
+    equal(css(`.${box}`, "background-image"), "var(--avatar)", box);
+    const tint = `.${box}::after`;
+    match(
+      css(tint, "background"),
+      /^var\(--avatar-color\) 0 0 \/ 100% 100%, var\(--team-colour\)$/,
+    );
+    equal(css(tint, "background-blend-mode"), "multiply", box);
+    for (const mask of ["mask", "-webkit-mask"]) {
+      match(css(tint, mask), /^var\(--avatar-color\)/, `${box} ${mask}`);
+    }
+  }
+});
+
+test("every avatar in AvatarPacks.xml, with its colour companion, and every pack's picture, are files serve.py serves, and every pack is worded", () => {
+  const strings = readRoot(
+    "HeroAcademySteam/itactics/en.lproj/Localizable.strings",
+  );
+  const packs = [
+    ...new DOMParser()
+      .parseFromString(
+        readRoot("HeroAcademySteam/data/AvatarPacks.xml"),
+        "application/xml",
+      )
+      .querySelectorAll("AvatarPack"),
+  ];
+  equal(packs.length, 22);
+  const file = (path: string) => `HeroAcademySteam/data/${hdArt(path)}`;
+  const files = ["HeroAcademySteam/data/AvatarPacks.xml"];
+  let avatars = 0;
+  for (const pack of packs) {
+    const id = pack.querySelector("inventoryID")!.textContent!.trim();
+    for (const key of ["DisplayName", "Description", "LongDescription"]) {
+      ok(strings.includes(`"AvatarPack_${id}_${key}" = "`), `${id} ${key}`);
+    }
+    files.push(file(pack.querySelector("icon")!.textContent!.trim()));
+    for (const avatar of pack.querySelectorAll("avatar")) {
+      const { picture, color } = avatarArt(avatar.textContent!.trim());
+      files.push(file(picture), file(color));
+      avatars++;
+    }
+  }
+  equal(avatars, 108);
+  for (const one of files) ok(readRoot(one), one);
+  deepEqual(unserved(files), []);
 });
 
 test("the Customize screens' art - every file their rules, template and customize.ts name - is files serve.py serves", () => {
@@ -1022,10 +1200,17 @@ test("the Customize screens' art - every file their rules, template and customiz
     ...[...template.content.querySelectorAll("img[src]")].map((img) =>
       img.getAttribute("src")!,
     ),
-    // customize.ts's swatch fill.
+    // Its own templates' too.
+    ...[
+      ...template.content
+        .querySelector<HTMLTemplateElement>(".customize-pack-template")!
+        .content.querySelectorAll("img[src]"),
+    ].map((img) => img.getAttribute("src")!),
+    // customize.ts's swatch fill, and "Coming Soon..."'s picture.
     "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
+    "HeroAcademySteam/data/UI/ComingSoon-RaceIcon-hd.png",
   ];
-  equal(files.length, 16);
+  equal(files.length, 22);
   for (const file of files) {
     ok(readRoot(file), file);
     ok(served(file), `${file} is served`);

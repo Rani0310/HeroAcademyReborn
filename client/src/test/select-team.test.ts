@@ -55,6 +55,12 @@ afterEach(() => {
 });
 
 /** The picker with stand-ins: frames run when the test says, on its own clock. */
+/** The picture each of the two avatars has been given, left then right. */
+const pictures = (find: (selector: string) => HTMLElement) =>
+  [".left", ".right"].map((side) =>
+    find(`.select-team-avatar${side}`).style.getPropertyValue("--avatar"),
+  );
+
 /** The colour each avatar is tinted (index.html's --team-colour), left then right; "" for index.html's own. */
 const tints = (find: <T extends HTMLElement>(selector: string) => T) =>
   [".select-team-avatar.left", ".select-team-avatar.right"].map((selector) =>
@@ -190,15 +196,22 @@ test("an invitation: titled Invitation, headed with who invited, Accept! and Dec
     invitation: true,
     // This invitation and one other.
     currentGames: Promise.resolve(2),
-    // The player answering's pick, then the inviter's.
-    colors: [
-      { name: "Green", r: 60, g: 150, b: 0 },
-      { name: "Cyan", r: 0, g: 225, b: 200 },
+    // The player answering, then the inviter.
+    players: [
+      {
+        avatar: "Spy_v1.jpg",
+        color: { name: "Green", r: 60, g: 150, b: 0 },
+      },
+      { avatar: null, color: { name: "Cyan", r: 0, g: 225, b: 200 } },
     ],
   });
   equal(find(".navbar-title").textContent, "Invitation");
-  // Each avatar in its player's colour.
+  // Each player's avatar, in their colour.
   deepEqual(tints(find), ["rgb(60, 150, 0)", "rgb(0, 225, 200)"]);
+  deepEqual(pictures(find), [
+    'url("HeroAcademySteam/data/UI/Avatars/Spy_v1-hd.jpg")',
+    'url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg")',
+  ]);
   equal(
     find(".select-team-heading").textContent,
     "Bob has invited you to play",
@@ -243,9 +256,19 @@ test("a random opponent: titled New Game, headed Find a random opponent, Search!
   const { screen, find, flush, created, backed, declined } = picker({
     opponent: null,
     currentGames: Promise.resolve(3),
-    // The player's colour; the opponent isn't known.
-    colors: [{ name: "Cyan", r: 0, g: 225, b: 200 }, null],
+    // The opponent isn't known.
+    players: [
+      {
+        avatar: "Spy_v1.jpg",
+        color: { name: "Cyan", r: 0, g: 225, b: 200 },
+      },
+      null,
+    ],
   });
+  deepEqual(pictures(find), [
+    'url("HeroAcademySteam/data/UI/Avatars/Spy_v1-hd.jpg")',
+    "",
+  ]);
   deepEqual(tints(find), ["rgb(0, 225, 200)", ""]);
   equal(find(".navbar-title").textContent, "New Game");
   equal(find(".select-team-heading").textContent, "Find a random opponent");
