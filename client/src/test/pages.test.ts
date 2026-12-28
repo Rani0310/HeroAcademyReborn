@@ -673,54 +673,146 @@ test("LICENSE is the GNU AGPL v3's own text, unchanged - what GitHub matches to 
   );
 });
 
-test("the Customize screens' back and news are the games screen's, at their size and in their places, and the title is clear of them", () => {
+test("the games, Settings, Create Game, New Game and Customize screens have the one bar between them - its title, back and news, and the rails", () => {
   const css = indexCss();
-  const SAME: [string, string, string[]][] = [
-    [
-      ".customize-icon",
-      ".games-button",
-      ["position", "top", "width", "height", "margin-left", "padding"],
-    ],
-    [
-      ".customize-icon::before",
-      ".games-button::before",
-      [
-        "content",
-        "position",
-        "left",
-        "top",
-        "width",
-        "height",
-        "background-size",
-        "background-repeat",
-        "pointer-events",
-      ],
-    ],
-    [".customize-back", ".games-back", ["left"]],
-    [".customize-news", ".games-news", ["left"]],
-    // Drawn over the buttons, a wider one would take their presses.
-    [
-      ".customize-title",
-      ".games-title",
-      ["position", "left", "top", "width", "height"],
-    ],
-  ];
-  for (const [ours, theirs, properties] of SAME) {
-    for (const property of properties) {
-      const value = css(theirs, property);
-      ok(value, `${theirs} sets ${property}`);
-      equal(css(ours, property), value, `${ours}'s ${property}`);
+  /** A calc() of numbers and --u, in design pixels. */
+  const pixels = (selector: string, property: string) => {
+    const value = css(selector, property);
+    if (/^0(px)?$/.test(value)) return 0;
+    const sum = value.match(/^calc\(([\d\s()+*/-]+) \* var\(--u\)\)$/);
+    ok(sum, `${selector}'s ${property}: ${value}`);
+    return Number(new Function(`return ${sum![1]}`)());
+  };
+  const frame = (selector: string) =>
+    ["left", "top", "width", "height"].map((side) => pixels(selector, side));
+  const file = (selector: string) =>
+    css(selector, "background-image").match(/^url\("(.+)"\)$/)![1]!;
+
+  const index = parseRoot("index.html");
+  for (const screen of [
+    "games",
+    "settings",
+    "create-game",
+    "select-team",
+    "customize",
+  ]) {
+    const { content } = index.querySelector<HTMLTemplateElement>(
+      `#${screen}-template`,
+    )!;
+    const count = (selector: string) =>
+      content.querySelectorAll(selector).length;
+    equal(count(".navbar"), 1, screen);
+    equal(count(".navbar > .navbar-title"), 1, screen);
+    for (const [button, label] of [
+      ["back", "Back"],
+      ["news", "News"],
+    ]) {
+      equal(
+        count(
+          `.navbar > button.navbar-button.navbar-${button}[aria-label="${label}"]`,
+        ),
+        1,
+        `${screen}'s ${button}`,
+      );
+    }
+    equal(count(".navbar-rail"), 2, screen);
+    equal(count(".navbar-rail.right"), 1, screen);
+  }
+  // The games screen's other two are the bar's buttons as well.
+  for (const button of ["create", "quick"]) {
+    ok(
+      index
+        .querySelector<HTMLTemplateElement>("#games-template")!
+        .content.querySelector(`.navbar > .navbar-button.games-${button}`),
+      button,
+    );
+  }
+
+  // One rule each, whatever the screen: no screen's own on top, and none
+  // drawing the bar's art for itself.
+  const page = readRoot("index.html");
+  const styles = parseRoot("index.html").querySelector("style")!.textContent!;
+  const bar = [...styles.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{};]+)\{/g)]
+    .map(([, selector]) => selector!.trim())
+    .filter((selector) => selector.includes(".navbar"));
+  deepEqual(bar, [
+    ".navbar",
+    ".navbar-title",
+    ".navbar-button",
+    ".navbar-button::before",
+    ".navbar-back",
+    ".navbar-back::before",
+    ".navbar-back:active::before",
+    ".navbar-news",
+    ".navbar-news::before",
+    ".navbar-news:active::before",
+    ".navbar-rail",
+    ".navbar-rail.right",
+  ]);
+  for (const art of ["UI_NewsButton-hd.png", "HeaderSiderBar-hd.png"]) {
+    equal(page.split(`${art}")`).length - 1, 1, art);
+  }
+
+  // Along the top, its art at its own size, over what scrolls below it.
+  deepEqual(frame(".navbar"), [0, 0, 1024, 98]);
+  deepEqual(artSize(file(".navbar")), { width: 1024, height: 98 });
+  equal(css(".navbar", "position"), "absolute");
+  ok(
+    Number(css(".navbar", "z-index")) > Number(css(".navbar-rail", "z-index")),
+  );
+
+  // NavBar's title label, 284x25 points at (98, 5) of its 480x320, doubled
+  // and centred.
+  deepEqual(frame(".navbar-title"), [228, 10, 568, 50]);
+  equal(css(".navbar-title", "position"), "absolute");
+  equal(pixels(".navbar-title", "font-size"), 38);
+
+  // A button is its plate, 65x65 at (36, 42) of its art, which is drawn
+  // round it at its own size and takes no press.
+  const BUTTON = ".navbar-button";
+  equal(css(BUTTON, "position"), "absolute");
+  equal(pixels(BUTTON, "top"), 4);
+  equal(pixels(BUTTON, "margin-left"), 36);
+  equal(pixels(BUTTON, "width"), 65);
+  equal(pixels(BUTTON, "height"), 65);
+  deepEqual(frame(`${BUTTON}::before`), [-36, -42, 136, 150]);
+  equal(css(`${BUTTON}::before`, "content"), '""');
+  equal(css(`${BUTTON}::before`, "position"), "absolute");
+  equal(css(`${BUTTON}::before`, "pointer-events"), "none");
+  equal(pixels(".navbar-back", "left"), -4);
+  equal(pixels(".navbar-news", "left"), 81);
+  for (const [button, art] of [
+    ["back", "UI_BackButton"],
+    ["news", "UI_NewsButton"],
+  ]) {
+    for (const [state, name] of [
+      ["::before", `${art}-hd.png`],
+      [":active::before", `${art}_Pressed-hd.png`],
+    ]) {
+      const drawn = file(`.navbar-${button}${state}`);
+      equal(drawn, `HeroAcademySteam/data/${name}`);
+      deepEqual(artSize(drawn), { width: 136, height: 150 });
+      ok(served(drawn), `${drawn} is served`);
     }
   }
-  equal(css(".customize-title", "right"), "");
 
-  // The same art, pressed and not.
-  for (const button of ["back", "news"]) {
-    for (const state of ["::before", ":active::before"]) {
-      const art = css(`.games-${button}${state}`, "background-image");
-      ok(art, `.games-${button}${state} has art`);
-      equal(css(`.customize-${button}${state}`, "background-image"), art);
-    }
+  // The rails: the inner 32 of the art's 64 down each side, the right one
+  // mirrored.
+  const RAIL = ".navbar-rail";
+  equal(css(RAIL, "position"), "absolute");
+  equal(pixels(RAIL, "top"), 74);
+  equal(pixels(RAIL, "width"), 32);
+  equal(pixels(RAIL, "height"), 694);
+  equal(css(RAIL, "background-position"), "right top");
+  equal(
+    css(RAIL, "background-size"),
+    "calc(64 * var(--u)) calc(694 * var(--u))",
+  );
+  deepEqual(artSize(file(RAIL)), { width: 64, height: 694 });
+  equal(pixels(`${RAIL}.right`, "left"), 992);
+  equal(css(`${RAIL}.right`, "transform"), "scaleX(-1)");
+  for (const drawn of [file(".navbar"), file(RAIL)]) {
+    ok(served(drawn), `${drawn} is served`);
   }
 });
 
@@ -888,31 +980,13 @@ test("Uniform Colors is laid out as the original's TeamColorViewController is on
     );
   }
 
-  // The games screen's thin side rails, on this level only.
+  // The side rails are on this level only.
   equal(
-    template.content.querySelectorAll(".customize-color-panel .customize-rail")
+    template.content.querySelectorAll(".customize-color-panel .navbar-rail")
       .length,
     2,
   );
-  equal(template.content.querySelectorAll(".customize-rail").length, 2);
-  for (const property of [
-    "top",
-    "width",
-    "height",
-    "background-image",
-    "background-position",
-    "background-size",
-  ]) {
-    ok(css(".games-rail", property), property);
-    equal(css(".customize-rail", property), css(".games-rail", property));
-  }
-  for (const property of ["left", "transform"]) {
-    ok(css(".games-rail.right", property), property);
-    equal(
-      css(".customize-rail.right", property),
-      css(".games-rail.right", property),
-    );
-  }
+  equal(template.content.querySelectorAll(".navbar-rail").length, 2);
 });
 
 test("the Customize screens' art - every file their rules, template and customize.ts name - is files serve.py serves", () => {
@@ -930,7 +1004,7 @@ test("the Customize screens' art - every file their rules, template and customiz
     // customize.ts's swatch fill.
     "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
   ];
-  equal(files.length, 22);
+  equal(files.length, 16);
   for (const file of files) {
     ok(readRoot(file), file);
     ok(served(file), `${file} is served`);

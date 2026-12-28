@@ -37,12 +37,12 @@ const TEMPLATE = `
   <template id="games-template">
     <div class="screen games-screen">
       <div class="games-list"></div>
-      <div class="games-navbar">
-        <div class="games-title"></div>
-        <button class="games-button games-back"></button>
-        <button class="games-button games-news" data-action="news"></button>
-        <button class="games-button games-create" data-action="create-game"></button>
-        <button class="games-button games-quick" data-action="quick-game"></button>
+      <div class="navbar">
+        <div class="navbar-title"></div>
+        <button class="navbar-button navbar-back"></button>
+        <button class="navbar-button navbar-news" data-action="news"></button>
+        <button class="navbar-button games-create" data-action="create-game"></button>
+        <button class="navbar-button games-quick" data-action="quick-game"></button>
       </div>
       <div class="games-cancel">
         <div class="games-cancel-message"><span class="games-cancel-text"></span></div>
@@ -444,7 +444,7 @@ test("createdText: the time of day within a day, the weekday within six, otherwi
 
 test("createGamesScreen: is titled with the player's nickname, as the original's \"%@'s Games\"", () => {
   const { screen, find } = gamesScreen();
-  equal(find(".games-title").textContent, "Ada_99's Games");
+  equal(find(".navbar-title").textContent, "Ada_99's Games");
   screen.dispose!();
 });
 
@@ -938,7 +938,7 @@ test("createGamesScreen: an answer that comes after the screen is gone is let go
 
 test("createGamesScreen: Back goes back, with the back sound", () => {
   const { screen, sounds, backed, find } = gamesScreen();
-  find(".games-back").click();
+  find(".navbar-back").click();
   equal(backed(), 1);
   deepEqual(sounds, ["sound/UI_Front_End_Back_Option.mp3"]);
   screen.dispose!();
@@ -952,7 +952,7 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
   await Promise.resolve();
   await Promise.resolve();
   const expected = [
-    [".games-news", "News isn't built yet."],
+    [".navbar-news", "News isn't built yet."],
     [
       ".games-start-button.facebook",
       "Challenging Facebook friends isn't built yet.",

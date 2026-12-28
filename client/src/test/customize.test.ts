@@ -47,10 +47,10 @@ const STRINGS = `"Customize" = "Customize";
 const TEMPLATE = `
   <template id="customize-template">
     <div class="screen customize-screen">
-      <div class="customize-topbar">
-        <button class="customize-icon customize-back"></button>
-        <button class="customize-icon customize-news"></button>
-        <div class="customize-title"></div>
+      <div class="navbar">
+        <button class="navbar-button navbar-back"></button>
+        <button class="navbar-button navbar-news"></button>
+        <div class="navbar-title"></div>
       </div>
       <div class="customize-sections" hidden></div>
       <div class="customize-avatar-card" hidden>
@@ -176,7 +176,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("the sections: the original's four, labelled from its own strings, over the shop exterior", () => {
   const { screen, find, sections } = screenFor({ section: null });
-  equal(find(".customize-title").textContent, "Customize");
+  equal(find(".navbar-title").textContent, "Customize");
   deepEqual(
     sections().map((button) => button.textContent),
     ["Heroic Teams", "Avatars", "Uniform Color", "Taunts"],
@@ -231,9 +231,9 @@ test("the sections: Uniform Color says what the app says about opening it - a si
 
 test("the sections: back goes back, and news isn't built yet, each with its press sound", () => {
   const { played, backs, find } = screenFor({ section: null });
-  find(".customize-back").click();
+  find(".navbar-back").click();
   equal(backs(), 1);
-  find(".customize-news").click();
+  find(".navbar-news").click();
   equal(find(".toast").textContent, "News isn't built yet.");
   deepEqual(played, [SELECT_SOUND, NEWS_SOUND]);
 });
@@ -241,7 +241,7 @@ test("the sections: back goes back, and news isn't built yet, each with its pres
 test("dispose stops a toast's pending fade", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, find } = screenFor({ section: null });
-  find(".customize-news").click();
+  find(".navbar-news").click();
   screen.dispose!();
   mock.timers.runAll();
   ok(find(".toast").classList.contains("visible"));
@@ -271,7 +271,7 @@ test("loadUniformColors: PlayerColors.xml's palettes, the swatch fill and the pl
 test("colors: a row per side, the palette's first color free and the rest boxed, over the color-selector art", async () => {
   const { screen, find, swatches } = await colors();
 
-  equal(find(".customize-title").textContent, "Uniform Colors");
+  equal(find(".navbar-title").textContent, "Uniform Colors");
   equal(find(".customize-panel-title").textContent, "Custom Color");
   equal(find(".customize-panel-blurb").textContent, "Unlock it!");
   ok(screen.element.classList.contains("customize-colors"));
@@ -387,9 +387,9 @@ test("colors: a pick the server won't keep says why, and both rows go back to th
 
 test("colors: back goes back, and news isn't built yet, each with its press sound", async () => {
   const { played, backs, find } = await colors();
-  find(".customize-back").click();
+  find(".navbar-back").click();
   equal(backs(), 1);
-  find(".customize-news").click();
+  find(".navbar-news").click();
   equal(find(".toast").textContent, "News isn't built yet.");
   deepEqual(played, [SELECT_SOUND, NEWS_SOUND]);
 });
@@ -421,6 +421,6 @@ test("colors: a load that failed says why, and draws no swatches; back still goe
   ok(find(".toast").classList.contains("visible"));
   equal(screen.element.querySelectorAll(".customize-swatch").length, 0);
   equal(screen.onShow, undefined);
-  find(".customize-back").click();
+  find(".navbar-back").click();
   equal(backs(), 1);
 });

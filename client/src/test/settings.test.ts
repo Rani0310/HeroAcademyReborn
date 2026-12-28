@@ -9,10 +9,10 @@ import { mockFetch, setBody } from "./test-utils.js";
 const TEMPLATE = `
   <template id="settings-template">
     <div class="screen settings-screen">
-      <div class="settings-navbar">
-        <div class="settings-title"></div>
-        <button class="settings-icon settings-back"></button>
-        <button class="settings-icon settings-news" data-action="news"></button>
+      <div class="navbar">
+        <div class="navbar-title"></div>
+        <button class="navbar-button navbar-back"></button>
+        <button class="navbar-button navbar-news" data-action="news"></button>
       </div>
       <button data-action="create-account" data-when="signed-out">Create Account</button>
       <button data-action="set-password" data-when="signed-in">Set Password</button>
@@ -81,14 +81,14 @@ function settingsScreen(player: Player | null, signInProblem?: string) {
 
 test('createSettingsScreen: signed out, it\'s "Settings", with Create Account and Login', () => {
   const { screen, find, showing } = settingsScreen(null);
-  equal(find(".settings-title").textContent, "Settings");
+  equal(find(".navbar-title").textContent, "Settings");
   deepEqual(showing(), ["create-account", "login"]);
   screen.dispose!();
 });
 
 test("createSettingsScreen: signed in, it's \"<nickname>'s Settings\", with Set Password and Log Out", () => {
   const { screen, find, showing } = settingsScreen(ADA);
-  equal(find(".settings-title").textContent, "Ada_99's Settings");
+  equal(find(".navbar-title").textContent, "Ada_99's Settings");
   deepEqual(showing(), ["set-password", "log-out"]);
   screen.dispose!();
 });
@@ -104,7 +104,7 @@ test("createSettingsScreen: Create Account and Login open the sign-in server's p
     deepEqual(asked, [start], action);
     deepEqual(sounds, [PRESS]);
     await new Promise((resolve) => setImmediate(resolve));
-    equal(find(".settings-title").textContent, "Ada_99's Settings");
+    equal(find(".navbar-title").textContent, "Ada_99's Settings");
     deepEqual(showing(), ["set-password", "log-out"]);
     equal(find(".toast").classList.contains("visible"), false);
     screen.dispose!();
@@ -121,7 +121,7 @@ test("createSettingsScreen: a sign-in that didn't work out says why, and stays s
   await new Promise((resolve) => setImmediate(resolve));
   equal(find(".toast").textContent, "Sign-in cancelled.");
   equal(find(".toast").classList.contains("visible"), true);
-  equal(find(".settings-title").textContent, "Settings");
+  equal(find(".navbar-title").textContent, "Settings");
   deepEqual(showing(), ["create-account", "login"]);
   screen.dispose!();
 });
@@ -130,7 +130,7 @@ test("createSettingsScreen: Log Out signs this browser out, and the screen shows
   click("log-out");
   deepEqual(asked, ["log out"]);
   deepEqual(sounds, [PRESS]);
-  equal(find(".settings-title").textContent, "Settings");
+  equal(find(".navbar-title").textContent, "Settings");
   deepEqual(showing(), ["create-account", "login"]);
   screen.dispose!();
 });
@@ -139,14 +139,14 @@ test("createSettingsScreen: shown again, it shows whoever is signed in now", () 
   const { screen, state, find, showing } = settingsScreen(null);
   state.player = ADA;
   screen.onShow!();
-  equal(find(".settings-title").textContent, "Ada_99's Settings");
+  equal(find(".navbar-title").textContent, "Ada_99's Settings");
   deepEqual(showing(), ["set-password", "log-out"]);
   screen.dispose!();
 });
 
 test("createSettingsScreen: Back goes back, with the back sound", () => {
   const { screen, sounds, asked, find } = settingsScreen(null);
-  find(".settings-back").click();
+  find(".navbar-back").click();
   deepEqual(asked, ["back"]);
   deepEqual(sounds, ["sound/UI_Front_End_Back_Option.mp3"]);
   screen.dispose!();

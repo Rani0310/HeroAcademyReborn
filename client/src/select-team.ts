@@ -179,14 +179,14 @@ export function createSelectTeamScreen(
   const invitation = options.invitation ?? false;
   if (invitation) {
     // viewDidLoad's type 4: the NavBar's title and the buttons' labels too.
-    find(".select-team-title").textContent = "Invitation";
+    find(".navbar-title").textContent = "Invitation";
     find(".select-team-heading").textContent =
       `${opponent} has invited you to play`;
     find(".select-team-create").textContent = "Accept!";
     find(".select-team-cancel").textContent = "Decline";
   } else if (options.rematch) {
     // Type 5: Create! reads Rematch!, and Cancel stays.
-    find(".select-team-title").textContent = "Rematch";
+    find(".navbar-title").textContent = "Rematch";
     find(".select-team-heading").textContent =
       `Invite ${opponent} to play again`;
     find(".select-team-create").textContent = "Rematch!";
@@ -332,11 +332,11 @@ export function createSelectTeamScreen(
   strip.addEventListener("pointerup", release);
   strip.addEventListener("pointercancel", release);
 
-  find(".select-team-back").addEventListener("click", () => {
+  find(".navbar-back").addEventListener("click", () => {
     pressSound(SOUNDS.back);
     actions.back();
   });
-  find(".select-team-news").addEventListener("click", () => {
+  find(".navbar-news").addEventListener("click", () => {
     pressSound(SOUNDS.press);
     toast.show(NOT_BUILT.get("news")!);
   });

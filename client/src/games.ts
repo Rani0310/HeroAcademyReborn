@@ -428,7 +428,7 @@ export function createGamesScreen(
   const list = find(".games-list");
 
   // The original's "%@'s Games" (GamesViewController's reloadTable).
-  find(".games-title").textContent = `${player.nickname}'s Games`;
+  find(".navbar-title").textContent = `${player.nickname}'s Games`;
 
   /**
    * The original draws a name too long for its box smaller until it fits,
@@ -509,7 +509,7 @@ export function createGamesScreen(
     });
   };
 
-  find(".games-back").addEventListener("click", () => {
+  find(".navbar-back").addEventListener("click", () => {
     pressSound(SOUNDS.back);
     actions.back();
   });

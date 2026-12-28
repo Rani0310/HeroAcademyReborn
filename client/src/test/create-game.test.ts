@@ -80,7 +80,7 @@ function createGame(
 
 test("Create Game: titled as the original's, with its three rows - By Username's field, Random Opponent and Facebook - and no Pass and Play", () => {
   const { screen, find } = createGame();
-  equal(find(".create-game-title").textContent, "Create a Game");
+  equal(find(".navbar-title").textContent, "Create a Game");
   deepEqual(
     [...screen.element.querySelectorAll(".create-game-label")].map((l) =>
       l.textContent!.trim(),
@@ -139,9 +139,9 @@ test("Create Game: each view sits at its nib frame: left, top, width and height 
 
 test("Create Game: Back goes back with the back sound; News isn't built yet, with the press sound", () => {
   const { screen, sounds, backed, find, toast } = createGame();
-  find(".create-game-back").click();
+  find(".navbar-back").click();
   equal(backed(), 1);
-  find(".create-game-news").click();
+  find(".navbar-news").click();
   equal(toast(), "News isn't built yet.");
   deepEqual(sounds, [
     "sound/UI_Front_End_Back_Option.mp3",
@@ -227,7 +227,7 @@ test("Create Game: a second Go while the first is still being asked about asks n
 
 test("Create Game: dispose stops a toast's pending fade", () => {
   const { screen, find } = createGame();
-  find(".create-game-news").click();
+  find(".navbar-news").click();
   screen.dispose!();
   mock.timers.runAll();
   equal(find(".toast").classList.contains("visible"), true);

@@ -74,8 +74,8 @@ const PAGE = `
   </template>
   <template id="settings-template">
     <div class="screen settings-screen">
-      <div class="settings-title"></div>
-      <button class="settings-back"></button>
+      <div class="navbar-title"></div>
+      <button class="navbar-back"></button>
       <button data-action="create-account" data-when="signed-out"></button>
       <button data-action="login" data-when="signed-out"></button>
       <button data-action="log-out" data-when="signed-in"></button>
@@ -86,8 +86,8 @@ const PAGE = `
   <template id="games-template">
     <div class="screen games-screen">
       <div class="games-list"></div>
-      <div class="games-title"></div>
-      <button class="games-back"></button>
+      <div class="navbar-title"></div>
+      <button class="navbar-back"></button>
       <button data-action="news"></button>
       <button class="games-create" data-action="create-game"></button>
       <button class="games-quick" data-action="quick-game"></button>
@@ -101,7 +101,7 @@ const PAGE = `
   </template>
   <template id="select-team-template">
     <div class="screen select-team-screen">
-      <div class="select-team-title">New Game</div>
+      <div class="navbar-title">New Game</div>
       <div class="select-team-avatar left"></div>
       <div class="select-team-avatar right"></div>
       <div class="select-team-heading"></div>
@@ -109,8 +109,8 @@ const PAGE = `
       <div class="select-team-name"></div>
       <button class="select-team-team-page"></button>
       <div class="select-team-current-games"></div>
-      <button class="select-team-back"></button>
-      <button class="select-team-news"></button>
+      <button class="navbar-back"></button>
+      <button class="navbar-news"></button>
       <button class="select-team-cancel"></button>
       <button class="select-team-create"></button>
       <div class="toast"></div>
@@ -118,9 +118,9 @@ const PAGE = `
   </template>
   <template id="create-game-template">
     <div class="screen create-game-screen">
-      <div class="create-game-title">Create a Game</div>
-      <button class="create-game-back"></button>
-      <button class="create-game-news"></button>
+      <div class="navbar-title">Create a Game</div>
+      <button class="navbar-back"></button>
+      <button class="navbar-news"></button>
       <form><input class="create-game-field"></form>
       <button data-action="random"></button>
       <button data-action="facebook"></button>
@@ -129,9 +129,9 @@ const PAGE = `
   </template>
   <template id="customize-template">
     <div class="screen customize-screen">
-      <button class="customize-back"></button>
-      <button class="customize-news"></button>
-      <div class="customize-title"></div>
+      <button class="navbar-back"></button>
+      <button class="navbar-news"></button>
+      <div class="navbar-title"></div>
       <div class="customize-sections" hidden></div>
       <div class="customize-avatar-card" hidden>
         <div class="customize-avatar"></div>
@@ -242,7 +242,7 @@ const frame = () =>
                   ? "customize"
                   : "menu";
     const title = screen.querySelector(
-      ".topbar-title, .games-title, .settings-title, .create-game-title, .select-team-heading, .customize-title",
+      ".topbar-title, .screen:not(.select-team-screen) .navbar-title, .select-team-heading",
     )?.textContent;
     const covered = screen.classList.contains("covered") ? " (covered)" : "";
     return `${kind}${title ? ` "${title}"` : ""}${covered}`;
@@ -502,7 +502,7 @@ test("startApp: Play, signed in, opens your games; back from them goes home", as
   deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
   equal(location.search, "?screen=games");
 
-  (top().querySelector(".games-back") as HTMLElement).click();
+  (top().querySelector(".games-screen .navbar-back") as HTMLElement).click();
   await settle();
   deepEqual(frame(), ["home"]);
   clearStorage();
@@ -533,7 +533,7 @@ test("startApp: Play, signed out, brings up the sign-in window straight away, th
   ok(Math.abs(tokens.expiresAt - (Date.now() + 3600_000)) < 60_000);
 
   // Remembered: back home, Play goes straight to the games.
-  (top().querySelector(".games-back") as HTMLElement).click();
+  (top().querySelector(".games-screen .navbar-back") as HTMLElement).click();
   await settle();
   const again = fakeSignIn();
   (top().querySelector("[data-action=play]") as HTMLElement).click();
@@ -643,7 +643,7 @@ test("startApp: the theme plays on through settings, whose Sound button turns th
   // Back home, Back's sound is heard, and the theme plays on rather than
   // starting over.
   const heard = sounds.length;
-  (top().querySelector(".settings-back") as HTMLElement).click();
+  (top().querySelector(".settings-screen .navbar-back") as HTMLElement).click();
   await settle();
   ok(
     sounds
@@ -677,7 +677,8 @@ test("startApp: the gear opens settings, whose Login and Create Account open the
       await signIn.finish();
       equal(signIn.request().get("prompt"), prompt, action);
       while (
-        top().querySelector(".settings-title")!.textContent === "Settings"
+        top().querySelector(".settings-screen .navbar-title")!.textContent ===
+        "Settings"
       ) {
         await settle();
       }
@@ -740,7 +741,9 @@ test("startApp: Create Game opens from your games; Go looks the nickname up on t
   ok(!loadingShown());
   equal(top().querySelector(".toast")!.textContent, "Invalid player name.");
 
-  (top().querySelector(".create-game-back") as HTMLElement).click();
+  (
+    top().querySelector(".create-game-screen .navbar-back") as HTMLElement
+  ).click();
   await settle();
   deepEqual(frame(), [`games "Ada_99's Games"`]);
   clearStorage();
@@ -791,9 +794,11 @@ test("startApp: Create Game, told by the server the player isn't signed in any m
   equal(localStorage.getItem(TOKENS_KEY), null);
 
   // Back through the games to the home screen, where Play signs in again.
-  (top().querySelector(".create-game-back") as HTMLElement).click();
+  (
+    top().querySelector(".create-game-screen .navbar-back") as HTMLElement
+  ).click();
   await settle();
-  (top().querySelector(".games-back") as HTMLElement).click();
+  (top().querySelector(".games-screen .navbar-back") as HTMLElement).click();
   await settle();
   const signIn = fakeSignIn({ blocked: true });
   (top().querySelector("[data-action=play]") as HTMLElement).click();
@@ -1289,10 +1294,14 @@ test("startApp: Customize opens from the home screen, the theme playing on; sign
       "nothing kept in the browser",
     );
 
-    (top().querySelector(".customize-back") as HTMLElement).click();
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
     await settle();
     deepEqual(frame(), ["home (covered)", 'customize "[Customize]"']);
-    (top().querySelector(".customize-back") as HTMLElement).click();
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
     await settle();
     deepEqual(frame(), ["home"]);
   } finally {
@@ -1350,7 +1359,9 @@ test("startApp: Customize Your Team opens Customize over your games, whose back 
       'customize "[Customize]"',
     ]);
     equal(location.search, "?screen=customize");
-    (top().querySelector(".customize-back") as HTMLElement).click();
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
     await settle();
     deepEqual(frame(), [`games "Ada_99's Games"`]);
   } finally {
@@ -1381,7 +1392,9 @@ test("startApp: Uniform Colors' address, signed out, shows the sections in its p
       top().querySelector(".toast")!.textContent,
       "Failed to load the customize screen: swatch art not found: HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
     );
-    (top().querySelector(".customize-back") as HTMLElement).click();
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
     await settle();
     deepEqual(frame(), ['customize "[Customize]"']);
     equal(location.search, "?screen=customize");
@@ -2306,7 +2319,8 @@ test("startApp: signing in starts the watch on the player's games; Log Out stops
       (top().querySelector("[data-action=login]") as HTMLElement).click();
       await signIn.finish();
       while (
-        top().querySelector(".settings-title")!.textContent === "Settings"
+        top().querySelector(".settings-screen .navbar-title")!.textContent ===
+        "Settings"
       ) {
         await settle();
       }
@@ -2620,7 +2634,10 @@ test("startApp: a finished game's Rematch, from your games, opens the team picke
     // Left for the picker: its win/lose theme stops.
     equal(game.hides, 1);
     equal(location.search, "?screen=rematch&id=g-1&opponent=Bob-the-Brave");
-    equal(top().querySelector(".select-team-title")!.textContent, "Rematch");
+    equal(
+      top().querySelector(".select-team-screen .navbar-title")!.textContent,
+      "Rematch",
+    );
     equal(top().querySelector(".select-team-create")!.textContent, "Rematch!");
     // The finished game isn't an active one.
     equal(
@@ -2945,7 +2962,7 @@ test("startApp: your games list shows the player's games as they change while it
     equal(board.changes, 1, "the board that's gone isn't");
 
     // Gone: no more.
-    (list.querySelector(".games-back") as HTMLElement).click();
+    (list.querySelector(".games-screen .navbar-back") as HTMLElement).click();
     await settle();
     deepEqual(frame(), ["home"]);
     watch.send([BOBS_GAME], 4);
@@ -3353,7 +3370,10 @@ test("startApp: an invitation's row opens the team picker to answer it, with the
       'new-game "Bob-the-Brave has invited you to play"',
     ]);
     equal(location.search, "?screen=invitation&id=g-1");
-    equal(top().querySelector(".select-team-title")!.textContent, "Invitation");
+    equal(
+      top().querySelector(".select-team-screen .navbar-title")!.textContent,
+      "Invitation",
+    );
     // Ada answers in her away pick, Green; Bob invited her in his home
     // pick, Cyan.
     deepEqual(
@@ -3547,7 +3567,9 @@ test("startApp: Create! that the server refuses says why and stays on the picker
   ok(top().classList.contains("select-team-screen"));
   ok(localStorage.getItem(PLAYER_KEY));
   // Its back goes back to Create Game.
-  (top().querySelector(".select-team-back") as HTMLElement).click();
+  (
+    top().querySelector(".select-team-screen .navbar-back") as HTMLElement
+  ).click();
   await settle();
   ok(top().classList.contains("create-game-screen"));
 
@@ -3614,7 +3636,7 @@ test("startApp: Log Out in settings signs this browser out, so Play brings up th
   equal(localStorage.getItem(PLAYER_KEY), null);
   equal(localStorage.getItem(TOKENS_KEY), null);
 
-  (top().querySelector(".settings-back") as HTMLElement).click();
+  (top().querySelector(".settings-screen .navbar-back") as HTMLElement).click();
   await settle();
   const signIn = fakeSignIn({ blocked: true });
   (top().querySelector("[data-action=play]") as HTMLElement).click();

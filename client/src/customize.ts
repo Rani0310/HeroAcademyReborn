@@ -152,14 +152,14 @@ export function createCustomizeScreen(
     return shown;
   };
   const toast = toaster(find(".toast"));
-  const title = find(".customize-title");
+  const title = find(".navbar-title");
   const screen = { element, dispose: () => toast.dispose() };
 
-  find(".customize-back").addEventListener("click", () => {
+  find(".navbar-back").addEventListener("click", () => {
     pressSound(SELECT_SOUND);
     actions.back();
   });
-  find(".customize-news").addEventListener("click", () => {
+  find(".navbar-news").addEventListener("click", () => {
     pressSound(NEWS_SOUND);
     toast.show("News isn't built yet.");
   });
