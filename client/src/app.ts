@@ -233,7 +233,7 @@ export function startApp(
     opened.delete(route.id);
     if (typeof game === "string") return undefined;
     const to = openRoute(game);
-    return to !== null && typeof to !== "string" && to.screen === route.screen
+    return typeof to !== "string" && to.screen === route.screen
       ? game
       : undefined;
   };
@@ -608,8 +608,6 @@ export function startApp(
           // Its board, or its invitation to answer.
           const to = openRoute(game);
           if (typeof to === "string") return to;
-          // Withdrawn since the list was fetched: its row will say so.
-          if (to === null) return undefined;
           opened.set(id, game);
           playPressSound(BEGIN_BATTLE_SOUND);
           void stack.push(to);
@@ -715,7 +713,8 @@ export function startApp(
               // Played from the player's own seat (home on the left, away
               // on the right), the last turn played back first.
               player: you,
-              civName: me.team!,
+              // None if it ended before they picked one.
+              civName: me.team ?? undefined,
               opponentCivName: opponent.team ?? undefined,
               // The banners name the two players.
               playerName: me.nickname,
@@ -724,13 +723,13 @@ export function startApp(
               // away's in seat 1, and with the avatar they did.
               colors: seats.map((p) => p.color),
               avatars: seats.map((p) => p.avatar),
-              tiles: game.tiles!,
+              tiles: game.tiles ?? { rack: [], deck: [] },
               lastTurn: game.board as unknown as LastTurn | null,
               // A finished game is nobody's turn (the original's turn
               // check, 0x45a780, asks for the player's status 1, and a
               // finished game's is 2): its last turn, then its ending.
               yourTurn: !over && game.game.turn === game.game.you,
-              ending: matchEnding(game.game) ?? undefined,
+              ending: over ? matchEnding(game.game) : undefined,
               // For whether a turn wins ("Submit Victory!"): the one
               // being played, and the server's word on the opponent's
               // tiles.
@@ -795,8 +794,7 @@ export function startApp(
         );
         // As the player's games change (watchGames): once the opponent has
         // taken their turn, or the game's over, the board opens again - the
-        // turn played back, then (won) its ending or (declined) the games
-        // list in its place - as the original opens its game again when a
+        // turn played back, then its ending - as the original opens its game again when a
         // push for it comes in; otherwise its Next Game may have somewhere
         // to go.
         const reopen = (games: OnlineGame[]) => {

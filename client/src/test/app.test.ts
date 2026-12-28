@@ -971,6 +971,7 @@ const BOBS_GAME = {
   lastTurnAt: null,
   complete: false,
   outcome: null,
+  winner: null,
   you: 0,
   players: [
     { seat: 0, nickname: "Ada_99", team: "orcs", color: null, avatar: null },
@@ -2493,7 +2494,7 @@ test("startApp: a game on the opponent's turn opens its board to look at, Submit
   setSearch("");
 });
 
-test("startApp: a game that can't be opened says why on your games: the server failing, an invitation not yet accepted, signed out (which forgets you)", async () => {
+test("startApp: a game that can't be opened says why on your games: the server failing, still waiting for a random opponent, signed out (which forgets you)", async () => {
   const cases: [() => Response, string, boolean][] = [
     [
       () => new Response("down", { status: 503 }),
@@ -2503,11 +2504,11 @@ test("startApp: a game that can't be opened says why on your games: the server f
     [
       () =>
         Response.json({
-          game: { ...BOBS_GAME, complete: true },
+          game: { ...BOBS_GAME, players: BOBS_GAME.players.slice(0, 1) },
           tiles: ADAS_TILES,
           board: null,
         }),
-      "Looking back at a declined game isn't built yet.",
+      "[You are already waiting for a random opponent.]",
       true,
     ],
     [
@@ -2535,37 +2536,6 @@ test("startApp: a game that can't be opened says why on your games: the server f
     equal(localStorage.getItem(PLAYER_KEY) !== null, stillSignedIn, message);
     clearStorage();
   }
-  setSearch("");
-});
-
-test("startApp: an invitation withdrawn since the list was fetched opens nothing when tapped, and nothing's said; its address shows your games in its place", async () => {
-  const withdrawn = {
-    ...BOBS_GAME,
-    you: 1,
-    complete: true,
-    outcome: "resigned",
-    winner: null,
-  };
-  const server = await gamesWithBob(() =>
-    Response.json({ game: withdrawn, tiles: null, board: null }),
-  );
-  try {
-    const started = games.length;
-    (top().querySelector(".games-game") as HTMLElement).click();
-    await settle();
-    equal(games.length, started, "no board");
-    deepEqual(frame(), [`games "Ada_99's Games"`]);
-    equal(top().querySelector(".toast")!.textContent, "");
-    await startSignedIn("?screen=invitation&id=g-1", {
-      id: "id-1",
-      nickname: "Ada_99",
-    });
-    await settle();
-    deepEqual(frame(), [`games "Ada_99's Games"`]);
-  } finally {
-    server.restore();
-  }
-  clearStorage();
   setSearch("");
 });
 
@@ -2929,8 +2899,13 @@ test("startApp: the player's own turn sent doesn't open their board again - it's
   setSearch("");
 });
 
-test("startApp: once a board's game is over - turned down, say - the games list takes the board's place; a board that never loaded too", async () => {
-  const over = { ...WAITING_ON_BOB, complete: true };
+test("startApp: once a board's game is over - turned down, say - it opens again, over; a board that never loaded too", async () => {
+  const over = {
+    ...WAITING_ON_BOB,
+    complete: true,
+    outcome: "declined",
+    winner: null,
+  };
   for (const loads of [true, false]) {
     const watch = heldWaits();
     const server = fakeGamesServer(
@@ -2942,6 +2917,7 @@ test("startApp: once a board's game is over - turned down, say - the games list 
     );
     const logError = console.error;
     console.error = () => {};
+    const started = games.length;
     try {
       await startSignedIn("?screen=game&id=g-1", ADA);
       await settle();
@@ -2955,13 +2931,58 @@ test("startApp: once a board's game is over - turned down, say - the games list 
       deepEqual(frame(), ["board"]);
       watch.send([over], 2);
       await settle();
-      deepEqual(frame(), [`games "Ada_99's Games"`], String(loads));
+      const { options } = games.at(-1)!;
+      deepEqual([options.yourTurn, options.ending], [false, null]);
+      equal(games.length, started + 2, String(loads));
     } finally {
       console.error = logError;
       server.restore();
     }
   }
   clearStorage();
+  setSearch("");
+});
+
+test("startApp: a game that ended before you'd picked a team opens its board all the same, from its row: no team, no tiles, and no ending, no one having won it", async () => {
+  for (const outcome of ["declined", "timed-out", "resigned"]) {
+    const over = {
+      ...BOBS_GAME,
+      you: 1,
+      complete: true,
+      outcome,
+      winner: null,
+      players: [
+        { ...WAITING_ON_BOB.players[0]! },
+        { ...WAITING_ON_BOB.players[1]!, team: null },
+      ],
+    };
+    const server = await gamesWithBob(() =>
+      Response.json({ game: over, tiles: null, board: null }),
+    );
+    try {
+      (top().querySelector(".games-game") as HTMLElement).click();
+      await settle();
+      const game = games.at(-1)!;
+      game.load();
+      await settle();
+      const { yourTurn, ending, civName, opponentCivName, tiles } =
+        game.options;
+      deepEqual(
+        { yourTurn, ending, civName, opponentCivName, tiles },
+        {
+          yourTurn: false,
+          ending: null,
+          civName: undefined,
+          opponentCivName: "orcs",
+          tiles: { rack: [], deck: [] },
+        },
+      );
+      equal(top().querySelector(".toast")?.textContent ?? "", "");
+    } finally {
+      server.restore();
+    }
+    clearStorage();
+  }
   setSearch("");
 });
 

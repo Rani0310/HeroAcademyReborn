@@ -32,22 +32,11 @@ export const NOT_BUILT = new Map([
   ["news", "News isn't built yet."],
   ["challenge-friends", "Challenging Facebook friends isn't built yet."],
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
-  ["finished", "Looking back at a declined game isn't built yet."],
-  ["timed-out", "Looking back at a timed-out game isn't built yet."],
 ]);
 
 /** The original's failedToFetchGame alert: the game couldn't be fetched. */
 export const FAILED_TO_LOAD_GAME =
   "Failed to load game. Please try again later.";
-
-/**
- * Whether `game` was an invitation to the player that its sender resigned
- * before they answered it: it has no winner, and nothing to open. Its row
- * says so (statusText), and can't be pressed.
- */
-export function withdrawn(game: OnlineGame): boolean {
-  return game.outcome === "resigned" && game.winner === null && game.you === 1;
-}
 
 /** The other player in `game`, or undefined while it's waiting for a random one. */
 export function opponentIn(
@@ -61,37 +50,36 @@ export function opponentIn(
  * invitation the player hasn't answered (no team picked yet) to the team
  * picker to accept it (gotoAcceptScreen), and a game still going to its
  * board - to play on their turn, to look at on the opponent's - as is a
- * won or resigned one, its last turn played back and then its ending
- * (matchEnding); or what stops it: a declined or a timed-out game, which
- * aren't built, or one still waiting for a random opponent, with no one to
- * play yet. Null for an invitation withdrawn: nowhere, and nothing to say
- * that its row doesn't.
+ * finished one, however it ended: its last turn played back, if it had
+ * one, and then its ending (matchEnding). Or what stops it: one still
+ * waiting for a random opponent, with no one to play yet.
  */
 export function openRoute({
   game,
   tiles,
-}: Pick<OpenedGame, "game" | "tiles">): Route | string | null {
-  if (withdrawn(game)) return null;
-  if (game.complete && game.outcome !== "won" && game.outcome !== "resigned") {
-    return NOT_BUILT.get(
-      game.outcome === "timed-out" ? "timed-out" : "finished",
-    )!;
-  }
+}: Pick<OpenedGame, "game" | "tiles">): Route | string {
   if (opponentIn(game) === undefined) return stillWaitingText();
-  if (tiles === null) return { screen: "invitation", id: game.id };
+  if (tiles === null && !game.complete) {
+    return { screen: "invitation", id: game.id };
+  }
   return { screen: "game", id: game.id };
 }
 
 /**
  * How `game` ended for the player asking - won or lost, as the original
  * reads it off the server's game (0x459db0: its end reason for the local
- * player, 2 for "you defeated") - or null for a game that wasn't won. One
- * that was resigned is lost by whoever resigned it, even with no winner
- * (its invitation never accepted): only they can open it then.
+ * player, 2 for "you defeated") - or null for a game no one won: one
+ * declined, or timed out before anyone took a turn. One timed out after
+ * was lost by whoever let their turn go, and one resigned by whoever
+ * resigned it - who gave it up even with no winner, its invitation never
+ * accepted.
  */
 export function matchEnding(game: OnlineGame): "victory" | "defeat" | null {
-  if (game.outcome !== "won" && game.outcome !== "resigned") return null;
-  return game.winner === game.you ? "victory" : "defeat";
+  if (game.winner !== null) {
+    return game.winner === game.you ? "victory" : "defeat";
+  }
+  // With no winner, it was its creator, seat 0, who resigned it.
+  return game.outcome === "resigned" && game.you === 0 ? "defeat" : null;
 }
 
 /**
@@ -288,7 +276,9 @@ export function statusText(game: OnlineGame): string {
   }
   if (game.outcome === "resigned") {
     if (game.winner === game.you) return "you defeated";
-    return withdrawn(game) ? "invitation withdrawn by" : "you gave up against";
+    return matchEnding(game) === null
+      ? "invitation withdrawn by"
+      : "you gave up against";
   }
   if (game.outcome === "declined") {
     // Only the invited player, seat 1, can decline.
@@ -779,8 +769,7 @@ function rowContents(
       const cell = actionButton(
         "games-cell games-game",
         opponent ? "open-game" : "ask-to-cancel",
-      ) as HTMLButtonElement;
-      cell.disabled = withdrawn(game);
+      );
       cell.dataset.game = game.id;
       const name = make("span", "games-cell-title games-opponent");
       name.append(

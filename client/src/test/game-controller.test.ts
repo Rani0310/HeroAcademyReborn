@@ -9955,6 +9955,18 @@ test("Rematch: on an online board once it shows the game's over - plain, held - 
   equal(rematchLook(frame)!.glow!.alpha, rematchGlowAlpha(4800));
 });
 
+test("a match no one won (endMatch with null) has nothing to celebrate, only Rematch", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
+    submit: "waiting",
+  });
+  game.endMatch(null);
+  equal(game.game.gameOver, null);
+  equal(game.rematchShown, true);
+  const frame = advance(3000);
+  ok(rematchLook(frame));
+  deepEqual(frame.gameOverEffects, []);
+});
+
 test("resigned: on the player's own turn, part way through it, the game's their defeat there and then: Submit greys, nothing's left selected or to undo, and Rematch comes up", async () => {
   const { game, advance } = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
     submit: "ready",

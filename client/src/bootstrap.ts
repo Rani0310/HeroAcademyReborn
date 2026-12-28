@@ -312,9 +312,10 @@ export interface GameOptions {
   /**
    * An online game that's over: how it went for the player, which its
    * board shows (GameController.endMatch) once its last turn has played
-   * back. Its board opens on nobody's turn: `yourTurn` false.
+   * back - null if no one won it, when it shows only that it's over
+   * (Rematch). Its board opens on nobody's turn: `yourTurn` false.
    */
-  ending?: MatchEnding;
+  ending?: MatchEnding | null;
   /**
    * An online game's Rematch: once the game's over (GameController.
    * rematchShown), pressing it asks for a new game with the same opponent
@@ -1027,7 +1028,7 @@ export async function startGame(
   if (options.tiles) game.dealTiles(options.tiles.rack, options.tiles.deck);
   else if (matchBoard !== undefined) game.dealOpeningHand();
   if (options.lastTurn) game.prepareReplay(options.lastTurn);
-  if (options.ending) game.endMatch(options.ending);
+  if (options.ending !== undefined) game.endMatch(options.ending);
   if (options.yourTurn === false) askForNextGame();
   loading?.done();
   ui.log(`Loaded ${challengeId}.`);

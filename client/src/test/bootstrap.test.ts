@@ -275,7 +275,7 @@ class FakeController {
     this.submitState = "waiting";
   }
   /** Told in both lists: a Submit's answer ends it (sent), as does a finished game's opening (lifecycle). */
-  endMatch(outcome: string) {
+  endMatch(outcome: string | null) {
     this.sent.push(`ended in ${outcome}`);
     this.lifecycle.push(`ended in ${outcome}`);
   }
@@ -1702,6 +1702,19 @@ test("an online game's menu once it's over - opened finished, or won from this b
     won.open();
     deepEqual(won.labels().slice(0, 3), ["Replay", "Delete", "Rematch"]);
     won.running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("a finished game no one won opens told so, its menu's Delete and Rematch as any finished game's", async () => {
+  const restore = withFonts();
+  try {
+    const b = await withMenu({ ...ONLINE, yourTurn: false, ending: null });
+    deepEqual(b.game.sent, ["ended in null"]);
+    b.open();
+    deepEqual(b.labels().slice(0, 3), ["Replay", "Delete", "Rematch"]);
+    b.running.stop();
   } finally {
     restore();
   }
