@@ -18,9 +18,9 @@
 //
 // Which colour each side wears is the board's to say (ColorPicks): an
 // online game's players' own picks, kept on their accounts by the games
-// server (the Customize screen sets them), or the signed-in player's home
-// pick for a challenge. A side with no pick wears its palette's first
-// entry. Nothing is kept in the browser.
+// server (the Customize screen sets them). A challenge has none, whoever's
+// signed in: a side with no pick wears its palette's first entry, so it's
+// always blue against red. Nothing is kept in the browser.
 
 import {
   attrInt,

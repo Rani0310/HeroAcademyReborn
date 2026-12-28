@@ -15,6 +15,7 @@ import { LOCAL_ACCOUNTS_SERVER } from "../config.js";
 import { TOLD_GAMES_TICK_MS } from "../games.js";
 import type { GameOptions, RunningGame } from "../bootstrap.js";
 import type { StartGame } from "../board-screen.js";
+import type { ScreenStack } from "../screen-stack.js";
 
 const ROUTES = {
   "Payload/itactics.app/Puzzles/challengesCategories.xml": `<category name="Challenges">
@@ -1412,13 +1413,13 @@ test("startApp: Uniform Colors whose picks the server won't give says why; one t
   ] as const) {
     // Fetching the picks.
     const restoreImages = swatchArt();
-    let refuse = false;
+    let refuse: number | null = null;
     const server = fakeGamesServer(
       () => Response.json({ games: [] }),
       undefined,
       () =>
-        refuse
-          ? Response.json({ error: "x", message: "x" }, { status })
+        refuse !== null
+          ? Response.json({ error: "x", message: "x" }, { status: refuse })
           : Response.json({ colors: { home: "Cyan", away: null } }),
     );
     try {
@@ -1426,7 +1427,7 @@ test("startApp: Uniform Colors whose picks the server won't give says why; one t
         id: "id-1",
         nickname: "Ada_99",
       });
-      refuse = true;
+      refuse = status;
       await stack.push({ screen: "customize", section: "color" });
       await settle();
       equal(
@@ -1434,22 +1435,25 @@ test("startApp: Uniform Colors whose picks the server won't give says why; one t
         `Failed to load the customize screen: ${message}`,
       );
       equal(localStorage.getItem(PLAYER_KEY) === null, signedOut, message);
-      void stack.push(CHALLENGE);
-      await settle();
-      deepEqual(
-        await boardColors(),
-        signedOut ? [null, null] : ["Cyan", null],
-        message,
-      );
+      // The avatar on their games says which picks are known: signed in
+      // again, with the picks not to be had, none are.
+      if (signedOut) {
+        refuse = 500;
+        await signInAgain(stack);
+      } else {
+        await stack.push({ screen: "games" });
+        await settle();
+      }
+      equal(ownAvatar(), signedOut ? BLUE : CYAN, message);
 
       // Keeping a pick.
       clearStorage();
-      refuse = false;
+      refuse = null;
       await startSignedIn("?screen=customize&section=color", {
         id: "id-1",
         nickname: "Ada_99",
       });
-      refuse = true;
+      refuse = status;
       swatch(0, "Blue").click();
       await settle();
       equal(top().querySelector(".toast")!.textContent, message);
@@ -1464,72 +1468,101 @@ test("startApp: Uniform Colors whose picks the server won't give says why; one t
   setSearch("");
 });
 
-/** A challenge board's route, for the colours tests. */
+/** A challenge board's route. */
 const CHALLENGE = {
   screen: "board",
   pack: "meet-the-council",
   puzzle: "challenge001",
 } as const;
 
-/** The colours the board just started was asked to dress its sides in, once it's let load. */
-async function boardColors() {
-  const game = games.at(-1)!;
-  game.load();
-  await settle();
-  return game.options.colors;
+/** The colour the player's own avatar on the games list wears. */
+const ownAvatar = () =>
+  top()
+    .querySelector<HTMLElement>(".games-screen .games-avatar")!
+    .style.getPropertyValue("--team-colour");
+const BLUE = "rgb(45, 130, 200)";
+const CYAN = "rgb(0, 225, 200)";
+
+/** Ada, signed out, signs in again from the home screen's Play, which opens her games. */
+async function signInAgain(stack: ScreenStack) {
+  if (!top().classList.contains("home-screen")) {
+    await stack.push({ screen: "home" });
+    await settle();
+  }
+  const signIn = fakeSignIn();
+  try {
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    await signIn.finish();
+    while (!top().classList.contains("games-screen")) await settle();
+    await settle();
+  } finally {
+    signIn.restore();
+  }
 }
 
-test("startApp: a challenge's board dresses the player's side in their home pick, as the server gave it signing in or Uniform Colors kept it - the other side, and a player signed out, in the defaults; no board waits for it", async () => {
+test("startApp: a challenge's board is never dressed in the player's picks - signed in or out, it's left in the defaults, blue against red", async () => {
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    () => Response.json({ colors: { home: "Cyan", away: "Green" } }),
+  );
+  const ADA = { id: "id-1", nickname: "Ada_99" };
+  try {
+    for (const player of [ADA, null]) {
+      const stack = await startSignedIn("?screen=games", player);
+      await settle();
+      if (player) equal(ownAvatar(), CYAN, "the picks are known");
+      void stack.push(CHALLENGE);
+      await settle();
+      const game = games.at(-1)!;
+      game.load();
+      await settle();
+      equal(game.options.puzzleId, CHALLENGE.puzzle);
+      equal(game.options.colors, undefined);
+      await stack.back();
+      await settle();
+    }
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: your avatar wears the picks Uniform Colors fetched, and one it's just kept, back on your games", async () => {
   const restoreImages = swatchArt();
-  let answerFirst!: (response: Response) => void;
-  let asks = 0;
+  let home: string | null = null;
   const server = fakeGamesServer(
     () => Response.json({ games: [] }),
     undefined,
     (method, body) =>
-      method === "PUT"
-        ? Response.json({ colors: body })
-        : ++asks === 1
-          ? new Promise<Response>((resolve) => (answerFirst = resolve))
-          : Response.json({ colors: { home: "Cyan", away: null } }),
+      Response.json({
+        colors: method === "PUT" ? body : { home, away: null },
+      }),
   );
   try {
-    // Signed in, with the colours not in yet: the board doesn't wait.
-    const stack = await startSignedIn(
-      "?screen=board&pack=meet-the-council&id=challenge001",
-      { id: "id-1", nickname: "Ada_99" },
-    );
-    deepEqual(await boardColors(), [null, null]);
-    answerFirst(Response.json({ colors: { home: "Purple", away: null } }));
+    const stack = await startSignedIn("?screen=games", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
     await settle();
-    void stack.replace(CHALLENGE);
-    await settle();
-    deepEqual(await boardColors(), ["Purple", null]);
+    equal(ownAvatar(), BLUE, "none picked");
 
-    // The picks Uniform Colors fetched dress the next board too: they may
-    // have been changed somewhere else since signing in.
+    // Changed somewhere else since signing in.
+    home = "Cyan";
     await stack.push({ screen: "customize", section: "color" });
     await settle();
-    void stack.push(CHALLENGE);
+    await stack.back();
     await settle();
-    deepEqual(await boardColors(), ["Cyan", null]);
+    equal(ownAvatar(), CYAN);
 
-    // A new pick kept by Uniform Colors dresses the next board.
     await stack.push({ screen: "customize", section: "color" });
     await settle();
     swatch(0, "Blue").click();
     await settle();
-    void stack.push(CHALLENGE);
+    await stack.back();
     await settle();
-    deepEqual(await boardColors(), ["Blue", null]);
-
-    // Signed out: the defaults.
-    clearStorage();
-    await startSignedIn(
-      "?screen=board&pack=meet-the-council&id=challenge001",
-      null,
-    );
-    deepEqual(await boardColors(), [null, null]);
+    equal(ownAvatar(), BLUE);
   } finally {
     server.restore();
     restoreImages();
@@ -3614,11 +3647,14 @@ test("startApp: Create Game's address, signed out, opens the home screen in its 
   setSearch("");
 });
 
-test("startApp: Log Out in settings signs this browser out, so Play brings up the sign-in window again, and its challenges are in the default colours", async () => {
+test("startApp: Log Out in settings signs this browser out, so Play brings up the sign-in window again, and forgets your colours", async () => {
   const server = fakeGamesServer(
     () => Response.json({ games: [] }),
     undefined,
-    () => Response.json({ colors: { home: "Purple", away: null } }),
+    () =>
+      server.colorRequests.length === 1
+        ? Response.json({ colors: { home: "Cyan", away: null } })
+        : Response.json({ error: "x", message: "x" }, { status: 500 }),
   );
   const stack = await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
   equal(server.colorRequests.length, 1, "the picks are known");
@@ -3645,10 +3681,12 @@ test("startApp: Log Out in settings signs this browser out, so Play brings up th
   equal(signIn.opens(), 1);
   deepEqual(frame(), ["home"]);
 
-  void stack.push(CHALLENGE);
-  await settle();
-  deepEqual(await boardColors(), [null, null]);
+  // Signed in again, with the picks not to be had: the old ones are gone.
+  await signInAgain(stack);
+  equal(server.colorRequests.length, 2);
+  equal(ownAvatar(), BLUE);
   server.restore();
+  clearStorage();
   setSearch("");
 });
 

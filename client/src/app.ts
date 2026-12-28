@@ -147,10 +147,10 @@ export function startApp(
 
   /**
    * The signed-in player's uniform colours as the server last gave them,
-   * for a challenge's board to dress their side in: null until it has,
-   * and once they've signed out. Asked for as they sign in (learnColors)
-   * and kept up to date by Uniform Colors, so no board ever waits on the
-   * server for them - a challenge plays on with the defaults until then.
+   * for their avatar on the games list and in the team pickers: null until
+   * it has, and once they've signed out. Asked for as they sign in
+   * (learnColors) and kept up to date by Uniform Colors. A challenge's
+   * board isn't dressed in them: it's always blue against red.
    */
   let knownColors: Colors | null = null;
 
@@ -935,11 +935,9 @@ export function startApp(
           createBoardScreen(
             template("board-template"),
             route.screen === "board"
-              ? // The player's side in their home uniform, if it's in.
-                {
-                  puzzleId: route.puzzle,
-                  colors: [knownColors?.home ?? null, null],
-                }
+              ? // Always blue against red, whatever uniform the player has
+                // picked: their picks are for their games.
+                { puzzleId: route.puzzle }
               : { matchBoard: route.board, civName: route.team },
             boardActions,
             startBoard,

@@ -2241,9 +2241,8 @@ export class GameController {
       opponentCivName?: string;
       /**
        * Each side's uniform colour, by its PlayerColors.xml name, indexed
-       * by side: an online game's players' own picks, or the signed-in
-       * player's home pick in a challenge. A side with none wears its
-       * palette's first.
+       * by side: an online game's players' own picks. A side with none
+       * wears its palette's first, as both do in a challenge.
        */
       colors?: ColorPicks;
       /** The two players' nicknames, for the banners (an online game's). Without them they read "You" and "Opponent". */

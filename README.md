@@ -983,9 +983,9 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   home and an away colour at `index.html?screen=customize&section=color`
   (see "Screens" above), signing in first. In an online game each side
   wears its player's current pick for their seat - home for the player
-  who made the game, away for the one who joined - and a challenge
-  dresses the player's side in their home pick. Signed out, or with no
-  pick, a side wears the first entry of its palette. The games list draws
+  who made the game, away for the one who joined - or, with no pick, the
+  first entry of its palette. A challenge is always blue against red,
+  whatever the player has picked. The games list draws
   the avatars the same way: the player's own in the tab in their home
   pick, each opponent's in their pick for their seat. So does the team
   picker against a named opponent: for a new game or a rematch, the
