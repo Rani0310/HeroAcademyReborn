@@ -145,7 +145,7 @@ import {
   poolFraction,
   unitCount,
 } from "./player-banner.js";
-import type { Fade } from "./player-banner.js";
+import type { Fade, VictoryPool } from "./player-banner.js";
 import {
   BIO_CENTRE_Y_FRACTION,
   BIO_CLOSE_SOUND,
@@ -1621,6 +1621,14 @@ export class GameController {
    * threshold - see INANIMATE_IDLE_WEAK_HP_FRACTION.
    */
   #victoryPoolUnitIds = new Set<number>();
+  /**
+   * Per player: the max HP of every unit the puzzle placed in its victory
+   * pool. A crystal that leaves the board still counts: the original's stays
+   * in its player's list and in the entity table, gone (state 10), and
+   * FUN_00488330 adds up max HP whatever the state. Taken from the puzzle
+   * rather than a saved board, which has only the units still on it.
+   */
+  #victoryPoolMaxHp: [number, number] = [0, 0];
   /** A plain unit's own `<SelectSound>`/`<PickUpSound>`/`<DeploySound>` by type name - see UnitSounds. A gear/buff/power's equivalents live on its `#powerups` entry instead. */
   #unitSounds: Map<string, UnitSounds>;
   /** Loaded effect puppet per distinct `<DeployEffect>` path a power in this puzzle's hand can spawn - populated lazily by #deploy() the first time each one is actually cast. */
@@ -2355,7 +2363,10 @@ export class GameController {
       if (placement.enraged && stats.bloodrage) {
         attachBuff(unit, stats.bloodrage, -1);
       }
-      if (placement.victoryHealthPool) this.#victoryPoolUnitIds.add(unit.id);
+      if (placement.victoryHealthPool) {
+        this.#victoryPoolUnitIds.add(unit.id);
+        this.#victoryPoolMaxHp[unit.player as 0 | 1] += maxHpOf(unit);
+      }
       this.game.units.push(unit);
     }
   }
@@ -4837,11 +4848,12 @@ export class GameController {
     return show ? healthBarOpacity(show, this.#animMs) : null;
   }
 
-  /** `player`'s victory pool: the HP and max HP (with what each carries - see rules' maxHpOf) of the units the puzzle placed into it (see #victoryPoolUnitIds) that are still on the board. */
-  #victoryPool(player: number): { hp: number; maxHp: number }[] {
-    return this.game.units
+  /** `player`'s victory pool: the HP of its units still on the board (see #victoryPoolUnitIds), out of the max HP it started with (#victoryPoolMaxHp). */
+  #victoryPool(player: number): VictoryPool {
+    const hp = this.game.units
       .filter((u) => u.player === player && this.#victoryPoolUnitIds.has(u.id))
-      .map((u) => ({ hp: u.hp, maxHp: maxHpOf(u) }));
+      .reduce((sum, u) => sum + u.hp, 0);
+    return { hp, maxHp: this.#victoryPoolMaxHp[player as 0 | 1] };
   }
 
   /** How many units `player` still has, for its banner - see player-banner.ts's unitCount. Only the human holds tiles here, in the rack and the chest. */

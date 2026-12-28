@@ -2674,6 +2674,14 @@ ribbon would run under the buttons beside it.
     start (`0x48412a`) and the script's UI show/hide (`0x4852a8`). The
     undo snap (`FUN_0042af30`, `0x42ba85`) sets the stored fractions the
     same way.
+  - A crystal off the board still counts its full max HP. Both sums walk the
+    player's list of ids (`+0x28`..`+0x2c`) and look each up in the entity
+    table (`Game+0x40`), and neither looks at its state. A destroyed crystal
+    that's stepped on only goes to state 10 (`FUN_0044f810`); the table's
+    entries are nulled only when the game itself is torn down (`0x45595b`).
+    So losing one of three equal crystals leaves the bar at two thirds for
+    good. The remake takes a stomped unit out of `units`, so it adds up the
+    max HP as the puzzle is set up instead (`#victoryPoolMaxHp`).
   - A player with no pool gets 0 / 0: NaN. The DLL's `clampf`
     (`0x1004e200`) turns NaN into the maximum, so that bar is full.
 - **Low warning** (`FUN_004870f0`), HUD bars only: below 25% (`fcomp 25`
