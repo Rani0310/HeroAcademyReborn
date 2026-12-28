@@ -6213,6 +6213,37 @@ same binary.
   "Customize": back, and the News button every `NavBar` makes. Uniform
   Colors (`TeamColorViewController`) has a `NavBar` too.
 
+### iOS Uniform Colors screen (confirmed 2026-12-27)
+
+`TeamColorViewController`, from its nib, `viewDidLoad` (`0x2cb4e9`),
+`addSwatches:yPos:outButtonArray:` (`0x2cb0f1`) and `CurrentAvatarView`
+(`initWithFrame:` `0x281435`), in the same binary. Checked against the launch
+trailer (0:53).
+
+- **To the iPad.** Every view in the nib is held to the top left, and
+  `viewDidLoad` calls `hackyIpadScale:YES withShift:YES`, which doubles each
+  subview's frame and then moves it 32 right (`0x2d87b8`), past the side rail
+  `addSideRails` puts there. What `viewDidLoad` makes itself gets the same
+  sum by hand. So a frame at (x, y) points is at (2x + 32, 2y).
+- **The frames**, in points: "Custom Color" 176x30 at (173, 46), the
+  description 212x37 at (154, 76), `SymbolColor-hd.png` 32x32 at (114, 63),
+  the buy button 128x90 at (356, 29) (`BoughtSymbol-hd.png` once bought),
+  `TextDivider-hd.png` stretched to 354x8 at (105, 124) and (105, 220), "Home
+  Color" and "Away Color" 81x60 at (108, 140) and (108, 236), and
+  `ColorBox-hd.png` 222x86 at (238, 133) and (238, 229).
+- **The swatches.** Five `SwatchButton`s a side, 50x80, 54 apart from x 189,
+  at y 139 and 235: the swatch 50x50 at the top, its socket 25x25 at
+  (13, 53).
+- **The lettering.** All 0.75 grey. The title is `headerFont` 34 high and the
+  description `detailsFont` 12 high; the two side labels are `headerFont` at
+  the largest size from 30 down to 8 that fits their frame, on as many lines
+  as it takes. Title and labels have a black shadow of (1, 1). All are
+  doubled on the iPad.
+- **`CurrentAvatarView`**, 72x103 at (23, 47), over the card painted on
+  `Avatar-ColorSelector-hd.jpg`: the avatar 72x72, in the home color
+  (`setMShowAvatarInAwayColor:NO`), and "Current Avatar" under it, 72x28 at
+  y 75, black `detailsFont` 16 high.
+
 ### iOS board music (confirmed 2026-10-16)
 
 The board's two loops, from the same binary and method as "iOS screen

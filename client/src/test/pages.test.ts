@@ -770,6 +770,151 @@ test("the Customize sections are the original's MainMenuButtons where its StoreV
   );
 });
 
+test("Uniform Colors is laid out as the original's TeamColorViewController is on the iPad", () => {
+  const css = indexCss();
+  /** A calc() of numbers and --u, in design pixels. */
+  const sum = (value: string, what: string) => {
+    if (/^0(px)?$/.test(value)) return 0;
+    const inner = value.match(/^calc\(([\d\s()+*-]+) \* var\(--u\)\)$/);
+    ok(inner, `${what}: ${value}`);
+    return Number(new Function(`return ${inner![1]}`)());
+  };
+  const frame = (selector: string) =>
+    ["left", "top", "width", "height"].map((property) =>
+      sum(css(selector, property), `${selector}'s ${property}`),
+    );
+  const file = (selector: string) =>
+    css(selector, "background-image").match(/^url\("(.+)"\)$/)![1]!;
+
+  // Placed on the screen: a nib frame doubled, and 32 right of that.
+  const ON_SCREEN: Record<string, number[]> = {
+    ".customize-avatar-card": [78, 94, 144, 206],
+    ".customize-panel-title": [378, 92, 352, 60],
+    ".customize-panel-icon": [260, 126, 64, 64],
+    ".customize-panel-owned": [744, 58, 256, 180],
+    ".customize-panel-blurb": [340, 152, 424, 74],
+    ".customize-color-row": [242, 248, 708, 192],
+  };
+  // Placed in what holds them: the card, a row, or a swatch.
+  const INSIDE: Record<string, number[]> = {
+    ".customize-avatar-caption": [0, 150, 144, 56],
+    ".customize-row-label": [6, 32, 162, 120],
+    ".customize-swatch-group.boxed": [266, 18, 444, 172],
+    ".customize-chip": [0, 0, 100, 100],
+    ".customize-socket": [26, 106, 50, 50],
+  };
+  for (const [selector, expected] of Object.entries({
+    ...ON_SCREEN,
+    ...INSIDE,
+  })) {
+    deepEqual(frame(selector), expected, selector);
+    // The box is a swatch group, and placed by that rule.
+    const placed = selector.replace(".boxed", "");
+    equal(css(placed, "position"), "absolute", selector);
+  }
+  equal(css(".customize-color-panel", "position"), "absolute");
+  equal(css(".customize-color-panel", "inset"), "0px");
+  // The away side's row is the home side's, lower down.
+  equal(sum(css('.customize-color-row[data-row="1"]', "top"), "away"), 440);
+
+  // The avatar fills the card's width, over its caption.
+  equal(sum(css(".customize-avatar", "width"), "avatar"), 144);
+  equal(sum(css(".customize-avatar", "height"), "avatar"), 144);
+
+  // The divider, across the whole panel along the top of each row.
+  const DIVIDER = ".customize-color-row::before";
+  match(file(DIVIDER), /\/TextDivider-hd\.png$/);
+  equal(css(DIVIDER, "content"), '""');
+  equal(css(DIVIDER, "width"), "100%");
+  equal(sum(css(DIVIDER, "height"), "divider"), 16);
+
+  // The swatches, 108 apart whichever side of the box's edge they're on:
+  // the first at x 410 and y 278, the four in the box from 518.
+  const GROUP = ".customize-swatch-group";
+  const at = (selector: string, property: string) =>
+    sum(css(selector, property), `${selector}'s ${property}`);
+  equal(at(".customize-swatch", "width"), 100);
+  equal(at(".customize-swatch", "height"), 160);
+  equal(css(".customize-swatch", "position"), "relative");
+  equal(at(GROUP, "gap"), 8);
+  equal(242 + at(GROUP, "left"), 410);
+  equal(248 + at(GROUP, "top"), 278);
+  const BOX = `${GROUP}.boxed`;
+  equal(css(BOX, "box-sizing"), "border-box");
+  equal(242 + at(BOX, "left") + at(BOX, "padding-left"), 518);
+  equal(248 + at(BOX, "top") + at(BOX, "padding-top"), 278);
+
+  // Art at its own size.
+  for (const selector of [
+    BOX,
+    ".customize-chip",
+    ".customize-socket",
+    '.customize-swatch[aria-checked="true"] .customize-socket',
+  ]) {
+    const [, , width, height] = frame(
+      selector.endsWith(" .customize-socket") ? ".customize-socket" : selector,
+    );
+    deepEqual(artSize(file(selector)), { width, height }, selector);
+  }
+  const template = parseRoot("index.html").querySelector<HTMLTemplateElement>(
+    "#customize-template",
+  )!;
+  for (const name of ["icon", "owned"]) {
+    const selector = `.customize-panel-${name}`;
+    const [, , width, height] = frame(selector);
+    const img = template.content.querySelector(
+      `.customize-color-panel ${selector}`,
+    )!;
+    deepEqual(artSize(img.getAttribute("src")!), { width, height }, selector);
+  }
+
+  // The lettering: its font, its size and its colour.
+  const GREY = "rgb(191, 191, 191)";
+  for (const [selector, font, size, color] of [
+    [".customize-panel-title", "Blambot Heavy", 68, GREY],
+    [".customize-row-label", "Blambot Heavy", 60, GREY],
+    [".customize-panel-blurb", "BlambotFXProLightBB", 24, GREY],
+    [".customize-avatar-caption", "BlambotFXProLightBB", 32, "rgb(0, 0, 0)"],
+  ] as const) {
+    match(css(selector, "font-family"), new RegExp(`^"?${font}"?,`), selector);
+    equal(at(selector, "font-size"), size, selector);
+    equal(css(selector, "color"), color, selector);
+    equal(css(selector, "text-align") || "center", "center", selector);
+  }
+  for (const selector of [".customize-panel-title", ".customize-row-label"]) {
+    equal(
+      css(selector, "text-shadow"),
+      "calc(2 * var(--u)) calc(2 * var(--u)) 0 #000",
+    );
+  }
+
+  // The games screen's thin side rails, on this level only.
+  equal(
+    template.content.querySelectorAll(".customize-color-panel .customize-rail")
+      .length,
+    2,
+  );
+  equal(template.content.querySelectorAll(".customize-rail").length, 2);
+  for (const property of [
+    "top",
+    "width",
+    "height",
+    "background-image",
+    "background-position",
+    "background-size",
+  ]) {
+    ok(css(".games-rail", property), property);
+    equal(css(".customize-rail", property), css(".games-rail", property));
+  }
+  for (const property of ["left", "transform"]) {
+    ok(css(".games-rail.right", property), property);
+    equal(
+      css(".customize-rail.right", property),
+      css(".games-rail.right", property),
+    );
+  }
+});
+
 test("the Customize screens' art - every file their rules, template and customize.ts name - is files serve.py serves", () => {
   const index = readRoot("index.html");
   const start = index.indexOf("/* --- Customize ---");
@@ -785,7 +930,7 @@ test("the Customize screens' art - every file their rules, template and customiz
     // customize.ts's swatch fill.
     "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
   ];
-  equal(files.length, 21);
+  equal(files.length, 22);
   for (const file of files) {
     ok(readRoot(file), file);
     ok(served(file), `${file} is served`);

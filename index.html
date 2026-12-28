@@ -725,19 +725,39 @@
         background-size: 100% 100%;
       }
 
-      /* Uniform Colors. The Avatar-ColorSelector art already draws the left
-         strip and the card slot cut into it, so this only fills that slot
-         rather than framing it again. */
+      /* Uniform Colors, as the original's TeamColorViewController lays it
+         out on the iPad: every frame of its nib, and the ones viewDidLoad
+         makes, is held to the top left, doubled, then moved 32 right, past
+         the side rail (re/README.md "iOS Uniform Colors screen"). The art is
+         all at its own size but the dividers, which the original stretches
+         across the panel. */
+
+      /* The thin side rails, as on the games screen (.games-rail): the inner
+         32 of HeaderSiderBar-hd.png at its own size. */
+      .customize-rail {
+        position: absolute;
+        top: calc(74 * var(--u));
+        width: calc(32 * var(--u));
+        height: calc(694 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderSiderBar-hd.png");
+        background-position: right top;
+        background-size: calc(64 * var(--u)) calc(694 * var(--u));
+        background-repeat: no-repeat;
+      }
+      .customize-rail.right {
+        left: calc((1024 - 32) * var(--u));
+        transform: scaleX(-1);
+      }
+
+      /* CurrentAvatarView, 72x103 points at (23, 47), over the card the
+         Avatar-ColorSelector art has painted on its left strip. */
       .customize-avatar-card {
         position: absolute;
         z-index: 1;
-        left: calc(68 * var(--u));
-        top: calc(86 * var(--u));
-        width: calc(162 * var(--u));
-        height: calc(218 * var(--u));
-        display: flex;
-        flex-direction: column;
-        align-items: center;
+        left: calc((23 * 2 + 32) * var(--u));
+        top: calc(47 * 2 * var(--u));
+        width: calc(72 * 2 * var(--u));
+        height: calc(103 * 2 * var(--u));
       }
 
       /* The player's avatar: for now everyone's knight, AvatarPacks.xml's
@@ -749,8 +769,8 @@
          keeping its own alpha (autoColorizedImageNamed:color:). */
       .customize-avatar {
         position: relative;
-        width: calc(162 * var(--u));
-        height: calc(162 * var(--u));
+        width: calc(72 * 2 * var(--u));
+        height: calc(72 * 2 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg");
         background-size: 100% 100%;
       }
@@ -769,132 +789,159 @@
           0 / 100% 100%;
       }
 
+      /* "Current Avatar", 72x28 points under it: black, in the light font 16
+         points high, on as many lines as it takes. */
       .customize-avatar-caption {
-        width: calc(110 * var(--u));
-        margin-top: calc(8 * var(--u));
-        font-family: "Blambot Heavy", sans-serif;
-        font-size: calc(21 * var(--u));
-        line-height: 1.05;
+        position: absolute;
+        left: 0;
+        top: calc(75 * 2 * var(--u));
+        width: calc(72 * 2 * var(--u));
+        height: calc(28 * 2 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(16 * 2 * var(--u));
+        line-height: 1;
         text-align: center;
-        color: #4a4038;
+        color: #000;
       }
 
-      /* The panel to the right of the strip. The art's own panel runs from
-         x=236 to the right edge; this insets the content from that. */
+      /* Holds the rest, each piece placed on the screen itself. */
       .customize-color-panel {
         position: absolute;
         z-index: 1;
-        left: calc(252 * var(--u));
-        right: calc(30 * var(--u));
-        top: calc(104 * var(--u));
-        display: flex;
-        flex-direction: column;
+        inset: 0;
       }
 
-      .customize-panel-head {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        padding: calc(6 * var(--u)) 0 calc(10 * var(--u));
-      }
-
+      /* "Custom Color", 176x30 points at (173, 46): the heavy font 34 points
+         high, three-quarter grey, with a hard black shadow 1 point down and
+         right. */
       .customize-panel-title {
+        position: absolute;
+        left: calc((173 * 2 + 32) * var(--u));
+        top: calc(46 * 2 * var(--u));
+        width: calc(176 * 2 * var(--u));
+        height: calc(30 * 2 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
         font-family: "Blambot Heavy", sans-serif;
-        font-size: calc(44 * var(--u));
-        letter-spacing: 0.02em;
-        color: #f2ece2;
-        text-shadow: 0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.5);
+        font-size: calc(34 * 2 * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        color: #bfbfbf;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 #000;
       }
 
-      /* SymbolColor-hd.png is 64x64 (the shirt glyph), drawn a little under
-         that and parked left of the title the way the art sits in the
-         original. */
+      /* The shirt, 32x32 points at (114, 63). */
       .customize-panel-icon {
         position: absolute;
-        left: calc(24 * var(--u));
-        top: calc(10 * var(--u));
-        width: calc(46 * var(--u));
-        height: calc(46 * var(--u));
-        opacity: 0.85;
+        left: calc((114 * 2 + 32) * var(--u));
+        top: calc(63 * 2 * var(--u));
+        width: calc(64 * var(--u));
+        height: calc(64 * var(--u));
       }
 
-      /* BoughtSymbol-hd.png is 256x180 - the "you own this" stamp. Every
-         color is available here (there is no store), so it is always shown,
-         the same way the original shows it once the unlock is bought. */
+      /* The buy button, 128x90 points at (356, 29), as it looks once the
+         unlock is bought. Every color is available here (there is no
+         store), so it always is. */
       .customize-panel-owned {
         position: absolute;
-        right: calc(20 * var(--u));
-        top: calc(2 * var(--u));
-        width: calc(85 * var(--u));
-        height: calc(60 * var(--u));
+        left: calc((356 * 2 + 32) * var(--u));
+        top: calc(29 * 2 * var(--u));
+        width: calc(256 * var(--u));
+        height: calc(180 * var(--u));
       }
 
+      /* What it unlocks, 212x37 points at (154, 76), in the light font 12
+         points high. */
       .customize-panel-blurb {
-        max-width: calc(440 * var(--u));
+        position: absolute;
+        left: calc((154 * 2 + 32) * var(--u));
+        top: calc(76 * 2 * var(--u));
+        width: calc(212 * 2 * var(--u));
+        height: calc(37 * 2 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(12 * 2 * var(--u));
+        line-height: 1;
         text-align: center;
-        font-family: "Blambot Heavy", sans-serif;
-        font-size: calc(24 * var(--u));
-        line-height: 1.25;
-        color: #ded5c7;
+        color: #bfbfbf;
       }
 
-      /* TextDivider-hd.png is 512x10, drawn at its own size and centred. */
-      .customize-divider {
-        flex: none;
-        align-self: center;
-        width: calc(512 * var(--u));
-        height: calc(10 * var(--u));
-        margin: calc(14 * var(--u)) 0;
+      /* A side's row, from the divider over it down: the away side's is the
+         home side's 96 points lower. The divider is 354x8 points at
+         (105, 124), and what's in the row is placed from its corner. */
+      .customize-color-row {
+        position: absolute;
+        left: calc((105 * 2 + 32) * var(--u));
+        top: calc(124 * 2 * var(--u));
+        width: calc(354 * 2 * var(--u));
+        height: calc(96 * 2 * var(--u));
+      }
+      .customize-color-row[data-row="1"] {
+        top: calc((124 + 96) * 2 * var(--u));
+      }
+      .customize-color-row::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: calc(8 * 2 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/TextDivider-hd.png");
         background-size: 100% 100%;
       }
 
-      .customize-color-row {
-        flex: none;
-        display: flex;
-        align-items: center;
-        gap: calc(18 * var(--u));
-        padding: calc(10 * var(--u)) 0 calc(10 * var(--u)) calc(24 * var(--u));
-      }
-
-      /* "Home Color" / "Away Color", narrow enough to set on two lines the
-         way the original does. */
+      /* "Home Color" / "Away Color", 81x60 points at (108, 140): the title's
+         font and shadow at the largest size up to 30 points that fits, which
+         sets each on two lines that fill the frame. */
       .customize-row-label {
-        flex: none;
-        width: calc(132 * var(--u));
+        position: absolute;
+        left: calc((108 - 105) * 2 * var(--u));
+        top: calc((140 - 124) * 2 * var(--u));
+        width: calc(81 * 2 * var(--u));
+        height: calc(60 * 2 * var(--u));
         font-family: "Blambot Heavy", sans-serif;
-        font-size: calc(34 * var(--u));
-        line-height: 1.05;
-        color: #f2ece2;
-        text-shadow: 0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.5);
+        font-size: calc(30 * 2 * var(--u));
+        line-height: 1;
+        text-align: center;
+        color: #bfbfbf;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 #000;
       }
 
-      /* The palette's first color is free and sits outside the box; the
-         other four are the HA_UNIFORM_COLORS unlock and sit inside it -
-         that grouping is the original's, and ColorBox-hd.png is sized for
-         exactly four (444x172, i.e. 222x86, against a 50x50 swatch). */
+      /* The five swatches, 50x80 points each and 4 apart from (189, 139).
+         The palette's first color is free and sits outside the box; the
+         other four are the HA_UNIFORM_COLORS unlock and sit inside it, 222x86
+         points at (238, 133) - that grouping is the original's. */
       .customize-swatch-group {
-        flex: none;
+        position: absolute;
+        left: calc((189 - 105) * 2 * var(--u));
+        top: calc((139 - 124) * 2 * var(--u));
         display: flex;
-        align-items: center;
-        gap: calc(6 * var(--u));
-        height: calc(86 * var(--u));
-        padding: 0 calc(8 * var(--u));
-        box-sizing: border-box;
+        gap: calc(4 * 2 * var(--u));
       }
       .customize-swatch-group.boxed {
+        left: calc((238 - 105) * 2 * var(--u));
+        top: calc((133 - 124) * 2 * var(--u));
+        box-sizing: border-box;
+        width: calc(444 * var(--u));
+        height: calc(172 * var(--u));
+        padding-top: calc((139 - 133) * 2 * var(--u));
+        padding-left: calc((189 + 54 - 238) * 2 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/ColorBox-hd.png");
         background-size: 100% 100%;
         background-repeat: no-repeat;
       }
 
       .customize-swatch {
+        position: relative;
         flex: none;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: calc(2 * var(--u));
+        width: calc(50 * 2 * var(--u));
+        height: calc(80 * 2 * var(--u));
         border: none;
         padding: 0;
         background: transparent;
@@ -906,9 +953,11 @@
          themselves are drawn with, so a swatch is literally the color the
          uniform comes out. */
       .customize-chip {
-        position: relative;
-        width: calc(50 * var(--u));
-        height: calc(50 * var(--u));
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: calc(100 * var(--u));
+        height: calc(100 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/ColorSwatch-hd.png");
         background-size: 100% 100%;
       }
@@ -919,10 +968,13 @@
         height: 100%;
       }
 
-      /* Socket-Empty/Filled-hd.png are 50x50, drawn at half size. */
+      /* Under it, at (13, 53) points of the swatch. */
       .customize-socket {
-        width: calc(25 * var(--u));
-        height: calc(25 * var(--u));
+        position: absolute;
+        left: calc(13 * 2 * var(--u));
+        top: calc(53 * 2 * var(--u));
+        width: calc(50 * var(--u));
+        height: calc(50 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/Socket-Empty-hd.png");
         background-size: 100% 100%;
       }
@@ -1792,7 +1844,9 @@
         position: absolute;
         z-index: 1;
         box-sizing: border-box;
-        left: calc((var(--l) + 32 * var(--l) / (480 - var(--w))) * 2 * var(--u));
+        left: calc(
+          (var(--l) + 32 * var(--l) / (480 - var(--w))) * 2 * var(--u)
+        );
         top: calc((var(--t) + 64 * var(--t) / (320 - var(--h))) * 2 * var(--u));
         width: calc(var(--w) * 2 * var(--u));
         height: calc(var(--h) * 2 * var(--u));
@@ -1962,7 +2016,8 @@
         background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
         background-size: 100% 100%;
       }
-      .select-team-screen > :is(
+      .select-team-screen
+        > :is(
           .select-team-avatar,
           .select-team-heading,
           .select-team-subheading,
@@ -3297,25 +3352,23 @@
         </div>
 
         <div class="customize-color-panel" hidden>
-          <div class="customize-panel-head">
-            <img
-              class="customize-panel-icon"
-              src="HeroAcademySteam/data/UI/SymbolColor-hd.png"
-              alt=""
-            />
-            <img
-              class="customize-panel-owned"
-              src="HeroAcademySteam/data/UI/BoughtSymbol-hd.png"
-              alt=""
-            />
-            <div class="customize-panel-title"></div>
-            <div class="customize-panel-blurb"></div>
-          </div>
-          <div class="customize-divider"></div>
+          <div class="customize-rail"></div>
+          <div class="customize-rail right"></div>
+          <img
+            class="customize-panel-icon"
+            src="HeroAcademySteam/data/UI/SymbolColor-hd.png"
+            alt=""
+          />
+          <img
+            class="customize-panel-owned"
+            src="HeroAcademySteam/data/UI/BoughtSymbol-hd.png"
+            alt=""
+          />
+          <div class="customize-panel-title"></div>
+          <div class="customize-panel-blurb"></div>
           <div class="customize-color-row" data-row="0">
             <div class="customize-row-label"></div>
           </div>
-          <div class="customize-divider"></div>
           <div class="customize-color-row" data-row="1">
             <div class="customize-row-label"></div>
           </div>

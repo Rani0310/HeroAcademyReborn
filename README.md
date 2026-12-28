@@ -399,7 +399,8 @@ screen. The board is a screen of the stack too - see below.
 - Customize (`customize.ts`), in two levels: the original's four
   sections (Heroic Teams, Avatars, Uniform Color, Taunts) over the gift
   shop art, its buttons laid out as on the iPad (re/README.md "iOS
-  Customize screen"), and Uniform Colors, where the player picks a home and an away
+  Customize screen"), and Uniform Colors, laid out the same way ("iOS
+  Uniform Colors screen"), where the player picks a home and an away
   uniform out of PlayerColors.xml, each swatch tinted the way the units
   are. Only Uniform Color is built; the other three show a "not built
   yet" toast. Uniform Color asks a signed-out player to sign in first,
