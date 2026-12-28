@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 /** A home screen, its opened destinations, the press sounds it asked for, and its theme's starts and stops. */
-function home(playAnswer?: string) {
+function home(playAnswer?: string, customizeAnswer?: string) {
   setBody(TEMPLATE);
   const played: string[] = [];
   let plays = 0;
@@ -48,7 +48,10 @@ function home(playAnswer?: string) {
       },
       openChallenges: () => opened++,
       openSettings: () => settings++,
-      openCustomize: () => customizes++,
+      customize: () => {
+        customizes++;
+        return Promise.resolve(customizeAnswer);
+      },
     },
     { start: () => music.push("start"), stop: () => music.push("stop") },
     (name) => played.push(name),
@@ -131,16 +134,26 @@ test("createHomeScreen: the gear opens settings, with the menu's press sound", (
   deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
 });
 
-test("createHomeScreen: Customize opens the Customize menu, with the menu's press sound, saying nothing", () => {
-  const { screen, played, customizeOpened, settingsOpened, click } = home();
+test("createHomeScreen: Customize opens the Customize menu, with the menu's press sound, saying nothing - or what went wrong signing in for it", async () => {
+  const { screen, played, customizeOpened, playPressed, click } = home();
   click("customize");
+  await flush();
   equal(customizeOpened(), 1);
-  equal(settingsOpened(), 0);
+  equal(playPressed(), 0);
   deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
   equal(
     screen.element.querySelector(".toast")!.classList.contains("visible"),
     false,
   );
+
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const refused = home(undefined, "Sign-in was cancelled.");
+  refused.click("customize");
+  await flush();
+  const toast = refused.screen.element.querySelector(".toast")!;
+  equal(toast.textContent, "Sign-in was cancelled.");
+  ok(toast.classList.contains("visible"));
+  refused.screen.dispose!();
 });
 
 test("createHomeScreen: the buttons with nothing behind them yet say so, and the message fades", () => {

@@ -44,8 +44,11 @@ export interface HomeActions {
   openChallenges(): void;
   /** The gear: settings. */
   openSettings(): void;
-  /** Customize (the original's storeButtonPressed). */
-  openCustomize(): void;
+  /**
+   * Customize (the original's storeButtonPressed), signing in first and
+   * answering as `play` does - which the original's doesn't ask for.
+   */
+  customize(): Promise<string | undefined>;
 }
 
 /** The title theme: started with the home screen, stopped as it's left for anywhere but settings and Customize, and by settings' Sound button. */
@@ -60,8 +63,8 @@ export interface MenuMusic {
  * button plays the menu's press sound through `pressSound` (app.ts hands in
  * sound.ts's playPressSound); "Play!" leads to the player's games (or to
  * sign-in first), the gear to settings, "Challenges" opens the challenge
- * menu, "Customize" the Customize menu, and the rest say they aren't built
- * yet. The title theme starts as it's shown, and stops as it's left -
+ * menu, "Customize" the Customize menu (or sign-in first, too), and the
+ * rest say they aren't built yet. The title theme starts as it's shown, and stops as it's left -
  * except for settings and Customize, which it plays on through, as the
  * original's does: its Play, Tutorial and Challenges stop the music
  * (0x19d450, at 0x2afe86, 0x2b00d4, 0x2b0854 - its only three calls) where
@@ -97,8 +100,8 @@ export function createHomeScreen(
     button.addEventListener("click", () => {
       pressSound(SELECT_SOUND);
       pressed = action;
-      if (action === "play") {
-        void actions.play().then((message) => {
+      if (action === "play" || action === "customize") {
+        void actions[action]().then((message) => {
           if (message !== undefined) toast.show(message);
         });
         return;
@@ -109,10 +112,6 @@ export function createHomeScreen(
       }
       if (action === "settings") {
         actions.openSettings();
-        return;
-      }
-      if (action === "customize") {
-        actions.openCustomize();
         return;
       }
       const message = NOT_BUILT.get(action);

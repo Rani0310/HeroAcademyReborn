@@ -218,8 +218,9 @@ screen. The board is a screen of the stack too - see below.
   sign-in server's page, opening on signing up and signing in), or Log
   Out once signed in, and Sound: ON/OFF, which silences everything at
   once and is kept on the browser. "Customize" opens the Customize menu
-  (below); "Training" shows a "not built yet" toast. Signed out, your games' address opens the
-  home screen instead (the sign-in window can only open for a press).
+  (below), signing in first as Play does; "Training" shows a "not built
+  yet" toast. Signed out, your games' address and Customize's open the home
+  screen instead (the sign-in window can only open for a press).
 - The games screen (`games.ts`) - the original's GamesViewController at
   its iPad layout, read out of the iOS binary: "<nickname>'s Games" in the
   header, and the games list. Each time the screen comes up it fetches the
@@ -403,9 +404,10 @@ screen. The board is a screen of the stack too - see below.
   Uniform Colors screen"), where the player picks a home and an away
   uniform out of PlayerColors.xml, each swatch tinted the way the units
   are. Only Uniform Color is built; the other three show a "not built
-  yet" toast. Uniform Color asks a signed-out player to sign in first,
-  as Play does: the picks are kept on the games server (see "Team
-  colours"). Opened from the home screen, the title theme plays on (the
+  yet" toast. Only a signed-in player gets here - the home screen's
+  Customize signs in first, as Play does, though the original's doesn't
+  ask - as the picks are kept on the games server (see "Team colours").
+  Opened from the home screen, the title theme plays on (the
   original's storeButtonPressed doesn't stop it); opened from the games
   list, its back goes back there.
 - The challenge menu, in two levels. The first lists the eight divisions

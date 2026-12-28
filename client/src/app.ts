@@ -342,8 +342,12 @@ export function startApp(
         openChallenges: () =>
           void stack.push({ screen: "challenges", pack: null }),
         openSettings: () => void stack.push({ screen: "settings" }),
-        openCustomize: () =>
-          void stack.push({ screen: "customize", section: null }),
+        // The same: what's picked there is kept on the player's account.
+        customize: async () => {
+          const problem = player ? undefined : await signInHere("sign-in");
+          if (player) void stack.push({ screen: "customize", section: null });
+          return problem;
+        },
       },
       music,
       playPressSound,
@@ -876,11 +880,12 @@ export function startApp(
         // Its labels come out of the string table, which loads with the
         // menu.
         await menu;
-        // The picks are kept on the player's account, so Uniform Colors
-        // is theirs: fetched behind "Loading...". Signed out, its address
-        // shows the sections in its place, whose Uniform Color signs in.
+        // Signed out, as for the games: the home screen in its place.
+        if (!player) return createHome();
+        // The picks are kept on the player's account, fetched behind
+        // "Loading...".
         const level: CustomizeLevel =
-          route.section === null || !player
+          route.section === null
             ? { section: null }
             : {
                 section: "color",
@@ -900,7 +905,8 @@ export function startApp(
           template("customize-template"),
           level,
           {
-            // Signed out, signing in comes first, as for Play.
+            // Signed out since these sections opened (the server said so,
+            // on Uniform Colors), signing in comes first, as for Play.
             openColors: async () => {
               const problem = player ? undefined : await signInHere("sign-in");
               if (player) {
@@ -962,10 +968,10 @@ export function startApp(
     learnColors();
   }
   const first = routeFromSearch(location.search);
-  // Signed out, your games' address opens the home screen, whose Play
-  // signs in: the sign-in window can only open for a press.
-  void stack.start(
-    first.screen === "games" && !player ? { screen: "home" } : first,
-  );
+  // Signed out, your games' address and Customize's open the home screen,
+  // whose Play and Customize sign in: the sign-in window can only open for
+  // a press.
+  const needsPlayer = first.screen === "games" || first.screen === "customize";
+  void stack.start(needsPlayer && !player ? { screen: "home" } : first);
   return stack;
 }

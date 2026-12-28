@@ -1313,13 +1313,105 @@ test("startApp: Customize opens from the home screen, the theme playing on; sign
   setSearch("");
 });
 
-test("startApp: Uniform Color, signed out, brings up the sign-in window straight away, then opens Uniform Colors; a sign-in that doesn't work out says so on the sections", async () => {
-  const restoreImages = swatchArt();
+test("startApp: Customize, signed out, brings up the sign-in window straight away, then opens it; a sign-in that doesn't work out says so on the home screen, and doesn't", async () => {
   const server = fakeGamesServer(() => Response.json({ games: [] }));
+  const customize = () =>
+    (top().querySelector("[data-action=customize]") as HTMLElement).click();
   const blocked = fakeSignIn({ blocked: true });
   try {
-    await startSignedIn("?screen=customize", null);
+    await startSignedIn("", null);
+    customize();
+    equal(blocked.opens(), 1, "in the press itself");
+    await settle();
+    deepEqual(frame(), ["home"]);
+    ok(top().querySelector(".toast")!.classList.contains("visible"));
+  } finally {
+    blocked.restore();
+  }
+  const signIn = fakeSignIn();
+  try {
+    sounds.length = 0;
+    customize();
+    await settle();
+    deepEqual(frame(), ["home"], "not until they've signed in");
+    await signIn.finish();
+    await settle();
+    await settle();
+    equal(signIn.opens(), 1);
+    deepEqual(frame(), ["home (covered)", 'customize "[Customize]"']);
+    equal(location.search, "?screen=customize");
+  } finally {
+    signIn.restore();
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: signed out, neither of Customize's addresses opens it, nor does going forward to it after logging out: the home screen's in its place", async () => {
+  for (const search of [
+    "?screen=customize",
+    "?screen=customize&section=color",
+  ]) {
+    await startSignedIn(search, null);
+    deepEqual(frame(), ["home"], search);
+    equal(location.search, "", search);
+  }
+
+  // Opened, back out of, and logged out: Customize is still ahead in the
+  // browser's history.
+  const server = fakeGamesServer(() => Response.json({ games: [] }));
+  try {
+    const stack = await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+    await stack.push({ screen: "settings" });
+    await stack.push({ screen: "customize", section: null });
+    await settle();
+    equal(frame().at(-1), 'customize "[Customize]"');
+    await stack.back();
+    await settle();
+    (top().querySelector("[data-action=log-out]") as HTMLElement).click();
+    window.history.forward();
+    await settle();
+    ok(!document.querySelector(".customize-screen"), "signed out");
+    equal(frame().at(-1), "home");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: the server saying you're signed out on Uniform Colors leaves the sections behind it, whose Uniform Color signs in first; one that doesn't work out says so there", async () => {
+  const restoreImages = swatchArt();
+  let signedOut = false;
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    () =>
+      signedOut
+        ? Response.json({ error: "x", message: "x" }, { status: 401 })
+        : Response.json({ colors: { home: null, away: null } }),
+  );
+  const uniformColor = () =>
     (top().querySelectorAll(".customize-section")[2] as HTMLElement).click();
+  const blocked = fakeSignIn({ blocked: true });
+  try {
+    await startSignedIn("?screen=customize", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    signedOut = true;
+    uniformColor();
+    await settle();
+    equal(
+      top().querySelector(".toast")!.textContent,
+      "Failed to load the customize screen: Not logged in.",
+    );
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
+    await settle();
+    uniformColor();
     await settle();
     equal(blocked.opens(), 1);
     deepEqual(frame(), ['customize "[Customize]"']);
@@ -1327,9 +1419,10 @@ test("startApp: Uniform Color, signed out, brings up the sign-in window straight
   } finally {
     blocked.restore();
   }
+  signedOut = false;
   const signIn = fakeSignIn();
   try {
-    (top().querySelectorAll(".customize-section")[2] as HTMLElement).click();
+    uniformColor();
     await signIn.finish();
     await settle();
     await settle();
@@ -1372,10 +1465,7 @@ test("startApp: Customize Your Team opens Customize over your games, whose back 
   setSearch("");
 });
 
-test("startApp: Uniform Colors' address, signed out, shows the sections in its place; signed in, it opens, its back going up to the sections; with no swatch art it says why", async () => {
-  await startSignedIn("?screen=customize&section=color", null);
-  deepEqual(frame(), ['customize "[Customize]"']);
-
+test("startApp: Uniform Colors' address opens it, its back going up to the sections; with no swatch art it says why", async () => {
   // No image loads.
   const restoreImages = mockImages({});
   const server = fakeGamesServer(() => Response.json({ games: [] }));
