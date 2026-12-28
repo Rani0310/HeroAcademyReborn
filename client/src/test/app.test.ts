@@ -2538,6 +2538,37 @@ test("startApp: a game that can't be opened says why on your games: the server f
   setSearch("");
 });
 
+test("startApp: an invitation withdrawn since the list was fetched opens nothing when tapped, and nothing's said; its address shows your games in its place", async () => {
+  const withdrawn = {
+    ...BOBS_GAME,
+    you: 1,
+    complete: true,
+    outcome: "resigned",
+    winner: null,
+  };
+  const server = await gamesWithBob(() =>
+    Response.json({ game: withdrawn, tiles: null, board: null }),
+  );
+  try {
+    const started = games.length;
+    (top().querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    equal(games.length, started, "no board");
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(top().querySelector(".toast")!.textContent, "");
+    await startSignedIn("?screen=invitation&id=g-1", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
 /** Bob's last turn: he walked a unit, on the game's fresh board. */
 const LAST_TURN = {
   seat: 0,

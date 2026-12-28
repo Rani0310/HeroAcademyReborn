@@ -40,9 +40,14 @@ export const NOT_BUILT = new Map([
 export const FAILED_TO_LOAD_GAME =
   "Failed to load game. Please try again later.";
 
-/** What an invitation withdrawn before the player answered it says: words of our own. */
-export const INVITATION_WITHDRAWN =
-  "That invitation was withdrawn before you answered it.";
+/**
+ * Whether `game` was an invitation to the player that its sender resigned
+ * before they answered it: it has no winner, and nothing to open. Its row
+ * says so (statusText), and can't be pressed.
+ */
+export function withdrawn(game: OnlineGame): boolean {
+  return game.outcome === "resigned" && game.winner === null && game.you === 1;
+}
 
 /** The other player in `game`, or undefined while it's waiting for a random one. */
 export function opponentIn(
@@ -58,17 +63,15 @@ export function opponentIn(
  * board - to play on their turn, to look at on the opponent's - as is a
  * won or resigned one, its last turn played back and then its ending
  * (matchEnding); or what stops it: a declined or a timed-out game, which
- * aren't built, an invitation its sender resigned before the player
- * answered it, or one still waiting for a random opponent, with no one to
- * play yet.
+ * aren't built, or one still waiting for a random opponent, with no one to
+ * play yet. Null for an invitation withdrawn: nowhere, and nothing to say
+ * that its row doesn't.
  */
 export function openRoute({
   game,
   tiles,
-}: Pick<OpenedGame, "game" | "tiles">): Route | string {
-  if (game.outcome === "resigned" && tiles === null) {
-    return INVITATION_WITHDRAWN;
-  }
+}: Pick<OpenedGame, "game" | "tiles">): Route | string | null {
+  if (withdrawn(game)) return null;
   if (game.complete && game.outcome !== "won" && game.outcome !== "resigned") {
     return NOT_BUILT.get(
       game.outcome === "timed-out" ? "timed-out" : "finished",
@@ -285,10 +288,7 @@ export function statusText(game: OnlineGame): string {
   }
   if (game.outcome === "resigned") {
     if (game.winner === game.you) return "you defeated";
-    // With no winner, it was its creator, seat 0, who resigned it.
-    return game.winner === null && game.you === 1
-      ? "invitation withdrawn by"
-      : "you gave up against";
+    return withdrawn(game) ? "invitation withdrawn by" : "you gave up against";
   }
   if (game.outcome === "declined") {
     // Only the invited player, seat 1, can decline.
@@ -779,7 +779,8 @@ function rowContents(
       const cell = actionButton(
         "games-cell games-game",
         opponent ? "open-game" : "ask-to-cancel",
-      );
+      ) as HTMLButtonElement;
+      cell.disabled = withdrawn(game);
       cell.dataset.game = game.id;
       const name = make("span", "games-cell-title games-opponent");
       name.append(

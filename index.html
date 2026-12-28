@@ -1429,7 +1429,7 @@
          at (2, yOffset - 2). "Start a Game!" is pressed by its buttons. */
       .games-first-game:active::after,
       .games-customize:active::after,
-      .games-game:active::after {
+      .games-game:enabled:active::after {
         content: "";
         position: absolute;
         left: calc(4 * var(--u));

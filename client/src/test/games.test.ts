@@ -1181,6 +1181,30 @@ test("createGamesScreen: what stops a game opening, said after the screen is gon
   equal(find(".toast").textContent, "");
 });
 
+test("createGamesScreen: an invitation withdrawn says so on its row, which can't be pressed; the one who withdrew it can open theirs", async () => {
+  const { screen, fetches, opens, find, findAll } = gamesScreen();
+  const over = { complete: true, outcome: "resigned", winner: null } as const;
+  screen.onShow();
+  fetches[0]!({
+    games: [game({ ...over, id: "g-1", you: 1 }), game({ ...over, id: "g-2" })],
+    symbols: SYMBOLS,
+    homeColor: null,
+    avatar: null,
+  });
+  await settle();
+  const [theirs, mine] = findAll(".games-game");
+  equal(
+    theirs!.querySelector(".games-status")!.textContent,
+    "invitation withdrawn by",
+  );
+  theirs!.click();
+  equal(opens.length, 0);
+  equal(find(".toast").textContent, "");
+  mine!.click();
+  equal(opens.length, 1);
+  screen.dispose!();
+});
+
 test("openRoute, opponentIn: a game still waiting for a random opponent has none, and opens nowhere: the original's words for waiting already", () => {
   const players = [
     { seat: 0, nickname: "Ada_99", team: "orcs", color: null, avatar: null },
@@ -1440,8 +1464,11 @@ test("openRoute: a game still going goes to its board - to play on the player's 
     });
   }
   equal(
-    openRoute({ game: game({ ...resigned, you: 1 }), tiles: null }),
-    "That invitation was withdrawn before you answered it.",
+    openRoute({
+      game: game({ ...resigned, you: 1, winner: null }),
+      tiles: null,
+    }),
+    null,
   );
   equal(FAILED_TO_LOAD_GAME, "Failed to load game. Please try again later.");
 });

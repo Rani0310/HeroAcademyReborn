@@ -233,7 +233,7 @@ export function startApp(
     opened.delete(route.id);
     if (typeof game === "string") return undefined;
     const to = openRoute(game);
-    return typeof to !== "string" && to.screen === route.screen
+    return to !== null && typeof to !== "string" && to.screen === route.screen
       ? game
       : undefined;
   };
@@ -608,6 +608,8 @@ export function startApp(
           // Its board, or its invitation to answer.
           const to = openRoute(game);
           if (typeof to === "string") return to;
+          // Withdrawn since the list was fetched: its row will say so.
+          if (to === null) return undefined;
           opened.set(id, game);
           playPressSound(BEGIN_BATTLE_SOUND);
           void stack.push(to);
