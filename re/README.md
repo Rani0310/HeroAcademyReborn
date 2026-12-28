@@ -6188,6 +6188,90 @@ newsButtonPressed]` plays `sound/Generic_Push_Button.mp3` (`0x2b8dc8`).
 - For comparison, `-[MainMenuButton setup]` stores
   `sound/UI_Front_End_Select.mp3` (`0x2aacce`), the home menu's press.
 
+### iOS Customize screen (confirmed 2026-12-27)
+
+`StoreViewController`, from its nib and `viewDidLoad` (`0x2c58e1`), in the
+same binary.
+
+- **Buttons.** `StoreViewController.nib` has four `MainMenuButton`s,
+  178x43 points in its 480x320 view, centred at x 387 and y 155.5, 197.5,
+  239.5 and 281.5. Their autoresizing mask is 9 (flexible left and top),
+  which holds them to the bottom right corner; `viewDidLoad` only calls
+  `hackyIpadScale:`, so on the iPad each is 32 points right and 64 down,
+  then doubled: 356x86 at x 660, y 396, 480, 564 and 648.
+- **Which.** 1.4.7's are Heroic Teams, Super Challenges, Avatars and Uniform
+  Color. The launch trailer's (0:48) are Heroic Teams, Avatars, Uniform
+  Color and Taunts, in the same four places; the remake has the trailer's.
+- **`MainMenuButton`.** `setup` (`0x2aa88d`): `Button-178-MainMenu-hd.png`;
+  a white title in the font 28 points high, scaled up on the iPad, shrunk
+  to fit if it's too long, with a black shadow of (1, 1) scaled the same
+  way; title insets 10 left and right and 4 below. The top inset is read
+  at run time and wasn't traced: the remake centres the title, as the
+  trailer shows it. `Button-178-MainMenuGlow-hd.png` is a view over the
+  whole button, title included, shown only while it's pressed.
+- **The bar.** A plain `NavBar` with `HeaderBar-hd.png` as its art, titled
+  "Customize": back, and the News button every `NavBar` makes. Uniform
+  Colors (`TeamColorViewController`) has a `NavBar` too.
+
+### iOS bar title (confirmed 2026-12-27)
+
+`-[NavBar setup]` (`0x2b7e1a`) makes its title a `TitleLabel`, 284x25 points
+at y 5, and `-[TitleLabel setup]` (`0x2ce099`) letters it, from
+`initWithFrame:`, so before the bar's frames are doubled for the iPad:
+
+- **Font.** `headerFont` (BlambotFXProHeavyLowerCapsBB) as high as the label's
+  frame, `autoScale:YES`: 25 points, 50 pixels on the iPad. No letter
+  spacing. `NavBar` turns on `adjustsFontSizeToFitWidth`, so a longer title
+  shrinks.
+- **Colour.** 0.2 grey, with a 0.8 grey shadow offset (0.5, 0.5), scaled
+  (`0x2d92d0`) to 1 pixel each way.
+- **The trailer's is larger.** Against the same plate art, the launch
+  trailer's titles (0:48, 0:53) measure about a tenth wider than this. The
+  trailer is an earlier build; the remake follows the 1.4.7 binary.
+
+### iOS Uniform Colors screen (confirmed 2026-12-27)
+
+`TeamColorViewController`, from its nib, `viewDidLoad` (`0x2cb4e9`),
+`addSwatches:yPos:outButtonArray:` (`0x2cb0f1`) and `CurrentAvatarView`
+(`initWithFrame:` `0x281435`), in the same binary. Checked against the launch
+trailer (0:53).
+
+- **To the iPad.** Every view in the nib is held to the top left, and
+  `viewDidLoad` calls `hackyIpadScale:YES withShift:YES`, which doubles each
+  subview's frame and then moves it 32 right (`0x2d87b8`), past the side rail
+  `addSideRails` puts there. What `viewDidLoad` makes itself gets the same
+  sum by hand. So a frame at (x, y) points is at (2x + 32, 2y).
+- **The frames**, in points: "Custom Color" 176x30 at (173, 46), the
+  description 212x37 at (154, 76), `SymbolColor-hd.png` 32x32 at (114, 63),
+  the buy button 128x90 at (356, 29) (`BoughtSymbol-hd.png` once bought),
+  `TextDivider-hd.png` stretched to 354x8 at (105, 124) and (105, 220), "Home
+  Color" and "Away Color" 81x60 at (108, 140) and (108, 236), and
+  `ColorBox-hd.png` 222x86 at (238, 133) and (238, 229).
+- **The swatches.** Five `SwatchButton`s a side, 50x80, 54 apart from x 189,
+  at y 139 and 235: the swatch 50x50 at the top, its socket 25x25 at
+  (13, 53).
+- **The lettering.** All 0.75 grey. The title is `headerFont` 34 high and the
+  description `detailsFont` 12 high; the two side labels are `headerFont` at
+  the largest size from 30 down to 8 that fits their frame, on as many lines
+  as it takes. Title and labels have a black shadow of (1, 1). All are
+  doubled on the iPad.
+- **`CurrentAvatarView`**, 72x103 at (23, 47), over the card painted on
+  `Avatar-ColorSelector-hd.jpg`: the avatar 72x72, in the home color
+  (`setMShowAvatarInAwayColor:NO`), and "Current Avatar" under it, 72x28 at
+  y 75, black `detailsFont` 16 high.
+- **Ours differs in one place.** The art's left strip is painted to meet the
+  iPad's rails, which are 64 wide, and ours are the phones' 32, so 32 of bare
+  wall showed beside the avatar's card. The art and the card are 32 further
+  left than the sums above put them, which leaves the card 7 from the rail, as
+  on both the iPad and the phone (the trailer shows the phone's screen). The
+  panel is where the iPad has it.
+- **Ours differs in one place.** The art's left strip is painted to meet the
+  iPad's rails, which are 64 wide, and ours are the phones' 32, so 32 of bare
+  wall showed beside the avatar's card. The art and the card are 32 further
+  left than the sums above put them, which leaves the card 7 from the rail, as
+  on both the iPad and the phone (the trailer shows the phone's screen). The
+  panel is where the iPad has it.
+
 ### iOS board music (confirmed 2026-10-16)
 
 The board's two loops, from the same binary and method as "iOS screen

@@ -55,6 +55,12 @@ afterEach(() => {
 });
 
 /** The picker with stand-ins: frames run when the test says, on its own clock. */
+/** The colour each avatar is tinted (index.html's --team-colour), left then right; "" for index.html's own. */
+const tints = (find: <T extends HTMLElement>(selector: string) => T) =>
+  [".select-team-avatar.left", ".select-team-avatar.right"].map((selector) =>
+    find(selector).style.getPropertyValue("--team-colour"),
+  );
+
 function picker(
   options: Partial<SelectTeamOptions> = {},
   create: (team: string) => Promise<string | undefined> = async () => undefined,
@@ -184,10 +190,15 @@ test("an invitation: titled Invitation, headed with who invited, Accept! and Dec
     invitation: true,
     // This invitation and one other.
     currentGames: Promise.resolve(2),
+    // The player answering's pick, then the inviter's.
+    colors: [
+      { name: "Green", r: 60, g: 150, b: 0 },
+      { name: "Cyan", r: 0, g: 225, b: 200 },
+    ],
   });
-  equal(find(".select-team-title").textContent, "Invitation");
-  // The player answering is away, red; the inviter home, blue (index.html).
-  ok(screen.element.classList.contains("invitation"));
+  equal(find(".navbar-title").textContent, "Invitation");
+  // Each avatar in its player's colour.
+  deepEqual(tints(find), ["rgb(60, 150, 0)", "rgb(0, 225, 200)"]);
   equal(
     find(".select-team-heading").textContent,
     "Bob has invited you to play",
@@ -208,13 +219,10 @@ test("a rematch: titled Rematch, headed to invite the opponent again, Rematch! a
     rematch: true,
     currentGames: Promise.resolve(1),
   });
-  equal(find(".select-team-title").textContent, "Rematch");
-  // The one asking is home, blue, as for a new game.
-  ok(!screen.element.classList.contains("invitation"));
-  equal(
-    find(".select-team-heading").textContent,
-    "Invite Bob to play again",
-  );
+  equal(find(".navbar-title").textContent, "Rematch");
+  // The one asking is home, blue, as for a new game (index.html).
+  deepEqual(tints(find), ["", ""]);
+  equal(find(".select-team-heading").textContent, "Invite Bob to play again");
   equal(find(".select-team-subheading").textContent, "Select a Team!");
   equal(find(".select-team-create").textContent, "Rematch!");
   equal(find(".select-team-cancel").textContent, "Cancel");
@@ -235,8 +243,11 @@ test("a random opponent: titled New Game, headed Find a random opponent, Search!
   const { screen, find, flush, created, backed, declined } = picker({
     opponent: null,
     currentGames: Promise.resolve(3),
+    // The player's colour; the opponent isn't known.
+    colors: [{ name: "Cyan", r: 0, g: 225, b: 200 }, null],
   });
-  equal(find(".select-team-title").textContent, "New Game");
+  deepEqual(tints(find), ["rgb(0, 225, 200)", ""]);
+  equal(find(".navbar-title").textContent, "New Game");
   equal(find(".select-team-heading").textContent, "Find a random opponent");
   equal(find(".select-team-create").textContent, "Search!");
   equal(find(".select-team-cancel").textContent, "Cancel");
@@ -290,8 +301,9 @@ test("an invitation's Decline turns it down - silently, and once at a time - rat
 
 test("the picker: headed for the opponent, the teams' emblems in civs.xml's order with Random in the middle, starting on Random", () => {
   const { screen, find, emblems, scales, name, trackLeft } = picker();
-  equal(find(".select-team-title").textContent, "New Game");
-  ok(!screen.element.classList.contains("invitation"));
+  equal(find(".navbar-title").textContent, "New Game");
+  // Home Blue on the left, away Red on the right (index.html).
+  deepEqual(tints(find), ["", ""]);
   equal(find(".select-team-heading").textContent, "Start game with Bob");
   equal(find(".select-team-subheading").textContent, "Select a Team!");
   deepEqual(
@@ -527,10 +539,10 @@ test("Cancel goes back, silently; the header's back goes back with its sound; Ne
   find(".select-team-cancel").click();
   equal(backed(), 1);
   deepEqual(sounds, []);
-  find(".select-team-back").click();
+  find(".navbar-back").click();
   equal(backed(), 2);
   deepEqual(sounds, ["sound/UI_Front_End_Back_Option.mp3"]);
-  find(".select-team-news").click();
+  find(".navbar-news").click();
   equal(toast(), "News isn't built yet.");
   pointer("pointerdown", 100, { target: emblems()[0]! });
   pointer("pointerup", 100, { target: emblems()[0]! });
@@ -549,7 +561,7 @@ test("dispose stops a settle and a toast's fade", () => {
   const { screen, pointer, emblems, runFrames, trackLeft, find } = picker();
   pointer("pointerdown", 100, { target: emblems()[0]! });
   pointer("pointerup", 100, { target: emblems()[0]! });
-  find(".select-team-news").click();
+  find(".navbar-news").click();
   screen.dispose!();
   runFrames(0, SETTLE_MS);
   equal(trackLeft(), `calc(${370 - 510} * var(--u))`);

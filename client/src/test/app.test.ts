@@ -5,6 +5,7 @@ import {
   clearStorage,
   cutOff,
   mockFetch,
+  mockImages,
   setBody,
   setSearch,
 } from "./test-utils.js";
@@ -14,6 +15,7 @@ import { LOCAL_ACCOUNTS_SERVER } from "../config.js";
 import { TOLD_GAMES_TICK_MS } from "../games.js";
 import type { GameOptions, RunningGame } from "../bootstrap.js";
 import type { StartGame } from "../board-screen.js";
+import type { ScreenStack } from "../screen-stack.js";
 
 const ROUTES = {
   "Payload/itactics.app/Puzzles/challengesCategories.xml": `<category name="Challenges">
@@ -30,6 +32,11 @@ const ROUTES = {
       <civ name="humans" ID="0"><largeEmblemImage>UI/Hum-Emblem-hd.png</largeEmblemImage><emblemImage>UI/HUM-Symbol-hd.png</emblemImage></civ>
       <civ name="orcs" ID="3"><largeEmblemImage>UI/OR-Emblem-hd.png</largeEmblemImage><emblemImage>UI/OR-Symbol-hd.png</emblemImage></civ>
     </civs>`,
+  // Uniform Colors' palettes, two a side.
+  "HeroAcademySteam/data/PlayerColors.xml": `<PlayerColors>
+      <home><color name="Blue" red="45" green="130" blue="200"/><color name="Cyan" red="0" green="225" blue="200"/></home>
+      <away><color name="Red" red="234" green="50" blue="50"/><color name="Green" red="60" green="150" blue="0"/></away>
+    </PlayerColors>`,
   // The games server, for a player with no games yet.
   [`${LOCAL_ACCOUNTS_SERVER}/games`]: JSON.stringify({ games: [] }),
   // The menus' press sounds, each served as its own address - what the
@@ -61,14 +68,15 @@ const PAGE = `
       <img class="cast" alt="">
       <button data-action="play">Play</button>
       <button data-action="challenges">Challenges</button>
+      <button data-action="customize">Customize</button>
       <button class="home-settings" data-action="settings"></button>
       <div class="toast"></div>
     </div>
   </template>
   <template id="settings-template">
     <div class="screen settings-screen">
-      <div class="settings-title"></div>
-      <button class="settings-back"></button>
+      <div class="navbar-title"></div>
+      <button class="navbar-back"></button>
       <button data-action="create-account" data-when="signed-out"></button>
       <button data-action="login" data-when="signed-out"></button>
       <button data-action="log-out" data-when="signed-in"></button>
@@ -79,8 +87,8 @@ const PAGE = `
   <template id="games-template">
     <div class="screen games-screen">
       <div class="games-list"></div>
-      <div class="games-title"></div>
-      <button class="games-back"></button>
+      <div class="navbar-title"></div>
+      <button class="navbar-back"></button>
       <button data-action="news"></button>
       <button class="games-create" data-action="create-game"></button>
       <button class="games-quick" data-action="quick-game"></button>
@@ -94,14 +102,16 @@ const PAGE = `
   </template>
   <template id="select-team-template">
     <div class="screen select-team-screen">
-      <div class="select-team-title">New Game</div>
+      <div class="navbar-title">New Game</div>
+      <div class="select-team-avatar left"></div>
+      <div class="select-team-avatar right"></div>
       <div class="select-team-heading"></div>
       <div class="select-team-strip"><div class="select-team-track"></div></div>
       <div class="select-team-name"></div>
       <button class="select-team-team-page"></button>
       <div class="select-team-current-games"></div>
-      <button class="select-team-back"></button>
-      <button class="select-team-news"></button>
+      <button class="navbar-back"></button>
+      <button class="navbar-news"></button>
       <button class="select-team-cancel"></button>
       <button class="select-team-create"></button>
       <div class="toast"></div>
@@ -109,12 +119,34 @@ const PAGE = `
   </template>
   <template id="create-game-template">
     <div class="screen create-game-screen">
-      <div class="create-game-title">Create a Game</div>
-      <button class="create-game-back"></button>
-      <button class="create-game-news"></button>
+      <div class="navbar-title">Create a Game</div>
+      <button class="navbar-back"></button>
+      <button class="navbar-news"></button>
       <form><input class="create-game-field"></form>
       <button data-action="random"></button>
       <button data-action="facebook"></button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="customize-template">
+    <div class="screen customize-screen">
+      <button class="navbar-back"></button>
+      <button class="navbar-news"></button>
+      <div class="navbar-title"></div>
+      <div class="customize-sections" hidden></div>
+      <div class="customize-avatar-card" hidden>
+        <div class="customize-avatar"></div>
+        <div class="customize-avatar-caption"></div>
+      </div>
+      <div class="customize-color-panel" hidden>
+        <div class="customize-panel-title"></div>
+        <div class="customize-panel-blurb"></div>
+        <div class="customize-color-row" data-row="0"><div class="customize-row-label"></div></div>
+        <div class="customize-color-row" data-row="1"><div class="customize-row-label"></div></div>
+      </div>
+      <template class="customize-swatch-template">
+        <button class="customize-swatch"><span class="customize-chip"></span></button>
+      </template>
       <div class="toast"></div>
     </div>
   </template>
@@ -207,9 +239,11 @@ const frame = () =>
               ? "new-game"
               : screen.classList.contains("settings-screen")
                 ? "settings"
-                : "menu";
+                : screen.classList.contains("customize-screen")
+                  ? "customize"
+                  : "menu";
     const title = screen.querySelector(
-      ".topbar-title, .games-title, .settings-title, .create-game-title, .select-team-heading",
+      ".topbar-title, .screen:not(.select-team-screen) .navbar-title, .select-team-heading",
     )?.textContent;
     const covered = screen.classList.contains("covered") ? " (covered)" : "";
     return `${kind}${title ? ` "${title}"` : ""}${covered}`;
@@ -469,7 +503,7 @@ test("startApp: Play, signed in, opens your games; back from them goes home", as
   deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
   equal(location.search, "?screen=games");
 
-  (top().querySelector(".games-back") as HTMLElement).click();
+  (top().querySelector(".games-screen .navbar-back") as HTMLElement).click();
   await settle();
   deepEqual(frame(), ["home"]);
   clearStorage();
@@ -500,7 +534,7 @@ test("startApp: Play, signed out, brings up the sign-in window straight away, th
   ok(Math.abs(tokens.expiresAt - (Date.now() + 3600_000)) < 60_000);
 
   // Remembered: back home, Play goes straight to the games.
-  (top().querySelector(".games-back") as HTMLElement).click();
+  (top().querySelector(".games-screen .navbar-back") as HTMLElement).click();
   await settle();
   const again = fakeSignIn();
   (top().querySelector("[data-action=play]") as HTMLElement).click();
@@ -610,7 +644,7 @@ test("startApp: the theme plays on through settings, whose Sound button turns th
   // Back home, Back's sound is heard, and the theme plays on rather than
   // starting over.
   const heard = sounds.length;
-  (top().querySelector(".settings-back") as HTMLElement).click();
+  (top().querySelector(".settings-screen .navbar-back") as HTMLElement).click();
   await settle();
   ok(
     sounds
@@ -644,7 +678,8 @@ test("startApp: the gear opens settings, whose Login and Create Account open the
       await signIn.finish();
       equal(signIn.request().get("prompt"), prompt, action);
       while (
-        top().querySelector(".settings-title")!.textContent === "Settings"
+        top().querySelector(".settings-screen .navbar-title")!.textContent ===
+        "Settings"
       ) {
         await settle();
       }
@@ -707,7 +742,9 @@ test("startApp: Create Game opens from your games; Go looks the nickname up on t
   ok(!loadingShown());
   equal(top().querySelector(".toast")!.textContent, "Invalid player name.");
 
-  (top().querySelector(".create-game-back") as HTMLElement).click();
+  (
+    top().querySelector(".create-game-screen .navbar-back") as HTMLElement
+  ).click();
   await settle();
   deepEqual(frame(), [`games "Ada_99's Games"`]);
   clearStorage();
@@ -758,9 +795,11 @@ test("startApp: Create Game, told by the server the player isn't signed in any m
   equal(localStorage.getItem(TOKENS_KEY), null);
 
   // Back through the games to the home screen, where Play signs in again.
-  (top().querySelector(".create-game-back") as HTMLElement).click();
+  (
+    top().querySelector(".create-game-screen .navbar-back") as HTMLElement
+  ).click();
   await settle();
-  (top().querySelector(".games-back") as HTMLElement).click();
+  (top().querySelector(".games-screen .navbar-back") as HTMLElement).click();
   await settle();
   const signIn = fakeSignIn({ blocked: true });
   (top().querySelector("[data-action=play]") as HTMLElement).click();
@@ -802,12 +841,21 @@ test("startApp: Create Game's other problems leave the player signed in", async 
  * answered by `answer` - but for the waits on the player's games
  * (`/games?after=`, the app's watch on them), each kept apart with what
  * it waits past and answered by `wait`: never, until it's given up on, by
- * default.
+ * default; and for the player's colours (`/colors`, asked for as they
+ * sign in and by Uniform Colors), each kept apart with its method and
+ * body and answered by `colors`: no picks, by default.
  */
 function fakeGamesServer(
   answer: (method: string, url: string) => Response | Promise<Response>,
   wait: (after: number) => Response | Promise<Response> = () =>
     new Promise<Response>(() => {}),
+  colors: (
+    method: string,
+    body: unknown,
+  ) => Response | Promise<Response> = () =>
+    Response.json({ colors: { home: null, away: null } }),
+  playerColors: (nickname: string) => Response | Promise<Response> = () =>
+    Response.json({ colors: { home: null, away: null } }),
 ) {
   const realFetch = globalThis.fetch;
   const requests: {
@@ -816,11 +864,26 @@ function fakeGamesServer(
     body: unknown;
   }[] = [];
   const waits: { after: number; signal: AbortSignal }[] = [];
+  const colorRequests: { method: string; body: unknown }[] = [];
+  /** Each player whose colours were asked for, by the nickname asked with. */
+  const playerColorRequests: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith(LOCAL_ACCOUNTS_SERVER)) return realFetch(input, init);
     const method = init?.method ?? "GET";
     const path = url.slice(LOCAL_ACCOUNTS_SERVER.length);
+    if (path === "/colors") {
+      const body =
+        init?.body === undefined ? undefined : JSON.parse(String(init.body));
+      colorRequests.push({ method, body });
+      return colors(method, body);
+    }
+    const theirs = /^\/players\/([^/]+)\/colors$/.exec(path);
+    if (theirs) {
+      const nickname = decodeURIComponent(theirs[1]!);
+      playerColorRequests.push(nickname);
+      return playerColors(nickname);
+    }
     const after = /^\/games\?after=(\d+)$/.exec(path);
     if (after) waits.push({ after: Number(after[1]), signal: init!.signal! });
     else {
@@ -845,6 +908,8 @@ function fakeGamesServer(
   return {
     requests,
     waits,
+    colorRequests,
+    playerColorRequests,
     restore: () => (globalThis.fetch = realFetch),
   };
 }
@@ -861,8 +926,8 @@ const BOBS_GAME = {
   outcome: null,
   you: 0,
   players: [
-    { seat: 0, nickname: "Ada_99", team: "orcs" },
-    { seat: 1, nickname: "Bob-the-Brave", team: null },
+    { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
+    { seat: 1, nickname: "Bob-the-Brave", team: null, color: null },
   ],
 };
 
@@ -880,8 +945,8 @@ async function openTeamPicker(
           ...BOBS_GAME,
           id: "g-3",
           players: [
-            { seat: 0, nickname: "Ada_99", team: "orcs" },
-            { seat: 1, nickname: "Cyrano", team: null },
+            { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
+            { seat: 1, nickname: "Cyrano", team: null, color: null },
           ],
         },
       ],
@@ -903,6 +968,73 @@ async function openTeamPicker(
   await settle();
   return server;
 }
+
+test("startApp: a new game's team picker, and a rematch's, dress you in your home pick and the opponent in their away pick, asked of the server; one that can't say leaves them in the away side's first - told you're signed out, it forgets you; a random opponent's dresses you in your home pick", async () => {
+  const tints = () =>
+    [".select-team-avatar.left", ".select-team-avatar.right"].map((selector) =>
+      top()
+        .querySelector<HTMLElement>(selector)!
+        .style.getPropertyValue("--team-colour"),
+    );
+  let theirs: () => Response = () =>
+    Response.json({ colors: { home: "Cyan", away: "Green" } });
+  const ADAS = { colors: { home: "Cyan", away: null } };
+  let answerAda: ((response: Response) => void) | null = null;
+  let adaAsked = 0;
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    // Ada's own, asked for as she signs in: the first time, slow.
+    () =>
+      ++adaAsked === 1
+        ? new Promise((resolve) => (answerAda = resolve))
+        : Response.json(ADAS),
+    () => theirs(),
+  );
+  const ada = { id: "id-1", nickname: "Ada_99" };
+  try {
+    // The picker waits for Ada's own colours.
+    await startSignedIn("?screen=new-game&opponent=Bob-the-Brave", ada);
+    await settle();
+    ok(!document.querySelector(".select-team-screen"), "waiting for Ada's");
+    answerAda!(Response.json(ADAS));
+    await settle();
+    deepEqual(tints(), ["rgb(0, 225, 200)", "rgb(60, 150, 0)"]);
+
+    await startSignedIn("?screen=rematch&id=g-1&opponent=Bob-the-Brave", ada);
+    await settle();
+    deepEqual(tints(), ["rgb(0, 225, 200)", "rgb(60, 150, 0)"]);
+    deepEqual(server.playerColorRequests, ["Bob-the-Brave", "Bob-the-Brave"]);
+
+    // Finding a random opponent, Ada's seat isn't known yet: she's in her
+    // primary colour, her home pick, and the opponent unknown - and no one's
+    // colours are asked for.
+    await startSignedIn("?screen=random-opponent", ada);
+    await settle();
+    deepEqual(tints(), ["rgb(0, 225, 200)", ""]);
+    deepEqual(server.playerColorRequests, ["Bob-the-Brave", "Bob-the-Brave"]);
+
+    theirs = () => new Response("down", { status: 503 });
+    await startSignedIn("?screen=new-game&opponent=Bob-the-Brave", ada);
+    await settle();
+    deepEqual(tints(), ["rgb(0, 225, 200)", "rgb(234, 50, 50)"]);
+    ok(localStorage.getItem(PLAYER_KEY), "still signed in");
+
+    theirs = () =>
+      Response.json(
+        { error: "not-signed-in", message: "Not logged in." },
+        { status: 401 },
+      );
+    await startSignedIn("?screen=new-game&opponent=Bob-the-Brave", ada);
+    await settle();
+    deepEqual(tints(), ["rgb(45, 130, 200)", "rgb(234, 50, 50)"]);
+    equal(localStorage.getItem(PLAYER_KEY), null);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
 
 test("startApp: Go opens the team picker for the player found, with civs.xml's teams and how many games you have with them; Create! starts the game behind Creating, then goes back to your games", async () => {
   mock.method(Math, "random", () => 0);
@@ -979,8 +1111,8 @@ const MATCHED_GAME = {
   winner: null,
   you: 1,
   players: [
-    { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
-    { seat: 1, nickname: "Ada_99", team: "humans" },
+    { seat: 0, nickname: "Bob-the-Brave", team: "orcs", color: null },
+    { seat: 1, nickname: "Ada_99", team: "humans", color: null },
   ],
 };
 
@@ -989,7 +1121,7 @@ const WAITING_GAME = {
   ...MATCHED_GAME,
   id: "g-10",
   you: 0,
-  players: [{ seat: 0, nickname: "Ada_99", team: "humans" }],
+  players: [{ seat: 0, nickname: "Ada_99", team: "humans", color: null }],
 };
 
 /** Signed in on your games, through Create Game and Random Opponent to the team picker; `found` answers Search!, and `one` a fetch of a game. */
@@ -1079,6 +1211,451 @@ test("startApp: Quick Game opens the random opponent's team picker straight over
     deepEqual(frame(), [`games "Ada_99's Games"`]);
   } finally {
     server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+/** Stands in for the swatch art, which Uniform Colors tints: it loads. */
+const swatchArt = () =>
+  mockImages({
+    "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png": { w: 50, h: 50 },
+  });
+
+/** Uniform Colors' swatch for `name` on `side`'s row (0 home, 1 away), and whether it's lit. */
+const swatch = (side: number, name: string) =>
+  top().querySelector<HTMLElement>(
+    `.customize-color-row[data-row="${side}"] .customize-swatch[aria-label="${name}"]`,
+  )!;
+const lit = (side: number, name: string) =>
+  swatch(side, name).getAttribute("aria-checked") === "true";
+
+test("startApp: Customize opens from the home screen, the theme playing on; signed in, Uniform Color opens Uniform Colors behind Loading..., lit from the picks the server keeps, and a pick is kept there - nowhere in the browser; back goes back each step", async () => {
+  const restoreImages = swatchArt();
+  let answerLoad!: (response: Response) => void;
+  let loads = 0;
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    (method, body) =>
+      method === "PUT"
+        ? Response.json({ colors: body })
+        : // The first ask is the one signing in makes; the second, Uniform
+          // Colors' own.
+          ++loads === 1
+          ? Response.json({ colors: { home: null, away: null } })
+          : new Promise<Response>((resolve) => (answerLoad = resolve)),
+  );
+  try {
+    await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+    sounds.length = 0;
+    (top().querySelector("[data-action=customize]") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), ["home (covered)", 'customize "[Customize]"']);
+    equal(location.search, "?screen=customize");
+    // The original's storeButtonPressed leaves the title theme playing.
+    ok(
+      !sounds.some(
+        ({ file, stopped }) =>
+          file.endsWith("Mx_Title_Theme_v4.mp3") && stopped,
+      ),
+    );
+
+    (top().querySelectorAll(".customize-section")[2] as HTMLElement).click();
+    await settle();
+    ok(loadingShown(), "the indicator is up while it asks");
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Loading...]",
+    );
+    answerLoad(Response.json({ colors: { home: "Cyan", away: null } }));
+    await settle();
+    ok(!loadingShown());
+    deepEqual(frame(), [
+      "home (covered)",
+      'customize "[Customize]" (covered)',
+      'customize "Uniform Colors"',
+    ]);
+    equal(location.search, "?screen=customize&section=color");
+    ok(lit(0, "Cyan") && lit(1, "Red"), "the server's picks");
+
+    swatch(1, "Green").click();
+    await settle();
+    ok(lit(1, "Green"));
+    deepEqual(server.colorRequests, [
+      { method: "GET", body: undefined },
+      { method: "GET", body: undefined },
+      { method: "PUT", body: { home: "Cyan", away: "Green" } },
+    ]);
+    deepEqual(
+      Object.keys(localStorage).filter(
+        (key) => !key.includes("player") && !key.includes("tokens"),
+      ),
+      [],
+      "nothing kept in the browser",
+    );
+
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
+    await settle();
+    deepEqual(frame(), ["home (covered)", 'customize "[Customize]"']);
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
+    await settle();
+    deepEqual(frame(), ["home"]);
+  } finally {
+    server.restore();
+    restoreImages();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Customize, signed out, brings up the sign-in window straight away, then opens it; a sign-in that doesn't work out says so on the home screen, and doesn't", async () => {
+  const server = fakeGamesServer(() => Response.json({ games: [] }));
+  const customize = () =>
+    (top().querySelector("[data-action=customize]") as HTMLElement).click();
+  const blocked = fakeSignIn({ blocked: true });
+  try {
+    await startSignedIn("", null);
+    customize();
+    equal(blocked.opens(), 1, "in the press itself");
+    await settle();
+    deepEqual(frame(), ["home"]);
+    ok(top().querySelector(".toast")!.classList.contains("visible"));
+  } finally {
+    blocked.restore();
+  }
+  const signIn = fakeSignIn();
+  try {
+    sounds.length = 0;
+    customize();
+    await settle();
+    deepEqual(frame(), ["home"], "not until they've signed in");
+    await signIn.finish();
+    await settle();
+    await settle();
+    equal(signIn.opens(), 1);
+    deepEqual(frame(), ["home (covered)", 'customize "[Customize]"']);
+    equal(location.search, "?screen=customize");
+  } finally {
+    signIn.restore();
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: signed out, neither of Customize's addresses opens it, nor does going forward to it after logging out: the home screen's in its place", async () => {
+  for (const search of [
+    "?screen=customize",
+    "?screen=customize&section=color",
+  ]) {
+    await startSignedIn(search, null);
+    deepEqual(frame(), ["home"], search);
+    equal(location.search, "", search);
+  }
+
+  // Opened, back out of, and logged out: Customize is still ahead in the
+  // browser's history.
+  const server = fakeGamesServer(() => Response.json({ games: [] }));
+  try {
+    const stack = await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+    await stack.push({ screen: "settings" });
+    await stack.push({ screen: "customize", section: null });
+    await settle();
+    equal(frame().at(-1), 'customize "[Customize]"');
+    await stack.back();
+    await settle();
+    (top().querySelector("[data-action=log-out]") as HTMLElement).click();
+    window.history.forward();
+    await settle();
+    ok(!document.querySelector(".customize-screen"), "signed out");
+    equal(frame().at(-1), "home");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: the server saying you're signed out on Uniform Colors leaves the sections behind it, whose Uniform Color signs in first; one that doesn't work out says so there", async () => {
+  const restoreImages = swatchArt();
+  let signedOut = false;
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    () =>
+      signedOut
+        ? Response.json({ error: "x", message: "x" }, { status: 401 })
+        : Response.json({ colors: { home: null, away: null } }),
+  );
+  const uniformColor = () =>
+    (top().querySelectorAll(".customize-section")[2] as HTMLElement).click();
+  const blocked = fakeSignIn({ blocked: true });
+  try {
+    await startSignedIn("?screen=customize", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    signedOut = true;
+    uniformColor();
+    await settle();
+    equal(
+      top().querySelector(".toast")!.textContent,
+      "Failed to load the customize screen: Not logged in.",
+    );
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
+    await settle();
+    uniformColor();
+    await settle();
+    equal(blocked.opens(), 1);
+    deepEqual(frame(), ['customize "[Customize]"']);
+    ok(top().querySelector(".toast")!.classList.contains("visible"));
+  } finally {
+    blocked.restore();
+  }
+  signedOut = false;
+  const signIn = fakeSignIn();
+  try {
+    uniformColor();
+    await signIn.finish();
+    await settle();
+    await settle();
+    equal(signIn.opens(), 1);
+    deepEqual(frame(), [
+      'customize "[Customize]" (covered)',
+      'customize "Uniform Colors"',
+    ]);
+    ok(lit(0, "Blue") && lit(1, "Red"), "no picks yet");
+  } finally {
+    signIn.restore();
+    server.restore();
+    restoreImages();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Customize Your Team opens Customize over your games, whose back goes back to them", async () => {
+  const server = fakeGamesServer(() => Response.json({ games: [BOBS_GAME] }));
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    (top().querySelector(".games-customize") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      'customize "[Customize]"',
+    ]);
+    equal(location.search, "?screen=customize");
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Uniform Colors' address opens it, its back going up to the sections; with no swatch art it says why", async () => {
+  // No image loads.
+  const restoreImages = mockImages({});
+  const server = fakeGamesServer(() => Response.json({ games: [] }));
+  try {
+    await startSignedIn("?screen=customize&section=color", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+  } finally {
+    restoreImages();
+  }
+  try {
+    deepEqual(frame(), ['customize "Uniform Colors"']);
+    equal(
+      top().querySelector(".toast")!.textContent,
+      "Failed to load the customize screen: swatch art not found: HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
+    );
+    (
+      top().querySelector(".customize-screen .navbar-back") as HTMLElement
+    ).click();
+    await settle();
+    deepEqual(frame(), ['customize "[Customize]"']);
+    equal(location.search, "?screen=customize");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Uniform Colors whose picks the server won't give says why; one that won't keep a pick says why and goes back to the picks it kept - told you're signed out, either way it forgets you, and the picks it knew", async () => {
+  for (const [status, message, signedOut] of [
+    [500, "Failed to connect to the server.\nPlease try again later.", false],
+    [401, "Not logged in.", true],
+  ] as const) {
+    // Fetching the picks.
+    const restoreImages = swatchArt();
+    let refuse: number | null = null;
+    const server = fakeGamesServer(
+      () => Response.json({ games: [] }),
+      undefined,
+      () =>
+        refuse !== null
+          ? Response.json({ error: "x", message: "x" }, { status: refuse })
+          : Response.json({ colors: { home: "Cyan", away: null } }),
+    );
+    try {
+      const stack = await startSignedIn("?screen=customize", {
+        id: "id-1",
+        nickname: "Ada_99",
+      });
+      refuse = status;
+      await stack.push({ screen: "customize", section: "color" });
+      await settle();
+      equal(
+        top().querySelector(".toast")!.textContent,
+        `Failed to load the customize screen: ${message}`,
+      );
+      equal(localStorage.getItem(PLAYER_KEY) === null, signedOut, message);
+      // The avatar on their games says which picks are known: signed in
+      // again, with the picks not to be had, none are.
+      if (signedOut) {
+        refuse = 500;
+        await signInAgain(stack);
+      } else {
+        await stack.push({ screen: "games" });
+        await settle();
+      }
+      equal(ownAvatar(), signedOut ? BLUE : CYAN, message);
+
+      // Keeping a pick.
+      clearStorage();
+      refuse = null;
+      await startSignedIn("?screen=customize&section=color", {
+        id: "id-1",
+        nickname: "Ada_99",
+      });
+      refuse = status;
+      swatch(0, "Blue").click();
+      await settle();
+      equal(top().querySelector(".toast")!.textContent, message);
+      ok(lit(0, "Cyan"), "back to the kept pick");
+      equal(localStorage.getItem(PLAYER_KEY) === null, signedOut, message);
+    } finally {
+      server.restore();
+      restoreImages();
+    }
+    clearStorage();
+  }
+  setSearch("");
+});
+
+/** A challenge board's route. */
+const CHALLENGE = {
+  screen: "board",
+  pack: "meet-the-council",
+  puzzle: "challenge001",
+} as const;
+
+/** The colour the player's own avatar on the games list wears. */
+const ownAvatar = () =>
+  top()
+    .querySelector<HTMLElement>(".games-screen .games-avatar")!
+    .style.getPropertyValue("--team-colour");
+const BLUE = "rgb(45, 130, 200)";
+const CYAN = "rgb(0, 225, 200)";
+
+/** Ada, signed out, signs in again from the home screen's Play, which opens her games. */
+async function signInAgain(stack: ScreenStack) {
+  if (!top().classList.contains("home-screen")) {
+    await stack.push({ screen: "home" });
+    await settle();
+  }
+  const signIn = fakeSignIn();
+  try {
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    await signIn.finish();
+    while (!top().classList.contains("games-screen")) await settle();
+    await settle();
+  } finally {
+    signIn.restore();
+  }
+}
+
+test("startApp: a challenge's board is never dressed in the player's picks - signed in or out, it's left in the defaults, blue against red", async () => {
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    () => Response.json({ colors: { home: "Cyan", away: "Green" } }),
+  );
+  const ADA = { id: "id-1", nickname: "Ada_99" };
+  try {
+    for (const player of [ADA, null]) {
+      const stack = await startSignedIn("?screen=games", player);
+      await settle();
+      if (player) equal(ownAvatar(), CYAN, "the picks are known");
+      void stack.push(CHALLENGE);
+      await settle();
+      const game = games.at(-1)!;
+      game.load();
+      await settle();
+      equal(game.options.puzzleId, CHALLENGE.puzzle);
+      equal(game.options.colors, undefined);
+      await stack.back();
+      await settle();
+    }
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: your avatar wears the picks Uniform Colors fetched, and one it's just kept, back on your games", async () => {
+  const restoreImages = swatchArt();
+  let home: string | null = null;
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    (method, body) =>
+      Response.json({
+        colors: method === "PUT" ? body : { home, away: null },
+      }),
+  );
+  try {
+    const stack = await startSignedIn("?screen=games", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    await settle();
+    equal(ownAvatar(), BLUE, "none picked");
+
+    // Changed somewhere else since signing in.
+    home = "Cyan";
+    await stack.push({ screen: "customize", section: "color" });
+    await settle();
+    await stack.back();
+    await settle();
+    equal(ownAvatar(), CYAN);
+
+    await stack.push({ screen: "customize", section: "color" });
+    await settle();
+    swatch(0, "Blue").click();
+    await settle();
+    await stack.back();
+    await settle();
+    equal(ownAvatar(), BLUE);
+  } finally {
+    server.restore();
+    restoreImages();
   }
   clearStorage();
   setSearch("");
@@ -1254,6 +1831,50 @@ test("startApp: your games come from the games server behind Retrieving Games, e
   setSearch("");
 });
 
+test("startApp: your games wait for your colours, asked for as you signed in: your avatar wears your home pick, and each opponent's theirs for their seat", async () => {
+  let answerColors!: (response: Response) => void;
+  const server = fakeGamesServer(
+    () =>
+      Response.json({
+        games: [
+          {
+            ...BOBS_GAME,
+            players: [
+              { seat: 0, nickname: "Ada_99", team: "orcs", color: "Cyan" },
+              {
+                seat: 1,
+                nickname: "Bob-the-Brave",
+                team: null,
+                color: "Green",
+              },
+            ],
+          },
+        ],
+      }),
+    undefined,
+    () => new Promise((resolve) => (answerColors = resolve)),
+  );
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    ok(loadingShown(), "still waiting on the colours");
+    ok(!top().querySelector(".games-game"));
+    answerColors(Response.json({ colors: { home: "Cyan", away: "Green" } }));
+    await settle();
+  } finally {
+    server.restore();
+  }
+  ok(!loadingShown());
+  const tint = (selector: string) =>
+    top()
+      .querySelector<HTMLElement>(selector)!
+      .style.getPropertyValue("--team-colour");
+  equal(tint(".games-avatar"), "rgb(0, 225, 200)");
+  equal(tint(".games-opponent-avatar"), "rgb(60, 150, 0)");
+  clearStorage();
+  setSearch("");
+});
+
 test("startApp: your games that can't be fetched say so on the games screen; told you're signed out, it says that and forgets you", async () => {
   const cases: [() => Response, string, boolean][] = [
     [
@@ -1358,6 +1979,7 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       opponentCivName: undefined,
       playerName: "Ada_99",
       opponentName: "Bob-the-Brave",
+      colors: [null, null],
       tiles: ADAS_TILES,
       lastTurn: null,
       yourTurn: true,
@@ -1637,9 +2259,11 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     you: 1,
     turn: 1,
     turnCount: 4,
+    // Listed away first, to show it's by seat: Bob's home pick, Cyan, and
+    // Ada's away pick, Green.
     players: [
-      { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
-      { seat: 1, nickname: "Ada_99", team: "humans" },
+      { seat: 1, nickname: "Ada_99", team: "humans", color: "Green" },
+      { seat: 0, nickname: "Bob-the-Brave", team: "orcs", color: "Cyan" },
     ],
   };
   const server = fakeGamesServer((method, url) =>
@@ -1666,7 +2290,7 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     equal(typeof nextGame, "function");
     equal(typeof rematch, "function");
     // Away, on the right, against Bob's orcs, his last turn played back:
-    // four turns in, so this is the fifth.
+    // four turns in, so this is the fifth. Each side in its player's pick.
     deepEqual(options, {
       matchBoard: 2,
       player: 1,
@@ -1674,6 +2298,7 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
       opponentCivName: "orcs",
       playerName: "Ada_99",
       opponentName: "Bob-the-Brave",
+      colors: ["Cyan", "Green"],
       tiles: ADAS_TILES,
       lastTurn: LAST_TURN,
       yourTurn: true,
@@ -1715,8 +2340,8 @@ const WAITING_ON_BOB = {
   turn: 0,
   turnCount: 1,
   players: [
-    { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
-    { seat: 1, nickname: "Ada_99", team: "humans" },
+    { seat: 0, nickname: "Bob-the-Brave", team: "orcs", color: null },
+    { seat: 1, nickname: "Ada_99", team: "humans", color: null },
   ],
 };
 /** The same game opened again once Bob's had his turn: hers, with his to play back. */
@@ -1817,7 +2442,8 @@ test("startApp: signing in starts the watch on the player's games; Log Out stops
       (top().querySelector("[data-action=login]") as HTMLElement).click();
       await signIn.finish();
       while (
-        top().querySelector(".settings-title")!.textContent === "Settings"
+        top().querySelector(".settings-screen .navbar-title")!.textContent ===
+        "Settings"
       ) {
         await settle();
       }
@@ -2131,7 +2757,10 @@ test("startApp: a finished game's Rematch, from your games, opens the team picke
     // Left for the picker: its win/lose theme stops.
     equal(game.hides, 1);
     equal(location.search, "?screen=rematch&id=g-1&opponent=Bob-the-Brave");
-    equal(top().querySelector(".select-team-title")!.textContent, "Rematch");
+    equal(
+      top().querySelector(".select-team-screen .navbar-title")!.textContent,
+      "Rematch",
+    );
     equal(top().querySelector(".select-team-create")!.textContent, "Rematch!");
     // The finished game isn't an active one.
     equal(
@@ -2397,8 +3026,8 @@ test("startApp: your games list shows the player's games as they change while it
     ...BOBS_GAME,
     id: "g-2",
     players: [
-      { seat: 0, nickname: "Ada_99", team: "orcs" },
-      { seat: 1, nickname: "Cyrano", team: null },
+      { seat: 0, nickname: "Ada_99", team: "orcs", color: null },
+      { seat: 1, nickname: "Cyrano", team: null, color: null },
     ],
   };
   const server = fakeGamesServer(
@@ -2456,7 +3085,7 @@ test("startApp: your games list shows the player's games as they change while it
     equal(board.changes, 1, "the board that's gone isn't");
 
     // Gone: no more.
-    (list.querySelector(".games-back") as HTMLElement).click();
+    (list.querySelector(".games-screen .navbar-back") as HTMLElement).click();
     await settle();
     deepEqual(frame(), ["home"]);
     watch.send([BOBS_GAME], 4);
@@ -2476,8 +3105,8 @@ const BOBS_INVITATION = {
   you: 1,
   turn: 1,
   players: [
-    { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
-    { seat: 1, nickname: "Ada_99", team: null },
+    { seat: 0, nickname: "Bob-the-Brave", team: "orcs", color: "Cyan" },
+    { seat: 1, nickname: "Ada_99", team: null, color: "Green" },
   ],
 };
 
@@ -2864,7 +3493,21 @@ test("startApp: an invitation's row opens the team picker to answer it, with the
       'new-game "Bob-the-Brave has invited you to play"',
     ]);
     equal(location.search, "?screen=invitation&id=g-1");
-    equal(top().querySelector(".select-team-title")!.textContent, "Invitation");
+    equal(
+      top().querySelector(".select-team-screen .navbar-title")!.textContent,
+      "Invitation",
+    );
+    // Ada answers in her away pick, Green; Bob invited her in his home
+    // pick, Cyan.
+    deepEqual(
+      [".select-team-avatar.left", ".select-team-avatar.right"].map(
+        (selector) =>
+          top()
+            .querySelector<HTMLElement>(selector)!
+            .style.getPropertyValue("--team-colour"),
+      ),
+      ["rgb(60, 150, 0)", "rgb(0, 225, 200)"],
+    );
     equal(
       top().querySelector(".select-team-current-games")!.textContent,
       "You have no other active games with Bob-the-Brave.",
@@ -2966,6 +3609,14 @@ test("startApp: an invitation's address opens the team picker for it; a game tha
         ? Response.json({ games: [] })
         : new Response("", { status: 404 }),
   );
+  // Every address asked for, to see the picker load the palettes it tints
+  // the avatars from.
+  const asked: string[] = [];
+  const serverFetch = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    asked.push(String(input));
+    return serverFetch(input, init);
+  }) as typeof fetch;
   try {
     await startSignedIn("?screen=invitation&id=g-1", {
       id: "id-1",
@@ -2973,6 +3624,7 @@ test("startApp: an invitation's address opens the team picker for it; a game tha
     });
     await settle();
     deepEqual(frame(), ['new-game "Bob-the-Brave has invited you to play"']);
+    ok(asked.includes("HeroAcademySteam/data/PlayerColors.xml"));
 
     // Already answered: Ada has a team and tiles now.
     one = { game: BOBS_GAME, tiles: ADAS_TILES };
@@ -2983,6 +3635,7 @@ test("startApp: an invitation's address opens the team picker for it; a game tha
     await settle();
     deepEqual(frame(), [`games "Ada_99's Games"`]);
   } finally {
+    globalThis.fetch = serverFetch;
     server.restore();
   }
   await startSignedIn("?screen=invitation&id=g-1", null);
@@ -2991,26 +3644,29 @@ test("startApp: an invitation's address opens the team picker for it; a game tha
   setSearch("");
 });
 
-test("startApp: your games can't be shown without civs.xml's teams", async () => {
-  restoreFetch();
-  restoreFetch = mockFetch((url) =>
-    url.endsWith("civs.xml")
-      ? { status: 404 }
-      : (ROUTES as Record<string, (typeof ROUTES)[keyof typeof ROUTES]>)[url],
-  );
-  try {
-    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
-    await settle();
-  } finally {
+test("startApp: your games can't be shown without civs.xml's teams, or PlayerColors.xml's colours", async () => {
+  for (const missing of ["civs.xml", "PlayerColors.xml"]) {
     restoreFetch();
-    restoreFetch = mockFetch(ROUTES);
+    restoreFetch = mockFetch((url) =>
+      url.endsWith(missing)
+        ? { status: 404 }
+        : (ROUTES as Record<string, (typeof ROUTES)[keyof typeof ROUTES]>)[url],
+    );
+    try {
+      await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+      await settle();
+    } finally {
+      restoreFetch();
+      restoreFetch = mockFetch(ROUTES);
+    }
+    equal(
+      top().querySelector(".toast")!.textContent,
+      "Failed to retrieve games. Please try again later.",
+      missing,
+    );
+    ok(top().querySelector(".games-first-game"), "the list is as it was");
+    clearStorage();
   }
-  equal(
-    top().querySelector(".toast")!.textContent,
-    "Failed to retrieve games. Please try again later.",
-  );
-  ok(top().querySelector(".games-first-game"), "the list is as it was");
-  clearStorage();
   setSearch("");
 });
 
@@ -3034,7 +3690,9 @@ test("startApp: Create! that the server refuses says why and stays on the picker
   ok(top().classList.contains("select-team-screen"));
   ok(localStorage.getItem(PLAYER_KEY));
   // Its back goes back to Create Game.
-  (top().querySelector(".select-team-back") as HTMLElement).click();
+  (
+    top().querySelector(".select-team-screen .navbar-back") as HTMLElement
+  ).click();
   await settle();
   ok(top().classList.contains("create-game-screen"));
 
@@ -3079,8 +3737,17 @@ test("startApp: Create Game's address, signed out, opens the home screen in its 
   setSearch("");
 });
 
-test("startApp: Log Out in settings signs this browser out, so Play brings up the sign-in window again", async () => {
-  await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+test("startApp: Log Out in settings signs this browser out, so Play brings up the sign-in window again, and forgets your colours", async () => {
+  const server = fakeGamesServer(
+    () => Response.json({ games: [] }),
+    undefined,
+    () =>
+      server.colorRequests.length === 1
+        ? Response.json({ colors: { home: "Cyan", away: null } })
+        : Response.json({ error: "x", message: "x" }, { status: 500 }),
+  );
+  const stack = await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+  equal(server.colorRequests.length, 1, "the picks are known");
   localStorage.setItem(
     TOKENS_KEY,
     JSON.stringify({ access: "at-1", refresh: "rt-1", expiresAt: 1 }),
@@ -3095,7 +3762,7 @@ test("startApp: Log Out in settings signs this browser out, so Play brings up th
   equal(localStorage.getItem(PLAYER_KEY), null);
   equal(localStorage.getItem(TOKENS_KEY), null);
 
-  (top().querySelector(".settings-back") as HTMLElement).click();
+  (top().querySelector(".settings-screen .navbar-back") as HTMLElement).click();
   await settle();
   const signIn = fakeSignIn({ blocked: true });
   (top().querySelector("[data-action=play]") as HTMLElement).click();
@@ -3103,6 +3770,13 @@ test("startApp: Log Out in settings signs this browser out, so Play brings up th
   signIn.restore();
   equal(signIn.opens(), 1);
   deepEqual(frame(), ["home"]);
+
+  // Signed in again, with the picks not to be had: the old ones are gone.
+  await signInAgain(stack);
+  equal(server.colorRequests.length, 2);
+  equal(ownAvatar(), BLUE);
+  server.restore();
+  clearStorage();
   setSearch("");
 });
 

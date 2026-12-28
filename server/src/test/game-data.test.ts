@@ -8,6 +8,7 @@ import {
   CIVS_FILE,
   DATABASE_FILE,
   GAMEBOARDS_FILE,
+  PLAYER_COLORS_FILE,
   SETTINGS_FILE,
   readGameData,
 } from "../game-data.js";
@@ -36,12 +37,23 @@ describe("readGameData", () => {
        <entity name="bamboo"><Type>unit</Type></entity>
      </database>`;
 
-  /** A repo root holding just these four files. */
+  const PLAYER_COLORS = `<PlayerColors>
+       <home>
+         <color name="Blue" red="45" green="130" blue="200"/>
+         <!-- <color name="Gold" red="1" green="2" blue="3"/> -->
+         <color  name="Cyan" red="0" green="225" blue="200"/>
+       </home>
+       <away><color name="Red" red="234" green="50" blue="50"/></away>
+       <SKU>HA_UNIFORM_COLORS</SKU>
+     </PlayerColors>`;
+
+  /** A repo root holding just these five files. */
   async function repoWith(
     civs: string,
     gameboards: string,
     settings = SETTINGS,
     database = DATABASE,
+    playerColors = PLAYER_COLORS,
   ): Promise<URL> {
     const dir = await mkdtemp(join(root, "repo-"));
     for (const [file, text] of [
@@ -49,6 +61,7 @@ describe("readGameData", () => {
       [GAMEBOARDS_FILE, gameboards],
       [SETTINGS_FILE, settings],
       [DATABASE_FILE, database],
+      [PLAYER_COLORS_FILE, playerColors],
     ]) {
       await mkdir(join(dir, file, ".."), { recursive: true });
       await writeFile(join(dir, file), text);
@@ -65,6 +78,10 @@ describe("readGameData", () => {
       boards: 7,
       useVictoryHealthPool: true,
       initialUnitWeighting: 3,
+      colors: {
+        home: ["Blue", "Purple", "Magenta", "Cyan", "Black"],
+        away: ["Red", "Green", "Yellow", "Orange", "White"],
+      },
     });
     // The units an opening rack is forced to hold: every hero, and bamboo
     // (which the deal itself leaves out), but no gear, buff or power.
@@ -138,6 +155,8 @@ describe("readGameData", () => {
       useVictoryHealthPool: true,
       // Not said: 3, as the original takes it.
       initialUnitWeighting: 3,
+      // Each side's colours in order, leaving out commented-out ones.
+      colors: { home: ["Blue", "Cyan"], away: ["Red"] },
     });
     // Each entity by its flags, leaving out commented-out ones.
     assert.deepEqual([...keepsPlayerInGame], ["knight"]);
@@ -184,6 +203,19 @@ describe("readGameData", () => {
       ),
     );
     assert.equal(initialUnitWeighting, 2);
+  });
+
+  it("reads a PlayerColors.xml with a side missing as having no colours there", async () => {
+    const { colors } = await readGameData(
+      await repoWith(
+        "<civs/>",
+        "<gameboards/>",
+        undefined,
+        undefined,
+        `<PlayerColors><home><color name="Blue"/></home></PlayerColors>`,
+      ),
+    );
+    assert.deepEqual(colors, { home: ["Blue"], away: [] });
   });
 
   it("refuses a settings.xml with no rack width", async () => {

@@ -109,6 +109,28 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/PuzzleMarker-Locked-hd.png",
     "HeroAcademySteam/data/UI/Button-178-MainMenuFancy-hd.png",
     "HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png",
+    # The Customize screens (index.html's .customize-* rules and
+    # client/src/customize.ts): the shop exterior the section
+    # menu sits on and its buttons' glow (they're the home screen's
+    # Button-178-MainMenu, above), then the color-selector interior,
+    # its swatch frame + tintable fill, the box grouping the unlockable
+    # four, the radio sockets under each swatch, and the panel's own
+    # heading chrome (shirt glyph, "bought" stamp, rule).
+    "HeroAcademySteam/data/UI/GiftShopScreen.jpg",
+    "HeroAcademySteam/data/UI/Button-178-MainMenuGlow-hd.png",
+    "HeroAcademySteam/data/UI/Avatar-ColorSelector-hd.jpg",
+    "HeroAcademySteam/data/UI/ColorSwatch-hd.png",
+    "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
+    # The default avatar on that screen's card - AvatarPacks.xml's
+    # always-unlocked Council pack leads with it. Just the one file: there
+    # is no avatar picker yet, so the other 281 stay closed.
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0.jpg",
+    "HeroAcademySteam/data/UI/ColorBox-hd.png",
+    "HeroAcademySteam/data/UI/Socket-Empty-hd.png",
+    "HeroAcademySteam/data/UI/Socket-Filled-hd.png",
+    "HeroAcademySteam/data/UI/SymbolColor-hd.png",
+    "HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
+    "HeroAcademySteam/data/UI/TextDivider-hd.png",
     "HeroAcademySteam/data/UI_BackButton-hd.png",
     "HeroAcademySteam/data/UI_HelpButton-hd.png",
     # The board screen's dialog box (index.html): the game's own
@@ -144,8 +166,8 @@ ALLOWED_STEAM_DATA_FILES = {
     # .settings-button).
     "HeroAcademySteam/data/UI/Button-215-hd.png",
     "HeroAcademySteam/data/UI/Button-215-Glow-hd.png",
-    # The games and settings screens' side rails (index.html's .games-rail
-    # and .settings-rail). Their header is HeaderBar-hd.png, above.
+    # The side rails of the screens with a bar (index.html's .navbar-rail).
+    # Its header is HeaderBar-hd.png, above.
     "HeroAcademySteam/data/UI/HeaderSiderBar-hd.png",
     # The games list (index.html's .games-list): its rows' art for each
     # shape and section, their pressed glows and dividers, the sections'

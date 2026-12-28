@@ -40,7 +40,9 @@ const nameOf = (route: Route) =>
               ? `${route.screen} ${route.id}`
               : route.screen === "rematch"
                 ? `rematch of ${route.id}`
-                : (route.pack ?? "menu");
+                : route.screen === "customize"
+                  ? `customize ${route.section ?? "menu"}`
+                  : (route.pack ?? "menu");
 
 /** Records what the stack asks of the browser's history. */
 class FakeHistory implements StackHistory {

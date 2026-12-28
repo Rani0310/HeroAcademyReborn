@@ -226,6 +226,17 @@ export const MIGRATIONS: readonly string[] = [
   // they've opened it (seenEnding). Games that ended before this have no
   // one still to see them.
   `ALTER TABLE game_players ADD COLUMN notify boolean NOT NULL DEFAULT false;`,
+  // 18: what each player has picked on the game's Customize screen, a row
+  // once they've picked anything: so far their uniform colours out of
+  // PlayerColors.xml, the one they wear at home (in seat 0) and the one
+  // away (in seat 1), each by its name ("Cyan"). No row, or null, is the
+  // palette's first, the colour every player starts with. Kept apart from
+  // their account, which is who they are and how they sign in.
+  `CREATE TABLE player_customization (
+     account_id text PRIMARY KEY REFERENCES accounts (id),
+     home_color text,
+     away_color text
+   );`,
 ];
 
 /**

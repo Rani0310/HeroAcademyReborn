@@ -672,3 +672,362 @@ test("LICENSE is the GNU AGPL v3's own text, unchanged - what GitHub matches to 
     "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
   );
 });
+
+test("the games, Settings, Create Game, New Game and Customize screens have the one bar between them - its title, back and news, and the rails", () => {
+  const css = indexCss();
+  /** A calc() of numbers and --u, in design pixels. */
+  const pixels = (selector: string, property: string) => {
+    const value = css(selector, property);
+    if (/^0(px)?$/.test(value)) return 0;
+    const sum = value.match(/^calc\(([\d\s()+*/-]+) \* var\(--u\)\)$/);
+    ok(sum, `${selector}'s ${property}: ${value}`);
+    return Number(new Function(`return ${sum![1]}`)());
+  };
+  const frame = (selector: string) =>
+    ["left", "top", "width", "height"].map((side) => pixels(selector, side));
+  const file = (selector: string) =>
+    css(selector, "background-image").match(/^url\("(.+)"\)$/)![1]!;
+
+  const index = parseRoot("index.html");
+  for (const screen of [
+    "games",
+    "settings",
+    "create-game",
+    "select-team",
+    "customize",
+  ]) {
+    const { content } = index.querySelector<HTMLTemplateElement>(
+      `#${screen}-template`,
+    )!;
+    const count = (selector: string) =>
+      content.querySelectorAll(selector).length;
+    equal(count(".navbar"), 1, screen);
+    equal(count(".navbar > .navbar-title"), 1, screen);
+    for (const [button, label] of [
+      ["back", "Back"],
+      ["news", "News"],
+    ]) {
+      equal(
+        count(
+          `.navbar > button.navbar-button.navbar-${button}[aria-label="${label}"]`,
+        ),
+        1,
+        `${screen}'s ${button}`,
+      );
+    }
+    equal(count(".navbar-rail"), 2, screen);
+    equal(count(".navbar-rail.right"), 1, screen);
+  }
+  // The games screen's other two are the bar's buttons as well.
+  for (const button of ["create", "quick"]) {
+    ok(
+      index
+        .querySelector<HTMLTemplateElement>("#games-template")!
+        .content.querySelector(`.navbar > .navbar-button.games-${button}`),
+      button,
+    );
+  }
+
+  // One rule each, whatever the screen: no screen's own on top, and none
+  // drawing the bar's art for itself.
+  const page = readRoot("index.html");
+  const styles = parseRoot("index.html").querySelector("style")!.textContent!;
+  const bar = [...styles.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{};]+)\{/g)]
+    .map(([, selector]) => selector!.trim())
+    .filter((selector) => selector.includes(".navbar"));
+  deepEqual(bar, [
+    ".navbar",
+    ".navbar-title",
+    ".navbar-button",
+    ".navbar-button::before",
+    ".navbar-back",
+    ".navbar-back::before",
+    ".navbar-back:active::before",
+    ".navbar-news",
+    ".navbar-news::before",
+    ".navbar-news:active::before",
+    ".navbar-rail",
+    ".navbar-rail.right",
+  ]);
+  for (const art of ["UI_NewsButton-hd.png", "HeaderSiderBar-hd.png"]) {
+    equal(page.split(`${art}")`).length - 1, 1, art);
+  }
+
+  // Along the top, its art at its own size, over what scrolls below it.
+  deepEqual(frame(".navbar"), [0, 0, 1024, 98]);
+  deepEqual(artSize(file(".navbar")), { width: 1024, height: 98 });
+  equal(css(".navbar", "position"), "absolute");
+  ok(
+    Number(css(".navbar", "z-index")) > Number(css(".navbar-rail", "z-index")),
+  );
+
+  // NavBar's title label, 284x25 points at (98, 5) of its 480x320, doubled
+  // and centred.
+  deepEqual(frame(".navbar-title"), [228, 10, 568, 50]);
+  equal(css(".navbar-title", "position"), "absolute");
+  // Lettered as its TitleLabel: as high as the label, 25 points doubled,
+  // dark grey with a hard pale shadow, and no letter spacing.
+  equal(pixels(".navbar-title", "font-size"), 50);
+  match(css(".navbar-title", "font-family"), /^"?Blambot Heavy"?/);
+  equal(css(".navbar-title", "letter-spacing"), "");
+  equal(css(".navbar-title", "color"), "rgb(51, 51, 51)");
+  equal(
+    css(".navbar-title", "text-shadow"),
+    "calc(1 * var(--u)) calc(1 * var(--u)) 0 #ccc",
+  );
+
+  // A button is its plate, 65x65 at (36, 42) of its art, which is drawn
+  // round it at its own size and takes no press.
+  const BUTTON = ".navbar-button";
+  equal(css(BUTTON, "position"), "absolute");
+  equal(pixels(BUTTON, "top"), 4);
+  equal(pixels(BUTTON, "margin-left"), 36);
+  equal(pixels(BUTTON, "width"), 65);
+  equal(pixels(BUTTON, "height"), 65);
+  deepEqual(frame(`${BUTTON}::before`), [-36, -42, 136, 150]);
+  equal(css(`${BUTTON}::before`, "content"), '""');
+  equal(css(`${BUTTON}::before`, "position"), "absolute");
+  equal(css(`${BUTTON}::before`, "pointer-events"), "none");
+  equal(pixels(".navbar-back", "left"), -4);
+  equal(pixels(".navbar-news", "left"), 81);
+  for (const [button, art] of [
+    ["back", "UI_BackButton"],
+    ["news", "UI_NewsButton"],
+  ]) {
+    for (const [state, name] of [
+      ["::before", `${art}-hd.png`],
+      [":active::before", `${art}_Pressed-hd.png`],
+    ]) {
+      const drawn = file(`.navbar-${button}${state}`);
+      equal(drawn, `HeroAcademySteam/data/${name}`);
+      deepEqual(artSize(drawn), { width: 136, height: 150 });
+      ok(served(drawn), `${drawn} is served`);
+    }
+  }
+
+  // The rails: the inner 32 of the art's 64 down each side, the right one
+  // mirrored.
+  const RAIL = ".navbar-rail";
+  equal(css(RAIL, "position"), "absolute");
+  equal(pixels(RAIL, "top"), 74);
+  equal(pixels(RAIL, "width"), 32);
+  equal(pixels(RAIL, "height"), 694);
+  equal(css(RAIL, "background-position"), "right top");
+  equal(
+    css(RAIL, "background-size"),
+    "calc(64 * var(--u)) calc(694 * var(--u))",
+  );
+  deepEqual(artSize(file(RAIL)), { width: 64, height: 694 });
+  equal(pixels(`${RAIL}.right`, "left"), 992);
+  equal(css(`${RAIL}.right`, "transform"), "scaleX(-1)");
+  for (const drawn of [file(".navbar"), file(RAIL)]) {
+    ok(served(drawn), `${drawn} is served`);
+  }
+});
+
+test("the Customize sections are the original's MainMenuButtons where its StoreViewController.nib has them on the iPad, their art at its own size", () => {
+  const css = indexCss();
+  /** A calc() of numbers and --u, in design pixels. */
+  const pixels = (selector: string, property: string) => {
+    const sum = css(selector, property).match(
+      /^calc\(([\d\s()+*]+) \* var\(--u\)\)$/,
+    );
+    ok(sum, `${selector}'s ${property}`);
+    return Number(new Function(`return ${sum![1]}`)());
+  };
+  const LIST = ".customize-sections";
+  const SECTION = ".customize-section";
+  // The nib's frames, bottom-right held as its 480x320 grows to 512x384,
+  // doubled: (298, 134), 42 apart.
+  equal(pixels(LIST, "left"), 660);
+  equal(pixels(LIST, "top"), 396);
+  equal(css(LIST, "display"), "grid");
+  equal(pixels(LIST, "grid-auto-rows"), 84);
+  const file = (rule: string) =>
+    css(rule, "background-image").match(/^url\("(.+)"\)$/)![1]!;
+  const drawn = {
+    width: pixels(SECTION, "width"),
+    height: pixels(SECTION, "height"),
+  };
+  deepEqual(artSize(file(SECTION)), drawn);
+  equal(file(SECTION), file(".menu-button.inactive"));
+
+  // Pressed, the glow lies over the whole button.
+  const GLOW = ".customize-section:active::after";
+  match(file(GLOW), /\/Button-178-MainMenuGlow-hd\.png$/);
+  deepEqual(artSize(file(GLOW)), drawn);
+  equal(css(GLOW, "content"), '""');
+  equal(css(GLOW, "position"), "absolute");
+  equal(css(GLOW, "inset"), "0px");
+  equal(css(SECTION, "position"), "relative");
+
+  // The lettering: white, 28 points high doubled, its shadow hard black.
+  equal(pixels(SECTION, "font-size"), 56);
+  match(css(SECTION, "font-family"), /^"?Blambot Heavy"?/);
+  equal(css(SECTION, "color"), "rgb(255, 255, 255)");
+  equal(
+    css(SECTION, "text-shadow"),
+    "calc(2 * var(--u)) calc(2 * var(--u)) 0 #000",
+  );
+});
+
+test("Uniform Colors is laid out as the original's TeamColorViewController is on the iPad", () => {
+  const css = indexCss();
+  /** A calc() of numbers and --u, in design pixels. */
+  const sum = (value: string, what: string) => {
+    if (/^0(px)?$/.test(value)) return 0;
+    const inner = value.match(/^calc\(([\d\s()+*-]+) \* var\(--u\)\)$/);
+    ok(inner, `${what}: ${value}`);
+    return Number(new Function(`return ${inner![1]}`)());
+  };
+  const frame = (selector: string) =>
+    ["left", "top", "width", "height"].map((property) =>
+      sum(css(selector, property), `${selector}'s ${property}`),
+    );
+  const file = (selector: string) =>
+    css(selector, "background-image").match(/^url\("(.+)"\)$/)![1]!;
+
+  // The strip the avatar's card is painted on meets the rail, half as wide as
+  // the iPad's 64: the art is moved left by the difference, and the card with
+  // it, so no bare wall shows between them.
+  const RAIL = sum(css(".navbar-rail", "width"), "rail");
+  const [artLeft, artTop] = css(
+    ".customize-screen.customize-colors",
+    "background-position",
+  ).split(/(?<=\)) /);
+  equal(sum(artLeft!, "the art's left"), RAIL - 64);
+  equal(sum(artTop!, "the art's top"), 0);
+
+  // Placed on the screen: a nib frame doubled, and 32 right of that, but for
+  // the card, which stays on the art.
+  const ON_SCREEN: Record<string, number[]> = {
+    ".customize-avatar-card": [78 + RAIL - 64, 94, 144, 206],
+    ".customize-panel-title": [378, 92, 352, 60],
+    ".customize-panel-icon": [260, 126, 64, 64],
+    ".customize-panel-owned": [744, 58, 256, 180],
+    ".customize-panel-blurb": [340, 152, 424, 74],
+    ".customize-color-row": [242, 248, 708, 192],
+  };
+  // Placed in what holds them: the card, a row, or a swatch.
+  const INSIDE: Record<string, number[]> = {
+    ".customize-avatar-caption": [0, 150, 144, 56],
+    ".customize-row-label": [6, 32, 162, 120],
+    ".customize-swatch-group.boxed": [266, 18, 444, 172],
+    ".customize-chip": [0, 0, 100, 100],
+    ".customize-socket": [26, 106, 50, 50],
+  };
+  for (const [selector, expected] of Object.entries({
+    ...ON_SCREEN,
+    ...INSIDE,
+  })) {
+    deepEqual(frame(selector), expected, selector);
+    // The box is a swatch group, and placed by that rule.
+    const placed = selector.replace(".boxed", "");
+    equal(css(placed, "position"), "absolute", selector);
+  }
+  equal(css(".customize-color-panel", "position"), "absolute");
+  equal(css(".customize-color-panel", "inset"), "0px");
+  // The away side's row is the home side's, lower down.
+  equal(sum(css('.customize-color-row[data-row="1"]', "top"), "away"), 440);
+
+  // The avatar fills the card's width, over its caption.
+  equal(sum(css(".customize-avatar", "width"), "avatar"), 144);
+  equal(sum(css(".customize-avatar", "height"), "avatar"), 144);
+
+  // The divider, across the whole panel along the top of each row.
+  const DIVIDER = ".customize-color-row::before";
+  match(file(DIVIDER), /\/TextDivider-hd\.png$/);
+  equal(css(DIVIDER, "content"), '""');
+  equal(css(DIVIDER, "width"), "100%");
+  equal(sum(css(DIVIDER, "height"), "divider"), 16);
+
+  // The swatches, 108 apart whichever side of the box's edge they're on:
+  // the first at x 410 and y 278, the four in the box from 518.
+  const GROUP = ".customize-swatch-group";
+  const at = (selector: string, property: string) =>
+    sum(css(selector, property), `${selector}'s ${property}`);
+  equal(at(".customize-swatch", "width"), 100);
+  equal(at(".customize-swatch", "height"), 160);
+  equal(css(".customize-swatch", "position"), "relative");
+  equal(at(GROUP, "gap"), 8);
+  equal(242 + at(GROUP, "left"), 410);
+  equal(248 + at(GROUP, "top"), 278);
+  const BOX = `${GROUP}.boxed`;
+  equal(css(BOX, "box-sizing"), "border-box");
+  equal(242 + at(BOX, "left") + at(BOX, "padding-left"), 518);
+  equal(248 + at(BOX, "top") + at(BOX, "padding-top"), 278);
+
+  // Art at its own size.
+  for (const selector of [
+    BOX,
+    ".customize-chip",
+    ".customize-socket",
+    '.customize-swatch[aria-checked="true"] .customize-socket',
+  ]) {
+    const [, , width, height] = frame(
+      selector.endsWith(" .customize-socket") ? ".customize-socket" : selector,
+    );
+    deepEqual(artSize(file(selector)), { width, height }, selector);
+  }
+  const template = parseRoot("index.html").querySelector<HTMLTemplateElement>(
+    "#customize-template",
+  )!;
+  for (const name of ["icon", "owned"]) {
+    const selector = `.customize-panel-${name}`;
+    const [, , width, height] = frame(selector);
+    const img = template.content.querySelector(
+      `.customize-color-panel ${selector}`,
+    )!;
+    deepEqual(artSize(img.getAttribute("src")!), { width, height }, selector);
+  }
+
+  // The lettering: its font, its size and its colour.
+  const GREY = "rgb(191, 191, 191)";
+  for (const [selector, font, size, color] of [
+    [".customize-panel-title", "Blambot Heavy", 68, GREY],
+    [".customize-row-label", "Blambot Heavy", 60, GREY],
+    [".customize-panel-blurb", "BlambotFXProLightBB", 24, GREY],
+    [".customize-avatar-caption", "BlambotFXProLightBB", 32, "rgb(0, 0, 0)"],
+  ] as const) {
+    match(css(selector, "font-family"), new RegExp(`^"?${font}"?,`), selector);
+    equal(at(selector, "font-size"), size, selector);
+    equal(css(selector, "color"), color, selector);
+    equal(css(selector, "text-align") || "center", "center", selector);
+  }
+  for (const selector of [".customize-panel-title", ".customize-row-label"]) {
+    equal(
+      css(selector, "text-shadow"),
+      "calc(2 * var(--u)) calc(2 * var(--u)) 0 #000",
+    );
+  }
+
+  // The side rails are on this level only.
+  equal(
+    template.content.querySelectorAll(".customize-color-panel .navbar-rail")
+      .length,
+    2,
+  );
+  equal(template.content.querySelectorAll(".navbar-rail").length, 2);
+});
+
+test("the Customize screens' art - every file their rules, template and customize.ts name - is files serve.py serves", () => {
+  const index = readRoot("index.html");
+  const start = index.indexOf("/* --- Customize ---");
+  const rules = index.slice(start, index.indexOf("/* --- ", start + 1));
+  const template = parseRoot("index.html").querySelector<HTMLTemplateElement>(
+    "#customize-template",
+  )!;
+  const files = [
+    ...[...rules.matchAll(/url\("([^"]+)"\)/g)].map(([, file]) => file!),
+    ...[...template.content.querySelectorAll("img[src]")].map((img) =>
+      img.getAttribute("src")!,
+    ),
+    // customize.ts's swatch fill.
+    "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
+  ];
+  equal(files.length, 16);
+  for (const file of files) {
+    ok(readRoot(file), file);
+    ok(served(file), `${file} is served`);
+  }
+});

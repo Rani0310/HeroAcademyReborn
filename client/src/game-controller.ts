@@ -119,7 +119,7 @@ import {
   teamFacing,
   withMirroredOpponentZone,
 } from "./sides.js";
-import { playerColor, tintedMask } from "./player-colors.js";
+import { playerColor, tintedMask, type ColorPicks } from "./player-colors.js";
 import type { PlayerColor } from "./player-colors.js";
 import { lookupString } from "./strings.js";
 import {
@@ -2076,6 +2076,8 @@ export class GameController {
   #dealtDeck: string[] = [];
   /** The side the person at this board plays (see the constructor's options.player). */
   readonly #me: number;
+  /** Each side's uniform pick (see the constructor's options.colors). */
+  readonly #colors: ColorPicks;
   /** The players' nicknames, on an online game's board (see the constructor's options.playerName). */
   readonly #playerName: string | undefined;
   readonly #opponentName: string | undefined;
@@ -2237,6 +2239,12 @@ export class GameController {
       player?: number;
       /** The other side's civ, when it's known outright (an online game's) rather than recognised from the board. */
       opponentCivName?: string;
+      /**
+       * Each side's uniform colour, by its PlayerColors.xml name, indexed
+       * by side: an online game's players' own picks. A side with none
+       * wears its palette's first, as both do in a challenge.
+       */
+      colors?: ColorPicks;
       /** The two players' nicknames, for the banners (an online game's). Without them they read "You" and "Opponent". */
       playerName?: string;
       opponentName?: string;
@@ -2245,6 +2253,7 @@ export class GameController {
     } = {},
   ) {
     this.#me = options.player ?? HUMAN_PLAYER;
+    this.#colors = options.colors ?? [];
     this.#playerName = options.playerName;
     this.#opponentName = options.opponentName;
     this.#challenge = options.challenge ?? false;
@@ -3602,7 +3611,7 @@ export class GameController {
             anim.name,
             anim.localT,
             this.#poseCategories(unit),
-            playerColor(unit.player),
+            playerColor(unit.player, this.#colors),
             this.#attachmentClock(puppet, unit.id),
             this.#clipBlendAt(unit, puppet, this.#animMs),
           ),
@@ -3970,7 +3979,7 @@ export class GameController {
     // Every tile on the rack, in the air toward it, or being dragged off it
     // belongs to the person playing, so they all wear that side's uniform -
     // the same colour the units those tiles deploy into are drawn in.
-    const handColor = playerColor(this.#me);
+    const handColor = playerColor(this.#me, this.#colors);
     const inFlight = this.#slotsInFlight();
     this.#hand.forEach((typeName, i) => {
       if (typeName === null) return;
@@ -4492,7 +4501,7 @@ export class GameController {
     if (!banner || this.engine.hiddenUi.has("PlayerBanner")) return null;
     const { picture, color: avatarColor } = this.#avatarImages;
     const side = (player: number): PlayerBannerSide => {
-      const colour = playerColor(player);
+      const colour = playerColor(player, this.#colors);
       const tinted = (mask: HTMLImageElement | null) =>
         mask && colour ? tintedMask(mask, colour) : null;
       const { fill, trail } = this.#poolBarLook(player);
@@ -4995,7 +5004,7 @@ export class GameController {
             "IdleFull",
             localT,
             undefined,
-            playerColor(this.#me),
+            playerColor(this.#me, this.#colors),
             this.#attachmentClock(puppet),
           ),
           slot: flight.slot,
@@ -9900,7 +9909,7 @@ export class GameController {
   ): HelperIconDraw[] {
     const anchor =
       this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
-    const color = playerColor(unit.player);
+    const color = playerColor(unit.player, this.#colors);
     const draws: HelperIconDraw[] = [];
     for (const { spec } of unit.buffs) {
       const icon = this.#powerups.get(spec.name)?.helperIcon;

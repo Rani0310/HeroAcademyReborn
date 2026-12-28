@@ -193,11 +193,12 @@ the other way, bringing back the screen underneath just as it was left.
 The slide stays inside the 1024x768 box.
 The iPad app never defines its own animation - the look is iOS's, so its
 timing (`SLIDE_SECONDS`, 0.5s) is matched by eye. The title theme plays
-while the home screen is showing and on through settings, stops as home is
+while the home screen is showing and on through settings and Customize, stops as home is
 left for anywhere else, and starts from the beginning again on coming
 back - or straight away, when settings' Sound is turned back on. Each screen has its
 own address (`routes.ts`): `index.html`, `index.html?screen=games`,
 `index.html?screen=settings`,
+`index.html?screen=customize`, `index.html?screen=customize&section=color`,
 `index.html?screen=challenges`, `index.html?screen=challenges&pack=<slug>`,
 `index.html?screen=board&pack=<slug>&id=<puzzle>`. Each is a history entry, so
 the browser's back and forward move through the stack like the screens'
@@ -216,9 +217,10 @@ screen. The board is a screen of the stack too - see below.
   bottom-left corner opens settings: Create Account and Login (the
   sign-in server's page, opening on signing up and signing in), or Log
   Out once signed in, and Sound: ON/OFF, which silences everything at
-  once and is kept on the browser. "Customize"/"Training"
-  show a "not built yet" toast. Signed out, your games' address opens the
-  home screen instead (the sign-in window can only open for a press).
+  once and is kept on the browser. "Customize" opens the Customize menu
+  (below), signing in first as Play does; "Training" shows a "not built
+  yet" toast. Signed out, your games' address and Customize's open the home
+  screen instead (the sign-in window can only open for a press).
 - The games screen (`games.ts`) - the original's GamesViewController at
   its iPad layout, read out of the iOS binary: "<nickname>'s Games" in the
   header, and the games list. Each time the screen comes up it fetches the
@@ -233,9 +235,9 @@ screen. The board is a screen of the stack too - see below.
   awaiting", when the last move was in the original's words ("About an
   hour ago", "3 days ago") and when the game was made. Each row's art
   depends on its place in its section and whether it's the player's turn.
-  Until avatars and colours can be picked, every player is the Council
-  knight in their side's colour: the game's creator is home, in Blue, and
-  the invited player away, in Red (the original keeps a home and an away
+  Until avatars can be picked, every player is the Council knight, in the
+  colour they've picked for their side: the game's creator is home, and
+  the invited player away (the original keeps a home and an away
   colour, `LocalPlayerHomeColor` and `LocalPlayerAwayColor`). Create Game (in
   the header, and "Create Your First Game" and the Create Game in "Start a
   Game!") opens Create Game, below. Tapping a game fetches it behind
@@ -270,8 +272,8 @@ screen. The board is a screen of the stack too - see below.
   `gotoGame` for a push about its own game), and one whose game is over
   (an invitation turned down, say) gives way to the games list. A wait
   that fails asks again 5s later; signing out stops it. As in the
-  original, the board never turns round: home's units are on the left in Blue, away's on the
-  right in Red, and only "You" moves, onto the player's own banner; the
+  original, the board never turns round: home's units are on the left, away's on the
+  right, each in their player's colour, and only "You" moves, onto the player's own banner; the
   away player plays side 1, deploying on the right. On the player's turn
   they get a fresh turn's AP; on the opponent's, the board shows the AP
   the opponent had left, Submit is greyed, and the board is only to look
@@ -342,9 +344,10 @@ screen. The board is a screen of the stack too - see below.
   victory or defeat theme stops, and it stays off even when Cancel
   brings the board back. The original plays the theme on under the
   picker; this is a deliberate change. A
-  declined game,
-  Customize Your Team (the store) and the other
-  buttons show a "not built yet" toast. Not
+  declined game and the other
+  buttons show a "not built yet" toast; Customize Your Team opens the
+  Customize menu (the original's StoreViewController, the same screen as
+  the home screen's Customize). Not
   built yet: the original keeps a section's tab in sight as the list
   scrolls, and says how a game given up ended (until the server records
   that, such a game says "not sure what happened with", the original's
@@ -394,6 +397,19 @@ screen. The board is a screen of the stack too - see below.
   waiting, in its art and laid out as its Submit confirmation. How the
   strip settles on a page, and how fast a flick has to be to move on one,
   are UIKit's own scroll view in the original, so those are a stand-in.
+- Customize (`customize.ts`), in two levels: the original's four
+  sections (Heroic Teams, Avatars, Uniform Color, Taunts) over the gift
+  shop art, its buttons laid out as on the iPad (re/README.md "iOS
+  Customize screen"), and Uniform Colors, laid out the same way ("iOS
+  Uniform Colors screen"), where the player picks a home and an away
+  uniform out of PlayerColors.xml, each swatch tinted the way the units
+  are. Only Uniform Color is built; the other three show a "not built
+  yet" toast. Only a signed-in player gets here - the home screen's
+  Customize signs in first, as Play does, though the original's doesn't
+  ask - as the picks are kept on the games server (see "Team colours").
+  Opened from the home screen, the title theme plays on (the
+  original's storeButtonPressed doesn't stop it); opened from the games
+  list, its back goes back there.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
@@ -574,19 +590,22 @@ The same server keeps the online games. So far a signed-in player can
 start a game against another player by nickname or against a random one,
 and see their games:
 
-| Request                    | Does                                                                                                                                                                                   |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /games`               | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}`                                                                                  |
-| `GET /games?after=<n>`     | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s                                                                                         |
-| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`, and `"rematchOf": "<id>"` for a rematch of a finished game with them                                              |
-| `GET /games/<id>`          | One of the player's games, their own tiles, the last turn, whether the opponent holds a unit, and all they have left: `{"game", "tiles", "board", "opponentHolding", "opponentTiles"}` |
-| `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                                                              |
-| `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                                                       |
-| `POST /games/<id>/cancel`  | Stops waiting in it for a random opponent: 204, the game gone                                                                                                                          |
-| `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                                                        |
-| `POST /games/<id>/seen`    | Says the player's opened it and seen how it ended (its `notify`): 204                                                                                                                  |
-| `POST /matchmaking`        | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`                                                    |
-| `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does                                                                                                          |
+| Request                          | Does                                                                                                                                                                                   |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /games`                     | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}`                                                                                  |
+| `GET /games?after=<n>`           | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s                                                                                         |
+| `POST /games`                    | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`, and `"rematchOf": "<id>"` for a rematch of a finished game with them                                              |
+| `GET /games/<id>`                | One of the player's games, their own tiles, the last turn, whether the opponent holds a unit, and all they have left: `{"game", "tiles", "board", "opponentHolding", "opponentTiles"}` |
+| `POST /games/<id>/accept`        | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                                                              |
+| `POST /games/<id>/decline`       | Declines its invitation: the game ends, declined                                                                                                                                       |
+| `POST /games/<id>/cancel`        | Stops waiting in it for a random opponent: 204, the game gone                                                                                                                          |
+| `POST /games/<id>/turn`          | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                                                        |
+| `POST /games/<id>/seen`          | Says the player's opened it and seen how it ended (its `notify`): 204                                                                                                                  |
+| `POST /matchmaking`              | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`                                                    |
+| `GET /players/<nickname>`        | Looks a player up before a game with them, as the original's Create Game does                                                                                                          |
+| `GET /players/<nickname>/colors` | Their uniform colours, as `GET /colors` has the player's own: a new game's team picker dresses them in their away one                                                                  |
+| `GET /colors`                    | The player's uniform colours: `{"colors": {"home", "away"}}`, each a `PlayerColors.xml` name, or null for that side's first                                                            |
+| `PUT /colors`                    | Sets them: `{"home", "away"}`, the same way; refused unless each is null or from its own side's palette                                                                                |
 
 Every request carries the access token the game got from signing in
 (`Authorization: Bearer <token>`), and that alone says who the player
@@ -960,11 +979,25 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   the request is started alongside the sprite it belongs to rather than
   after it, so in the normal case it costs no round trip of its own.
 
-  Which colour a player gets is per-browser for now (`localStorage`, same
-  as `progress.js`), defaulting to the first entry of their side's palette.
-  That is the seam a real account replaces: once there are logins,
-  `setPlayerColorName()` becomes a write to the profile and the pick
-  follows the player between devices. There is no picker UI yet.
+  Which colour a player wears is kept on the games server, with their
+  account (the `player_customization` table, `GET`/`PUT /colors`), so
+  their opponent sees it too: nothing is kept in the browser. They pick a
+  home and an away colour at `index.html?screen=customize&section=color`
+  (see "Screens" above), signing in first. In an online game each side
+  wears its player's current pick for their seat - home for the player
+  who made the game, away for the one who joined - or, with no pick, the
+  first entry of its palette. A challenge is always blue against red,
+  whatever the player has picked. The games list draws
+  the avatars the same way: the player's own in the tab in their home
+  pick, each opponent's in their pick for their seat. So does the team
+  picker against a named opponent: for a new game or a rematch, the
+  player in their home pick and the opponent in their away pick (asked of
+  the server, `GET /players/<nickname>/colors`); answering an invitation,
+  the player in their away pick and the one who invited them in their
+  home pick. Finding a random opponent, whose seats aren't known yet, the
+  player is in their primary colour, their home pick, and the opponent is
+  the unknown picture. Uniform Colors shows the player's avatar in their
+  home pick too, changing as they pick.
 
 ## What's a placeholder, not reverse-engineered
 

@@ -61,7 +61,7 @@ export function createSettingsScreen(
   const find = <T extends HTMLElement>(selector: string) =>
     element.querySelector<T>(selector)!;
   const toast = toaster(find(".toast"));
-  const title = find(".settings-title");
+  const title = find(".navbar-title");
 
   // As the original's setButtonsLoggedIn / setButtonsNotLoggedIn: the title
   // and which account buttons show follow who's signed in.
@@ -84,7 +84,7 @@ export function createSettingsScreen(
   };
   showSound();
 
-  find(".settings-back").addEventListener("click", () => {
+  find(".navbar-back").addEventListener("click", () => {
     pressSound(SOUNDS.back);
     actions.back();
   });

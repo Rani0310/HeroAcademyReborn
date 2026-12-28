@@ -11,6 +11,7 @@
 // half-transparent and dead for Random (updateInfo:). Create! starts the
 // game with the picked team, or a team picked at random for Random
 // (getCivSelection:).
+import type { PlayerColor } from "./player-colors.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
 
@@ -109,6 +110,15 @@ export interface SelectTeamOptions {
    * with `invitation`.
    */
   rematch?: boolean;
+  /**
+   * The two avatars' colours, when the players' picks are known: the
+   * player's on the left, the opponent's on the right - an invitation's
+   * are its two players' picks for their seats - or null for a random
+   * opponent's, who isn't known (drawn in its own colours, index.html).
+   * Without them, the left is the home side's Blue and the right the away
+   * side's Red (index.html).
+   */
+  colors?: readonly [PlayerColor, PlayerColor | null];
   /** civs.xml's teams, in its order. */
   teams: Team[];
   /** How many games the player already has going with the opponent, once known (null if it can't be, or for a random one). */
@@ -156,19 +166,27 @@ export function createSelectTeamScreen(
     element.querySelector<T>(selector)!;
   const toast = toaster(find(".toast"));
 
+  options.colors?.forEach((colour, i) => {
+    if (colour === null) return;
+    find(
+      i === 0 ? ".select-team-avatar.left" : ".select-team-avatar.right",
+    ).style.setProperty(
+      "--team-colour",
+      `rgb(${colour.r}, ${colour.g}, ${colour.b})`,
+    );
+  });
+
   const invitation = options.invitation ?? false;
   if (invitation) {
-    // The player accepting is away, so red, and the inviter home, blue.
-    element.classList.add("invitation");
     // viewDidLoad's type 4: the NavBar's title and the buttons' labels too.
-    find(".select-team-title").textContent = "Invitation";
+    find(".navbar-title").textContent = "Invitation";
     find(".select-team-heading").textContent =
       `${opponent} has invited you to play`;
     find(".select-team-create").textContent = "Accept!";
     find(".select-team-cancel").textContent = "Decline";
   } else if (options.rematch) {
     // Type 5: Create! reads Rematch!, and Cancel stays.
-    find(".select-team-title").textContent = "Rematch";
+    find(".navbar-title").textContent = "Rematch";
     find(".select-team-heading").textContent =
       `Invite ${opponent} to play again`;
     find(".select-team-create").textContent = "Rematch!";
@@ -314,11 +332,11 @@ export function createSelectTeamScreen(
   strip.addEventListener("pointerup", release);
   strip.addEventListener("pointercancel", release);
 
-  find(".select-team-back").addEventListener("click", () => {
+  find(".navbar-back").addEventListener("click", () => {
     pressSound(SOUNDS.back);
     actions.back();
   });
-  find(".select-team-news").addEventListener("click", () => {
+  find(".navbar-news").addEventListener("click", () => {
     pressSound(SOUNDS.press);
     toast.show(NOT_BUILT.get("news")!);
   });

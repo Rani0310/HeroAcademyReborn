@@ -1,7 +1,7 @@
 // Players' accounts: making one, checking an email and password, and
 // looking one up. Passwords are only ever stored hashed (passwords.ts).
 import { randomUUID } from "node:crypto";
-import type { Database } from "./database.js";
+import type { Database, Queryable } from "./database.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
 
 export type Account = {
@@ -142,6 +142,44 @@ export async function findAccount(
     [id],
   );
   return rows[0];
+}
+
+/**
+ * A player's uniform colours, by their PlayerColors.xml names: the one they
+ * wear at home and the one away. Null is the palette's first, the one
+ * every player starts with.
+ */
+export type Colors = { home: string | null; away: string | null };
+
+/**
+ * `id`'s uniform colours, out of what they've picked on the Customize
+ * screen (player_customization): both null if they've picked nothing.
+ */
+export async function colorsOf(db: Queryable, id: string): Promise<Colors> {
+  const { rows } = await db.query<{
+    home_color: string | null;
+    away_color: string | null;
+  }>(
+    "SELECT home_color, away_color FROM player_customization WHERE account_id = $1",
+    [id],
+  );
+  const row = rows[0];
+  return { home: row?.home_color ?? null, away: row?.away_color ?? null };
+}
+
+/** Sets `id`'s uniform colours, both at once: their customization row, made with them if it's their first pick. */
+export async function setColors(
+  db: Queryable,
+  id: string,
+  { home, away }: Colors,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO player_customization (account_id, home_color, away_color)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (account_id)
+       DO UPDATE SET home_color = $2, away_color = $3`,
+    [id, home, away],
+  );
 }
 
 /** The account whose nickname is `nickname`, whatever its case (nicknames are unique ignoring it). */

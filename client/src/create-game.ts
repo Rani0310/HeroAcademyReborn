@@ -55,11 +55,11 @@ export function createCreateGameScreen(
   const field = find<HTMLInputElement>(".create-game-field");
   let asking = false;
 
-  find(".create-game-back").addEventListener("click", () => {
+  find(".navbar-back").addEventListener("click", () => {
     pressSound(SOUNDS.back);
     actions.back();
   });
-  find(".create-game-news").addEventListener("click", () => {
+  find(".navbar-news").addEventListener("click", () => {
     pressSound(SOUNDS.press);
     toast.show(NOT_BUILT.get("news")!);
   });

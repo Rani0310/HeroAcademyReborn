@@ -192,3 +192,41 @@ test("parentRoute: your games, settings and a division go home, and home goes no
   });
   equal(parentRoute({ screen: "home" }), null);
 });
+
+test("routeFromSearch: Customize's menu, its Uniform Colors section, and any other section as the menu", () => {
+  deepEqual(routeFromSearch("?screen=customize"), {
+    screen: "customize",
+    section: null,
+  });
+  deepEqual(routeFromSearch("?screen=customize&section=color"), {
+    screen: "customize",
+    section: "color",
+  });
+  deepEqual(routeFromSearch("?screen=customize&section=taunts"), {
+    screen: "customize",
+    section: null,
+  });
+});
+
+test("routeUrl: Customize's two addresses, which routeFromSearch reads back", () => {
+  for (const [route, url] of [
+    [{ screen: "customize", section: null }, "index.html?screen=customize"],
+    [
+      { screen: "customize", section: "color" },
+      "index.html?screen=customize&section=color",
+    ],
+  ] as const) {
+    equal(routeUrl(route), url);
+    deepEqual(routeFromSearch(url.split("index.html")[1]!), route);
+  }
+});
+
+test("parentRoute: a Customize section goes back to the Customize menu, and the menu home", () => {
+  deepEqual(parentRoute({ screen: "customize", section: "color" }), {
+    screen: "customize",
+    section: null,
+  });
+  deepEqual(parentRoute({ screen: "customize", section: null }), {
+    screen: "home",
+  });
+});

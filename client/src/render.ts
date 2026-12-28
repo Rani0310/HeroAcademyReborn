@@ -397,7 +397,7 @@ const HUD_BUTTON_CENTER_POINTS: Record<HudButton, { x: number; y: number }> = {
 /**
  * The part of each one's 136x150 art a press lands on: its plate, the box
  * round every pixel of the art more than half opaque, as Submit's - and as
- * index.html's .games-button. The whole art would reach over the next
+ * index.html's .navbar-button. The whole art would reach over the next
  * button's plate.
  */
 const HUD_BUTTON_PLATE = { left: 36, top: 42, right: 100, bottom: 106 };

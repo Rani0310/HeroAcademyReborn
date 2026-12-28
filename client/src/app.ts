@@ -1,4 +1,4 @@
-// The app: the home screen, the challenge menus and the board as screens of
+// The app: the home screen, the menus and the board as screens of
 // one page, index.html, sliding over one another the way the iPad app's do
 // (see screen-stack.ts and routes.ts).
 import { mustGetElement } from "./dom-ui.js";
@@ -34,14 +34,18 @@ import {
   seenOnlineGame,
   activeGamesWith,
   declineOnlineGame,
+  fetchColors,
+  fetchPlayerColors,
   findRandomOpponent,
   listOnlineGames,
   lookUpPlayer,
   openOnlineGame,
+  saveColors,
   submitOnlineTurn,
   startOnlineGame,
   waitForGames,
   type Answer,
+  type Colors,
   type OnlineGame,
   type OpenedGame,
 } from "./online.js";
@@ -51,10 +55,16 @@ import {
   type SelectTeamOptions,
 } from "./select-team.js";
 import { loadCivs } from "./data-loader.js";
+import { loadPlayerColors, seatColor } from "./player-colors.js";
 import { lookupString } from "./strings.js";
 import { PATHS } from "./config.js";
 import { createSettingsScreen } from "./settings.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
+import {
+  createCustomizeScreen,
+  loadUniformColors,
+  type CustomizeLevel,
+} from "./customize.js";
 import { createBoardScreen } from "./board-screen.js";
 import type { LastTurn } from "./game-controller.js";
 import type { StartGame } from "./board-screen.js";
@@ -131,7 +141,29 @@ export function startApp(
     rememberPlayer(result.player);
     rememberTokens(result.tokens);
     watchGames();
+    learnColors();
     return undefined;
+  };
+
+  /**
+   * The signed-in player's uniform colours as the server last gave them,
+   * for their avatar on the games list and in the team pickers: null until
+   * it has, and once they've signed out. Asked for as they sign in
+   * (learnColors) and kept up to date by Uniform Colors. A challenge's
+   * board isn't dressed in them: it's always blue against red.
+   */
+  let knownColors: Colors | null = null;
+
+  /** The last ask for them (learnColors), answered or not: the games list waits on it, for the player's avatar. */
+  let learning = Promise.resolve();
+
+  /** Asks the server for the signed-in player's colours, for knownColors. */
+  const learnColors = () => {
+    learning = fetchColors(browserSignInDeps()).then((answer) => {
+      if (!answer.ok) signOutIf(answer);
+      // Not if they've signed out while it asked.
+      else if (player) knownColors = answer.value;
+    });
   };
 
   /**
@@ -216,22 +248,61 @@ export function startApp(
     return undefined;
   };
 
+  /** A player in a game: their seat, and their pick for it (as OnlineGame's players have them). */
+  type Seat = Pick<OnlineGame["players"][number], "seat" | "color">;
+
+  /**
+   * A new game's seats with `opponent`, the player then the opponent, as
+   * its team picker shows them: the player making it is home, in their
+   * home pick; the opponent away, in their away pick, asked of the server
+   * - the away side's first if it can't say.
+   */
+  const newGameSeats = async (
+    opponent: string,
+  ): Promise<readonly [Seat, Seat]> => {
+    const [answer] = await Promise.all([
+      fetchPlayerColors(browserSignInDeps(), opponent),
+      learning,
+    ]);
+    if (!answer.ok) signOutIf(answer);
+    return [
+      { seat: 0, color: knownColors?.home ?? null },
+      { seat: 1, color: answer.ok ? answer.value.away : null },
+    ];
+  };
+
   /**
    * The team picker against `opponent` (civs.xml's teams, named from the
    * string table), null for a random one: a new game's, an invitation's or
-   * a rematch's.
+   * a rematch's. With `seats` - the player's, then the opponent's, null
+   * for a random one - each avatar is in its player's pick for their seat
+   * (PlayerColors.xml, loaded alongside civs.xml).
    */
   const createPicker = async (
     opponent: string | null,
     actions: Omit<SelectTeamActions, "back">,
     kind: Pick<SelectTeamOptions, "invitation" | "rematch"> = {},
-  ) =>
-    createSelectTeamScreen(
+    seats?: Promise<readonly [Seat, Seat | null]>,
+  ) => {
+    const [civs, players] = await Promise.all([
+      loadCivs(PATHS.civs),
+      seats &&
+        Promise.all([seats, loadPlayerColors(PATHS.playerColors)]).then(
+          ([both]) => both,
+        ),
+    ]);
+    return createSelectTeamScreen(
       template("select-team-template"),
       {
         opponent,
         ...kind,
-        teams: [...(await loadCivs(PATHS.civs)).values()].map((civ) => ({
+        ...(players && {
+          colors: [
+            seatColor(players[0].seat, players[0].color)!,
+            players[1] && seatColor(players[1].seat, players[1].color)!,
+          ] as const,
+        }),
+        teams: [...civs.values()].map((civ) => ({
           name: civ.name,
           displayName: lookupString(`Civ_${civ.name}_DisplayName`),
           emblem: PATHS.data(civ.emblem),
@@ -246,6 +317,7 @@ export function startApp(
       { back: () => void stack.back(), ...actions },
       playPressSound,
     );
+  };
 
   /** Signed out on the server: so here too, and Play will ask to sign in again. */
   const signOutIf = (failure: { signedOut: boolean }) => {
@@ -253,6 +325,7 @@ export function startApp(
       player = null;
       forgetPlayer();
       stopWatchingGames();
+      knownColors = null;
     }
   };
 
@@ -269,6 +342,12 @@ export function startApp(
         openChallenges: () =>
           void stack.push({ screen: "challenges", pack: null }),
         openSettings: () => void stack.push({ screen: "settings" }),
+        // The same: what's picked there is kept on the player's account.
+        customize: async () => {
+          const problem = player ? undefined : await signInHere("sign-in");
+          if (player) void stack.push({ screen: "customize", section: null });
+          return problem;
+        },
       },
       music,
       playPressSound,
@@ -413,6 +492,10 @@ export function startApp(
         back: () => void stack.back(),
         createGame: () => void stack.push({ screen: "create-game" }),
         quickGame: () => void stack.push({ screen: "random-opponent" }),
+        // Customize Your Team: the original's StoreViewController, the
+        // same screen as the home screen's Customize.
+        customize: () =>
+          void stack.push({ screen: "customize", section: null }),
         cancelGame: async (id) => {
           const answer = await hud.during(
             cancelOnlineGame(browserSignInDeps(), id),
@@ -426,10 +509,17 @@ export function startApp(
           // The indicator's label comes out of the string table, which
           // loads with the menu.
           await menu;
-          const [answer, civs] = await hud.during(
+          // The avatars are drawn in the players' colours: the palettes,
+          // and the player's own picks, asked for as they signed in.
+          const [answer, civs, palettes] = await hud.during(
             Promise.all([
               listOnlineGames(browserSignInDeps()),
               loadCivs(PATHS.civs).catch(() => null),
+              loadPlayerColors(PATHS.playerColors).then(
+                () => true,
+                () => false,
+              ),
+              learning,
             ]),
             "Retrieving Games",
           );
@@ -438,8 +528,9 @@ export function startApp(
             // Only signing in again helps, so it says that.
             if (answer.signedOut) return answer.message;
           }
-          if (!answer.ok || !civs) return FAILED_TO_RETRIEVE;
+          if (!answer.ok || !civs || !palettes) return FAILED_TO_RETRIEVE;
           return {
+            homeColor: knownColors?.home ?? null,
             games: answer.value,
             symbols: new Map(
               [...civs.values()].map((civ) => [
@@ -505,6 +596,7 @@ export function startApp(
               player = null;
               forgetPlayer();
               stopWatchingGames();
+              knownColors = null;
             },
             soundOn,
             // As the original's soundButtonPressed (0x25bd30): off, the
@@ -564,6 +656,11 @@ export function startApp(
               // The banners name the two players.
               playerName: me.nickname,
               opponentName: opponent.nickname,
+              // Each in the uniform they picked: home's in seat 0, away's
+              // in seat 1.
+              colors: [0, 1].map(
+                (seat) => players.find((p) => p.seat === seat)!.color,
+              ),
               tiles: game.tiles!,
               lastTurn: game.board as unknown as LastTurn | null,
               // A finished game is nobody's turn (the original's turn
@@ -656,8 +753,11 @@ export function startApp(
         const game = await gameFor(route);
         if (!game) return createGames(signedIn);
         const id = route.id;
+        const { players, you } = game.game;
+        const me = players.find((p) => p.seat === you)!;
+        const inviter = players.find((p) => p.seat !== you)!;
         return createPicker(
-          game.game.players.find((p) => p.seat !== game.game.you)!.nickname,
+          inviter.nickname,
           {
             create: (team) =>
               thenGamesList(
@@ -671,6 +771,9 @@ export function startApp(
               ),
           },
           { invitation: true },
+          // Each avatar in its player's pick for their seat: the player
+          // answering is away, the inviter home.
+          Promise.resolve([me, inviter]),
         );
       }
       case "rematch":
@@ -696,6 +799,8 @@ export function startApp(
                   ),
               },
               { rematch: true },
+              // The player asking makes the new game, as for a new one.
+              newGameSeats(route.opponent),
             )
           : createHome();
       case "create-game":
@@ -728,21 +833,37 @@ export function startApp(
         // the menu, and the teams out of civs.xml.
         await menu;
         return player
-          ? createPicker(route.opponent, {
-              // As the original's gameCreated: back to the games list,
-              // where the new game is.
-              create: (team) =>
-                thenGamesList(
-                  startOnlineGame(browserSignInDeps(), route.opponent, team),
-                  "Creating",
-                ),
-            })
+          ? createPicker(
+              route.opponent,
+              {
+                // As the original's gameCreated: back to the games list,
+                // where the new game is.
+                create: (team) =>
+                  thenGamesList(
+                    startOnlineGame(browserSignInDeps(), route.opponent, team),
+                    "Creating",
+                  ),
+              },
+              {},
+              newGameSeats(route.opponent),
+            )
           : createHome();
       case "random-opponent":
         // As for a new game.
         await menu;
         return player
-          ? createPicker(null, { create: searchForOpponent })
+          ? createPicker(
+              null,
+              { create: searchForOpponent },
+              {},
+              // Which seat the player gets isn't known till they're
+              // matched: they're shown in their primary colour, their
+              // home pick.
+              learning.then(() => [
+                { seat: 0, color: knownColors?.home ?? null },
+                null,
+              ]),
+            )
           : createHome();
       case "challenges":
         return createChallengesScreen(
@@ -755,6 +876,58 @@ export function startApp(
           },
           playPressSound,
         );
+      case "customize": {
+        // Its labels come out of the string table, which loads with the
+        // menu.
+        await menu;
+        // Signed out, as for the games: the home screen in its place.
+        if (!player) return createHome();
+        // The picks are kept on the player's account, fetched behind
+        // "Loading...".
+        const level: CustomizeLevel =
+          route.section === null
+            ? { section: null }
+            : {
+                section: "color",
+                loaded: await hud
+                  .during(
+                    loadUniformColors(async () => {
+                      const answer = await fetchColors(browserSignInDeps());
+                      if (answer.ok) return (knownColors = answer.value);
+                      signOutIf(answer);
+                      throw new Error(answer.message);
+                    }),
+                    "Loading...",
+                  )
+                  .catch((error: Error) => error),
+              };
+        return createCustomizeScreen(
+          template("customize-template"),
+          level,
+          {
+            // Signed out since these sections opened (the server said so,
+            // on Uniform Colors), signing in comes first, as for Play.
+            openColors: async () => {
+              const problem = player ? undefined : await signInHere("sign-in");
+              if (player) {
+                void stack.push({ screen: "customize", section: "color" });
+              }
+              return problem;
+            },
+            saveColors: async (picks) => {
+              const answer = await saveColors(browserSignInDeps(), picks);
+              if (answer.ok) {
+                knownColors = answer.value;
+                return undefined;
+              }
+              signOutIf(answer);
+              return answer.message;
+            },
+            back: () => void stack.back(),
+          },
+          playPressSound,
+        );
+      }
       case "board":
       case "match":
         // The indicator's label comes out of the string table, which loads
@@ -768,7 +941,9 @@ export function startApp(
           createBoardScreen(
             template("board-template"),
             route.screen === "board"
-              ? { puzzleId: route.puzzle }
+              ? // Always blue against red, whatever uniform the player has
+                // picked: their picks are for their games.
+                { puzzleId: route.puzzle }
               : { matchBoard: route.board, civName: route.team },
             boardActions,
             startBoard,
@@ -788,12 +963,15 @@ export function startApp(
     (event) => void stack.popState(event.state),
   );
   // Signed in from before, the player's games are watched from the start.
-  if (player) watchGames();
+  if (player) {
+    watchGames();
+    learnColors();
+  }
   const first = routeFromSearch(location.search);
-  // Signed out, your games' address opens the home screen, whose Play
-  // signs in: the sign-in window can only open for a press.
-  void stack.start(
-    first.screen === "games" && !player ? { screen: "home" } : first,
-  );
+  // Signed out, your games' address and Customize's open the home screen,
+  // whose Play and Customize sign in: the sign-in window can only open for
+  // a press.
+  const needsPlayer = first.screen === "games" || first.screen === "customize";
+  void stack.start(needsPlayer && !player ? { screen: "home" } : first);
   return stack;
 }
