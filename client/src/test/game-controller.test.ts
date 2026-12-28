@@ -15239,6 +15239,73 @@ test("a hit on a crystal moves its side's bar with the damage number: the fill a
   near(done.trail, after);
 });
 
+/** The orcs with two crystals in their pool, the one by the knight a hit from gone: his 300 takes its last 100. */
+const NEARLY_LOST = [
+  ...STANDARD,
+  placed("crystal", 2, 1, 1, { victoryHealthPool: true, healthFraction: 0.1 }),
+  placed("crystal", 7, 4, 1, { victoryHealthPool: true }),
+];
+
+/** The knight destroys the crystal beside him, then steps onto what's left of it, which takes it off the board. */
+function destroyAndStomp(game: GameController) {
+  const crystals = () => game.game.units.filter((u) => u.stats.victoryUnit);
+  const before = crystals().length;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(crystals().length, before, "destroyed, it lies where it stood");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(crystals().length, before - 1, "stepped on, it's gone");
+}
+
+test("a destroyed crystal still counts in its side's bar and number once it's stepped on", async () => {
+  const { game, advance } = await bannerBoard(NEARLY_LOST);
+  const orcs = () => sidesOf(advance(0))[1];
+  near(orcs().fill, 0.55);
+  equal(orcs().number, "55%");
+  destroyAndStomp(game);
+  advance(5000);
+  // 1000 of the 2000 the side started with, not of the 1000 still there.
+  equal(orcs().number, "50%");
+  game.endTurn();
+  near(orcs().fill, 0.5, "a new turn's snap");
+  near(orcs().trail, 0.5);
+});
+
+test("a side's last crystal stepped on leaves its bar empty and at 0%, and undoing it all fills it again", async () => {
+  const { game, advance } = await bannerBoard(NEARLY_LOST.slice(0, -1));
+  const orcs = () => sidesOf(advance(0))[1];
+  destroyAndStomp(game);
+  advance(5000);
+  game.undo();
+  deepEqual([orcs().fill, orcs().number], [0, "0%"], "back on the board");
+  game.undo();
+  near(orcs().fill, 0.1);
+  equal(orcs().number, "10%");
+  destroyAndStomp(game);
+  game.endTurn();
+  const { fill, trail, number } = orcs();
+  deepEqual([fill, trail, number], [0, 0, "0%"]);
+});
+
+test("a saved board that's lost a crystal still counts it in its side's bar and number", async () => {
+  const from = await board(NEARLY_LOST, {}, {}, [], {}, [], {
+    submit: "ready",
+  });
+  destroyAndStomp(from.game);
+  const saved = from.game.endTurnToSend().board as unknown as SavedBoard;
+  const { game, advance } = await bannerBoard(
+    NEARLY_LOST,
+    {},
+    {},
+    { submit: "ready", player: 1 },
+  );
+  game.loadBoard(saved);
+  const orcs = sidesOf(advance(0))[1];
+  near(orcs.fill, 0.5);
+  equal(orcs.number, "50%");
+});
+
 test("a hit on an ordinary unit leaves the bars where they are", async () => {
   const { game, advance } = await bannerBoard();
   game.handleTileClick(2, 2);
