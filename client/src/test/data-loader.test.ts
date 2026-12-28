@@ -235,6 +235,7 @@ const DB = `<database>
     <AOERadius>0</AOERadius>
     <BonusRange XMin="-3" XMax="0" Y="0"/>
     <DeployInfo>GameBoard</DeployInfo>
+    <AsymmetricTargeting/>
   </entity>
 
   <entity name="shatter">
@@ -779,6 +780,9 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   const dragon = powerups.get("dragonlike")!;
   deepEqual(dragon.bonusRange, { xMin: -3, xMax: 0, yMin: 0, yMax: 0 });
   equal(dragon.attack.aoeDamageConservation, 0.75);
+  // It comes from its caster's side; no other power does.
+  equal(dragon.asymmetricTargeting, true);
+  equal(powerups.get("harvestlike")!.asymmetricTargeting, false);
 
   const shatter = powerups.get("shatter")!;
   equal(shatter.kind, "power");
