@@ -29,6 +29,32 @@ export interface NewAccount {
   confirmPassword: string;
 }
 
+/** Whether `email` could be an email address. */
+export function looksLikeEmail(email: string): boolean {
+  return email.length <= MAX_EMAIL_LENGTH && EMAIL.test(email);
+}
+
+/** What's wrong with a new password and it typed again, in words for the player. */
+export type PasswordProblems = Partial<
+  Record<"password" | "confirmPassword", string>
+>;
+
+export function checkNewPassword(
+  password: string,
+  confirmPassword: string,
+): PasswordProblems {
+  const problems: PasswordProblems = {};
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    problems.password = `Passwords need at least ${MIN_PASSWORD_LENGTH} characters.`;
+  } else if (password.length > MAX_PASSWORD_LENGTH) {
+    problems.password = `Passwords can be at most ${MAX_PASSWORD_LENGTH} characters.`;
+  }
+  if (confirmPassword !== password) {
+    problems.confirmPassword = "The two passwords don't match.";
+  }
+  return problems;
+}
+
 /** What's wrong with each field of a sign-up, in words for the player. */
 export type SignUpProblems = Partial<Record<keyof NewAccount, string>>;
 
@@ -43,22 +69,14 @@ export function checkNewAccount({
   confirmPassword,
 }: NewAccount): SignUpProblems {
   const problems: SignUpProblems = {};
-  if (email.length > MAX_EMAIL_LENGTH || !EMAIL.test(email)) {
+  if (!looksLikeEmail(email)) {
     problems.email = "That doesn't look like an email address.";
   }
   if (!NICKNAME.test(nickname)) {
     problems.nickname =
       "Nicknames are 4 to 16 letters, numbers, hyphens and underscores.";
   }
-  if (password.length < MIN_PASSWORD_LENGTH) {
-    problems.password = `Passwords need at least ${MIN_PASSWORD_LENGTH} characters.`;
-  } else if (password.length > MAX_PASSWORD_LENGTH) {
-    problems.password = `Passwords can be at most ${MAX_PASSWORD_LENGTH} characters.`;
-  }
-  if (confirmPassword !== password) {
-    problems.confirmPassword = "The two passwords don't match.";
-  }
-  return problems;
+  return { ...problems, ...checkNewPassword(password, confirmPassword) };
 }
 
 /**
@@ -113,6 +131,10 @@ export async function createAccount(
  */
 let standIn: Promise<string> | undefined;
 
+export function standInHash(): Promise<string> {
+  return (standIn ??= hashPassword(randomUUID()));
+}
+
 /** The account with this email and password, if there is one. */
 export async function signIn(
   db: Database,
@@ -124,10 +146,9 @@ export async function signIn(
     [email.trim()],
   );
   const found = rows[0];
-  standIn ??= hashPassword(randomUUID());
   const matches = await verifyPassword(
     password,
-    found?.password_hash ?? (await standIn),
+    found?.password_hash ?? (await standInHash()),
   );
   if (!found || !matches) return undefined;
   return { id: found.id, email: found.email, nickname: found.nickname };

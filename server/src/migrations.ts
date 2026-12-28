@@ -226,6 +226,21 @@ export const MIGRATIONS: readonly string[] = [
   // they've opened it (seenEnding). Games that ended before this have no
   // one still to see them.
   `ALTER TABLE game_players ADD COLUMN notify boolean NOT NULL DEFAULT false;`,
+  // 18: the codes emailed to reset forgotten passwords (password-resets.ts),
+  // hashed as passwords are, with how many times each has been tried. A
+  // day's are kept, to count how many an account has had.
+  `CREATE TABLE password_resets (
+     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     account_id text NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+     code_hash text NOT NULL,
+     sent_at timestamptz NOT NULL DEFAULT now(),
+     tries integer NOT NULL DEFAULT 0
+   );
+   CREATE INDEX password_resets_account_id ON password_resets (account_id);`,
+  // 19: which sign-in (its uid) a reset code was typed into, once it's been
+  // got right, and when: that sign-in can then set the new password.
+  `ALTER TABLE password_resets
+     ADD COLUMN checked_by text, ADD COLUMN checked_at timestamptz;`,
 ];
 
 /**

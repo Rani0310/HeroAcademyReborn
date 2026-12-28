@@ -24,6 +24,8 @@ describe("readConfig", () => {
         AUTH_COOKIE_KEYS: `${"a".repeat(32)},${"b".repeat(40)}`,
         GAME_REDIRECT_URIS:
           "https://play.example.com/,http://localhost:8420/index.html",
+        BREVO_API_KEY: "key-1",
+        EMAIL_FROM: "game@example.com",
       }),
     );
     assert.equal(config.issuer, "https://auth.example.com");
@@ -38,6 +40,10 @@ describe("readConfig", () => {
       "https://play.example.com/",
       "http://localhost:8420/index.html",
     ]);
+    assert.deepEqual(config.email, {
+      apiKey: "key-1",
+      from: "game@example.com",
+    });
   });
 
   it("trims the values and drops blank list entries", () => {
@@ -70,6 +76,8 @@ describe("readConfig", () => {
       "AUTH_SIGNING_KEYS",
       "AUTH_COOKIE_KEYS",
       "GAME_REDIRECT_URIS",
+      "BREVO_API_KEY",
+      "EMAIL_FROM",
     ]) {
       assert.match(message, new RegExp(`${name} is not set`));
     }
@@ -92,7 +100,13 @@ describe("readConfig", () => {
     ]) {
       it(`accepts ${issuer}`, () => {
         assert.equal(
-          readConfig(testEnv(DB, { AUTH_ISSUER: issuer })).issuer,
+          readConfig(
+            testEnv(DB, {
+              AUTH_ISSUER: issuer,
+              BREVO_API_KEY: "key-1",
+              EMAIL_FROM: "game@example.com",
+            }),
+          ).issuer,
           issuer,
         );
       });
@@ -188,6 +202,44 @@ describe("readConfig", () => {
       ),
       /"index.html", which isn't a URL/,
     );
+  });
+
+  describe("sending email", () => {
+    it("can be left out on this machine, for emails to go to the log", () => {
+      assert.equal(readConfig(testEnv(DB)).email, null);
+      assert.equal(
+        readConfig(testEnv(DB, { BREVO_API_KEY: " ", EMAIL_FROM: "" })).email,
+        null,
+      );
+    });
+
+    it("has to be set up anywhere else: codes mustn't quietly go to a log", () => {
+      const message = problemsWith(
+        testEnv(DB, { AUTH_ISSUER: "https://auth.example.com" }),
+      );
+      assert.match(message, /BREVO_API_KEY is not set/);
+      assert.match(message, /EMAIL_FROM is not set/);
+    });
+
+    it("needs both settings, or neither", () => {
+      assert.match(
+        problemsWith(testEnv(DB, { BREVO_API_KEY: "key-1" })),
+        /EMAIL_FROM is not set/,
+      );
+      assert.match(
+        problemsWith(testEnv(DB, { EMAIL_FROM: "game@example.com" })),
+        /BREVO_API_KEY is not set/,
+      );
+    });
+
+    it("needs EMAIL_FROM to be an email address", () => {
+      assert.match(
+        problemsWith(
+          testEnv(DB, { BREVO_API_KEY: "key-1", EMAIL_FROM: "the game" }),
+        ),
+        /EMAIL_FROM "the game" isn't an email address/,
+      );
+    });
   });
 
   it("lists several problems together", () => {

@@ -547,8 +547,29 @@ public client, so PKCE is required. Because the game is our own app,
 players are never asked to approve what it gets. Passwords are stored
 only as Argon2id hashes (built into Node, OWASP's settings), and a wrong
 email gets the same answer, in the same time, as a wrong password, so
-the pages don't reveal who has an account. Nicknames follow the
+the sign-in page doesn't reveal who has an account (signing up still
+does: it says when an email's taken). An email gets 10 tries at its
+password in 15 minutes (`try-limit.ts`, in memory). Nicknames follow the
 original's rule: 4-16 letters, numbers, hyphens and underscores.
+
+A forgotten password is reset with a 6-digit code emailed to the player
+(`password-resets.ts`). Once it's typed in and right, that sign-in, and no
+other, has 15 minutes to choose a new password; that signs the player in
+and carries on to the game. It's a code rather than a
+link because a sign-in only carries on in the browser it was started in.
+Only the newest code works, once, for 15 minutes and 5 tries, and an
+account can have 5 a day. The page says the same whether or not there's an
+account, or the email went (a failure is only logged). A reset signs the
+player out everywhere else.
+
+Emails go through [Brevo](https://www.brevo.com)'s HTTP API (`email.ts`),
+as Render's free plan blocks the ports mail is normally sent on. Its free
+plan sends 300 a day. To set it up: make an account, add and confirm the
+address emails come from (Senders), make an API key (SMTP & API), and set
+`BREVO_API_KEY` and `EMAIL_FROM`. If its "Block unknown IP addresses"
+(Security, Authorized IPs) is on, it refuses Render's changing addresses.
+Run locally without them, the server writes its emails to its log, codes
+and all.
 
 The pages look like the original's account screens: the menus'
 background, the challenge menu's header bar (`HeaderBar-hd.png`: NavBar's
@@ -564,8 +585,7 @@ itself (`art.ts`, a fixed list, read straight from the repo's
 `HeroAcademySteam/` and `Payload/`), so a deploy needs the whole repo,
 not only `server/`.
 
-Not yet: limits on repeated wrong passwords, email verification (emails
-show as unverified), password reset and 2FA. oidc-provider's development login (which signs anyone in as
+Not yet: email verification (emails show as unverified) and 2FA. oidc-provider's development login (which signs anyone in as
 anyone) is switched off.
 
 ### Games
@@ -709,24 +729,27 @@ Postgres's LISTEN/NOTIFY would be the way to share them.
 
 Not yet: Resign.
 
-| File              | Owns                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| `config.ts`       | Reads and checks every setting from environment variables                                  |
-| `database.ts`     | The Postgres connection pool and transactions                                              |
-| `migrations.ts`   | The database's tables, as numbered steps that each run once                                |
-| `adapter.ts`      | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory)                |
-| `provider.ts`     | The oidc-provider settings: the game's client, keys, cookies, lifetimes                    |
-| `accounts.ts`     | Players' accounts: the sign-up rules, signing in, looking one up                           |
-| `passwords.ts`    | Argon2id password hashing                                                                  |
-| `interactions.ts` | The sign-in steps: the pages, the forms, and handing results to the provider               |
-| `pages.ts`        | The sign-in, sign-up and message pages (plain HTML, no script), in the game's look         |
-| `art.ts`          | `/art/<name>`: the few game files those pages use, read from the repo                      |
-| `games.ts`        | Games: starting one against a nickname, a player's own games, dealing and their tiles      |
-| `games-api.ts`    | `/games`: the games API, its sign-in check and which sites may call it                     |
-| `game-data.ts`    | The teams, their decks, the rack size and board count, read from the repo's data files     |
-| `app.ts`          | The HTTP server: `/health`, `/art/`, the sign-in pages, `/games`, the rest to the provider |
-| `main.ts`         | Startup and shutdown (`npm start` calls `main(process.env)`)                               |
-| `keys.ts`         | `npm run keys`: fresh signing and cookie keys                                              |
+| File                 | Owns                                                                                               |
+| -------------------- | -------------------------------------------------------------------------------------------------- |
+| `config.ts`          | Reads and checks every setting from environment variables                                          |
+| `database.ts`        | The Postgres connection pool and transactions                                                      |
+| `migrations.ts`      | The database's tables, as numbered steps that each run once                                        |
+| `adapter.ts`         | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory)                        |
+| `provider.ts`        | The oidc-provider settings: the game's client, keys, cookies, lifetimes                            |
+| `accounts.ts`        | Players' accounts: the sign-up rules, signing in, looking one up                                   |
+| `passwords.ts`       | Argon2id password hashing                                                                          |
+| `password-resets.ts` | Codes for resetting a forgotten password, and using one                                            |
+| `try-limit.ts`       | How often a password can be guessed at                                                             |
+| `email.ts`           | Sending email through Brevo, or to the log locally                                                 |
+| `interactions.ts`    | The sign-in steps: the pages, the forms, and handing results to the provider                       |
+| `pages.ts`           | The sign-in, sign-up, password reset and message pages (plain HTML, no script), in the game's look |
+| `art.ts`             | `/art/<name>`: the few game files those pages use, read from the repo                              |
+| `games.ts`           | Games: starting one against a nickname, a player's own games, dealing and their tiles              |
+| `games-api.ts`       | `/games`: the games API, its sign-in check and which sites may call it                             |
+| `game-data.ts`       | The teams, their decks, the rack size and board count, read from the repo's data files             |
+| `app.ts`             | The HTTP server: `/health`, `/art/`, the sign-in pages, `/games`, the rest to the provider         |
+| `main.ts`            | Startup and shutdown (`npm start` calls `main(process.env)`)                                       |
+| `keys.ts`            | `npm run keys`: fresh signing and cookie keys                                                      |
 
 ### Running it locally
 
@@ -796,6 +819,8 @@ startup with a list of everything that's wrong.
 | `AUTH_SIGNING_KEYS`  | The private keys tokens are signed with, as a JWKS (`npm run keys`). Only their public halves are published, at `/jwks`. New keys sign every player out.                         |
 | `AUTH_COOKIE_KEYS`   | Comma-separated keys of 32+ characters for signing cookies. The first signs and all of them verify, so a new key goes first.                                                     |
 | `GAME_REDIRECT_URIS` | Comma-separated addresses the game may ask to be sent back to after signing in. Any other address is refused.                                                                    |
+| `BREVO_API_KEY`      | The Brevo key emails are sent with. Can be left out, with `EMAIL_FROM`, only when `AUTH_ISSUER` is `http://` (this machine): emails then go to the log.                          |
+| `EMAIL_FROM`         | The address emails come from, confirmed with Brevo.                                                                                                                              |
 | `PORT`               | Where to listen. Defaults to 8430; Render sets it.                                                                                                                               |
 
 Everything that must outlive a restart is in the database, never in

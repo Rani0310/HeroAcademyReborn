@@ -15,12 +15,14 @@ import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createAccount, type Account } from "../accounts.js";
 import { createApp } from "../app.js";
+import { BREVO_URL, logEmail, type SendEmail } from "../email.js";
 import { readConfig } from "../config.js";
 import { openDatabase, type Database } from "../database.js";
 import { readGameData } from "../game-data.js";
 import { createGamesApi } from "../games-api.js";
 import { MAX_FORM_BYTES } from "../interactions.js";
 import { escapeHtml } from "../pages.js";
+import { MAX_TRIES } from "../try-limit.js";
 import { main, type RunningServer } from "../main.js";
 import { createProvider, GAME_CLIENT_ID } from "../provider.js";
 import {
@@ -47,9 +49,12 @@ describe("signing in", () => {
   let running: RunningServer;
   let base: string;
   let ada: Account;
+  /** What the server's logged, the emails it would have sent included. */
+  let logged: string[];
 
   before(async () => {
-    mock.method(console, "log", () => {});
+    logged = [];
+    mock.method(console, "log", (line: string) => logged.push(line));
     database = await startTestDatabase();
     running = await main(testEnv(database.url));
     base = `http://127.0.0.1:${running.port}`;
@@ -348,6 +353,350 @@ describe("signing in", () => {
     await tokensFor((await browser.follow(submitted)).leftFor, verifier);
   });
 
+  it(`takes no more passwords at an email after ${MAX_TRIES} wrong ones, even the right one, whether or not it has an account - and stops no one else`, async () => {
+    const made = await createAccount(db, {
+      ...ADA,
+      email: "guessed@example.com",
+      nickname: "Guessed",
+    });
+    assert.ok(made.ok);
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+    for (const email of ["guessed@example.com", "no-one@example.com"]) {
+      for (let tries = 0; tries < MAX_TRIES; tries++) {
+        const wrong = await browser.post(`${address}/sign-in`, {
+          email,
+          password: "wrong horse",
+        });
+        assert.equal(wrong.status, 401);
+      }
+      const stopped = await browser.post(`${address}/sign-in`, {
+        email: email.toUpperCase(),
+        password: ADA.password,
+      });
+      assert.equal(stopped.status, 429);
+      assert.match(await stopped.text(), /Too many tries with that email/);
+    }
+    // Someone else, on the same browser even, signs in as ever.
+    const other = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    assert.equal(other.status, 303);
+  });
+
+  it("starts the count of wrong passwords afresh once the player's in", async () => {
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+    for (let round = 0; round < 2; round++) {
+      for (let tries = 1; tries < MAX_TRIES; tries++) {
+        await browser.post(`${address}/sign-in`, {
+          email: ADA.email,
+          password: "wrong horse",
+        });
+      }
+      const right = await browser.post(`${address}/sign-in`, {
+        email: ADA.email,
+        password: ADA.password,
+      });
+      assert.equal(right.status, 303, `round ${round}`);
+    }
+  });
+
+  describe("resetting a forgotten password", () => {
+    /** A player of the test's own, and an email to them so far. */
+    async function player(name: string) {
+      const email = `${name.toLowerCase()}@example.com`;
+      const made = await createAccount(db, { ...ADA, email, nickname: name });
+      assert.ok(made.ok);
+      return { email, id: made.account.id };
+    }
+
+    /** The code in the newest email to `email`. */
+    function codeFor(email: string): string {
+      const sent = logged.filter((line) =>
+        line.startsWith(`Email to ${email}:`),
+      );
+      return /password is (\d{6})$/m.exec(sent.at(-1)!)![1];
+    }
+
+    const NEW = {
+      password: "fresh new horse",
+      "confirm-password": "fresh new horse",
+    };
+
+    /** Every step of it: the code sent for, typed in, and the new password. */
+    async function reset(browser: Browser, address: string, email: string) {
+      await browser.post(`${address}/forgot`, { email });
+      const code = codeFor(email);
+      const right = await browser.post(`${address}/code`, { email, code });
+      assert.equal(right.status, 200);
+      return browser.post(`${address}/reset`, { email, ...NEW });
+    }
+
+    const renew = (refreshToken: string) =>
+      fetch(`${base}/token`, {
+        method: "POST",
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          client_id: GAME_CLIENT_ID,
+        }),
+      });
+    const games = (accessToken: string) =>
+      fetch(`${base}/games`, {
+        headers: { authorization: `Bearer ${accessToken}` },
+      });
+
+    /** Signs in with `password`, all the way to the game's tokens. */
+    async function signedIn(browser: Browser, email: string, password: string) {
+      const { verifier, address } = await signInPage(browser);
+      const submitted = await browser.post(`${address}/sign-in`, {
+        email,
+        password,
+      });
+      assert.equal(submitted.status, 303);
+      return tokensFor((await browser.follow(submitted)).leftFor, verifier);
+    }
+
+    it("emails a code that sets a new password and carries on into the game", async () => {
+      const { email, id } = await player("Forgetful");
+      const browser = new Browser(base);
+      const { verifier, address } = await signInPage(browser, { email });
+      const asking = await browser.go(`${address}/forgot`);
+      assert.equal(asking.status, 200);
+      assert.ok((await asking.text()).includes(`required value="${email}"`));
+
+      const sent = await browser.post(`${address}/forgot`, { email });
+      assert.equal(sent.status, 200);
+      const entering = await sent.text();
+      assert.match(entering, /Check your spam folder/);
+      assert.doesNotMatch(entering, /type="password"/, "the code comes first");
+
+      const right = await browser.post(`${address}/code`, {
+        email,
+        code: codeFor(email),
+      });
+      assert.equal(right.status, 200);
+      const choosing = await right.text();
+      assert.match(choosing, /<h1>New Password<\/h1>/);
+      assert.ok(choosing.includes(`value="${email}"`));
+
+      const done = await browser.post(`${address}/reset`, { email, ...NEW });
+      assert.equal(done.status, 303);
+      const tokens = await tokensFor(
+        (await browser.follow(done)).leftFor,
+        verifier,
+      );
+      assert.equal((await verifiedClaims(tokens.id_token)).sub, id);
+
+      // The new password works from now on, and the old one doesn't.
+      await signedIn(new Browser(base), email, "fresh new horse");
+      const old = new Browser(base);
+      const { address: again } = await signInPage(old);
+      const refused = await old.post(`${again}/sign-in`, {
+        email,
+        password: ADA.password,
+      });
+      assert.equal(refused.status, 401);
+    });
+
+    it("signs the player out everywhere else, and no one else", async () => {
+      const { email } = await player("Everywhere");
+      const elsewhere = new Browser(base);
+      const theirs = await signedIn(elsewhere, email, ADA.password);
+      const adas = await signedIn(new Browser(base), ADA.email, ADA.password);
+      // Used, so the server remembers them without asking the database.
+      assert.equal((await games(theirs.access_token)).status, 200);
+      assert.equal((await games(adas.access_token)).status, 200);
+
+      const browser = new Browser(base);
+      const { address } = await signInPage(browser);
+      const done = await reset(browser, address, email);
+      assert.equal(done.status, 303);
+
+      assert.equal((await games(theirs.access_token)).status, 401);
+      assert.equal((await renew(theirs.refresh_token)).status, 400);
+      const back = await elsewhere.follow((await connect(elsewhere)).response);
+      assert.ok(back.page, "asked to sign in again");
+      assert.equal((await games(adas.access_token)).status, 200);
+      assert.equal((await renew(adas.refresh_token)).status, 200);
+    });
+
+    it("works in a browser already signed in as the player, whose session it carries on in", async () => {
+      const { email, id } = await player("Same_One");
+      const browser = new Browser(base);
+      await signedIn(browser, email, ADA.password);
+      const { verifier, response } = await connect(browser, {
+        prompt: "login",
+      });
+      const address = response.headers.get("location")!;
+      const done = await reset(browser, address, email);
+      assert.equal(done.status, 303);
+      const tokens = await tokensFor(
+        (await browser.follow(done)).leftFor,
+        verifier,
+      );
+      assert.equal((await verifiedClaims(tokens.id_token)).sub, id);
+    });
+
+    it("lets a player stopped for too many wrong passwords back in", async () => {
+      const { email } = await player("Stopped");
+      const browser = new Browser(base);
+      const { address } = await signInPage(browser);
+      for (let tries = 0; tries <= MAX_TRIES; tries++) {
+        await browser.post(`${address}/sign-in`, { email, password: "wrong" });
+      }
+      const done = await reset(browser, address, email);
+      assert.equal(done.status, 303);
+      await signedIn(new Browser(base), email, "fresh new horse");
+    });
+
+    it("answers alike with no account, sending nothing", async () => {
+      const { email } = await player("Alike_1");
+      const browser = new Browser(base);
+      const { address } = await signInPage(browser);
+      const pageFor = async (address: string, asked: string) => {
+        const page = await browser.post(address, { email: asked });
+        assert.equal(page.status, 200);
+        return (await page.text()).replaceAll(asked, "EMAIL");
+      };
+      const before = logged.length;
+      const unknown = await pageFor(`${address}/forgot`, "nobody@example.com");
+      assert.equal(logged.length, before, "nothing sent");
+      assert.equal(unknown, await pageFor(`${address}/forgot`, email));
+      assert.equal(logged.length, before + 1);
+    });
+
+    it("asks again for an email that couldn't be one", async () => {
+      const browser = new Browser(base);
+      const { address } = await signInPage(browser);
+      const page = await browser.post(`${address}/forgot`, { email: "ada" });
+      assert.equal(page.status, 400);
+      const html = await page.text();
+      assert.match(html, /look like an email address/);
+      assert.ok(html.includes('value="ada"'));
+    });
+
+    it("says when the code's no good, without going on to the password", async () => {
+      const { email } = await player("Slippery");
+      const browser = new Browser(base);
+      const { address } = await signInPage(browser);
+      await browser.post(`${address}/forgot`, { email });
+      const blank = await browser.post(`${address}/code`, { email });
+      assert.equal(blank.status, 400);
+      const html = await blank.text();
+      assert.ok(html.includes(escapeHtml("That code isn't right")));
+      assert.ok(html.includes(`type="hidden" value="${email}"`));
+      assert.doesNotMatch(html, /type="password"/);
+    });
+
+    it("sets no password for a browser that skips the code, or types it into another's sign-in", async () => {
+      const { email } = await player("Skipped");
+      const right = new Browser(base);
+      const { address } = await signInPage(right);
+      await right.post(`${address}/forgot`, { email });
+      await right.post(`${address}/code`, { email, code: codeFor(email) });
+
+      const other = new Browser(base);
+      const { address: theirs } = await signInPage(other);
+      const skipped = await other.post(`${theirs}/reset`, { email, ...NEW });
+      assert.equal(skipped.status, 400);
+      const html = await skipped.text();
+      assert.match(html, /Please send another code/);
+      assert.ok(!html.includes(NEW.password));
+      // At the right browser's own address, it has no such sign-in.
+      const borrowed = await other.post(`${address}/reset`, { email, ...NEW });
+      assert.equal(borrowed.status, 400);
+      assert.match(await borrowed.text(), /This sign-in has expired/);
+      await signedIn(new Browser(base), email, ADA.password);
+    });
+
+    it("asks again for a new password that won't do, without needing the code again", async () => {
+      const { email } = await player("Shorty");
+      const browser = new Browser(base);
+      const { address } = await signInPage(browser);
+      await browser.post(`${address}/forgot`, { email });
+      await browser.post(`${address}/code`, { email, code: codeFor(email) });
+      const short = await browser.post(`${address}/reset`, {
+        email,
+        password: "short",
+        "confirm-password": "shirt",
+      });
+      assert.equal(short.status, 400);
+      const html = await short.text();
+      assert.match(html, /at least 8 characters\./);
+      assert.ok(html.includes(escapeHtml("The two passwords don't match.")));
+      const done = await browser.post(`${address}/reset`, { email, ...NEW });
+      assert.equal(done.status, 303);
+    });
+
+    it("goes through Brevo once the server's set up with it, and not to the log", async () => {
+      const { email } = await player("By_Brevo");
+      const posted: RequestInit[] = [];
+      const real = globalThis.fetch;
+      const mocked = mock.method(
+        globalThis,
+        "fetch",
+        async (...[url, init]: Parameters<typeof fetch>) => {
+          if (url !== BREVO_URL) return real(url, init);
+          posted.push(init!);
+          return new Response("{}", { status: 201 });
+        },
+      );
+      const server = await main(
+        testEnv(database.url, {
+          BREVO_API_KEY: "key-1",
+          EMAIL_FROM: "game@example.com",
+        }),
+      );
+      try {
+        const browser = new Browser(`http://127.0.0.1:${server.port}`);
+        const { address } = await signInPage(browser);
+        await browser.post(`${address}/forgot`, { email });
+        await eventually(() => posted.length > 0);
+        const body = JSON.parse(posted[0].body as string);
+        assert.deepEqual(body.to, [{ email }]);
+        assert.match(body.textContent, /password is \d{6}$/m);
+        assert.ok(!logged.some((line) => line.includes(email)));
+      } finally {
+        mocked.mock.restore();
+        await server.close();
+      }
+    });
+
+    it("shows the same page when the email can't be sent, logging why but not to whom", async () => {
+      const { email } = await player("Undelivered");
+      const provider = createProvider(readConfig(testEnv(database.url)), db);
+      const failing: SendEmail = () =>
+        Promise.reject(new Error("Brevo answered 400: not_enough_credits"));
+      const server = createApp(
+        provider,
+        db,
+        () => Promise.resolve(),
+        failing,
+      ).listen(0);
+      await once(server, "listening");
+      const errors = mock.method(console, "error", () => {});
+      try {
+        const { port } = server.address() as AddressInfo;
+        const browser = new Browser(`http://127.0.0.1:${port}`);
+        const { address } = await signInPage(browser);
+        const page = await browser.post(`${address}/forgot`, { email });
+        assert.equal(page.status, 200);
+        assert.match(await page.text(), /Check your spam folder/);
+        await eventually(() => errors.mock.callCount() > 0);
+        const line = errors.mock.calls[0].arguments.map(String).join(" ");
+        assert.match(line, /password reset email.*not_enough_credits/);
+        assert.ok(!line.includes(email));
+      } finally {
+        errors.mock.restore();
+        server.close();
+        await once(server, "close");
+      }
+    });
+  });
+
   it("shows sign-up problems on the page, keeping the email and nickname but not the password", async () => {
     const browser = new Browser(base);
     const { address } = await signInPage(browser);
@@ -567,7 +916,7 @@ describe("signing in", () => {
       changes: new EventEmitter().setMaxListeners(0),
       waitMs: 50,
     });
-    const server = createApp(provider, counting, games).listen(0);
+    const server = createApp(provider, counting, games, logEmail).listen(0);
     await once(server, "listening");
     const signedInTo = base;
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -728,7 +1077,7 @@ describe("signing in", () => {
     for (const path of [
       "/interaction/",
       "/interaction/a/b/c",
-      "/interaction/a/forgot",
+      "/interaction/a/nowhere",
     ]) {
       assert.equal((await new Browser(base).go(path)).status, 404, path);
     }

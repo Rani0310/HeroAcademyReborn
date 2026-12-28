@@ -3,6 +3,8 @@
 // production default: a missing value stops the server at startup, rather
 // than it quietly running with keys that change on every deploy.
 import type { JWK } from "oidc-provider";
+import { looksLikeEmail } from "./accounts.js";
+import type { BrevoSettings } from "./email.js";
 
 export interface Config {
   /**
@@ -19,6 +21,8 @@ export interface Config {
   cookieKeys: string[];
   /** Where the game may ask to be sent back to after signing in. */
   redirectUris: string[];
+  /** How emails are sent, or null to write them to the log: only for a server on this machine. */
+  email: BrevoSettings | null;
 }
 
 export const DEFAULT_PORT = 8430;
@@ -63,12 +67,32 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     }
   }
 
+  // checkIssuer only lets a server on this machine be http.
+  const logsEmail =
+    issuer.startsWith("http://") &&
+    !env.BREVO_API_KEY?.trim() &&
+    !env.EMAIL_FROM?.trim();
+  const email = logsEmail
+    ? null
+    : { apiKey: required("BREVO_API_KEY"), from: required("EMAIL_FROM") };
+  if (email?.from && !looksLikeEmail(email.from)) {
+    problems.push(`EMAIL_FROM "${email.from}" isn't an email address.`);
+  }
+
   if (problems.length > 0) {
     throw new Error(
       `The server's settings are wrong:\n- ${problems.join("\n- ")}`,
     );
   }
-  return { issuer, port, databaseUrl, signingKeys, cookieKeys, redirectUris };
+  return {
+    issuer,
+    port,
+    databaseUrl,
+    signingKeys,
+    cookieKeys,
+    redirectUris,
+    email,
+  };
 }
 
 /** Splits a comma-separated value, dropping blanks. */

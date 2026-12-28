@@ -1,9 +1,14 @@
-// The sign-in server's own pages: sign in, sign up, and a page for when
-// something goes wrong. Plain HTML forms with no script. Anything a player
+// The sign-in server's own pages: sign in, sign up, reset a password, and
+// a page for when something goes wrong. Plain HTML forms with no script. Anything a player
 // or a request supplied goes through escapeHtml before it's written in.
-import type { SignUpProblems } from "./accounts.js";
+import type { PasswordProblems, SignUpProblems } from "./accounts.js";
 import { MIN_PASSWORD_LENGTH } from "./accounts.js";
 import { ART, ART_PATH } from "./art.js";
+import {
+  CODE_DIGITS,
+  CODE_LIFETIME_MINUTES,
+  MAX_CODES_A_DAY,
+} from "./password-resets.js";
 
 /**
  * Sent with every page. Nothing is cached (a page can hold an email), no
@@ -113,7 +118,7 @@ const STYLE = `
   form.cancel { text-align: center; }
   form.cancel button { padding: 0; border: none; background: none; color: #fff;
     font: inherit; text-shadow: inherit; text-decoration: underline; }
-  p { text-align: center; }
+  p { text-align: center; overflow-wrap: anywhere; }
   .problem { margin: 8px 0 0; color: #ffc4b0; text-align: left; }
   a { color: #fff; }
 `;
@@ -170,6 +175,7 @@ export function signInPage(options: {
 ${problem(options.problem)}
 <button type="submit">Sign in</button>
 </form>
+<p><a href="/interaction/${uid}/forgot">Forgot your password?</a></p>
 <p>New to Hero Academy? <a href="/interaction/${uid}/sign-up">Create an account</a></p>
 ${cancelForm(options.uid)}`,
   );
@@ -202,6 +208,79 @@ ${problem(problems.confirmPassword)}
 <button type="submit">Create account</button>
 </form>
 <p>Already have an account? <a href="/interaction/${uid}/sign-in">Sign in</a></p>
+${cancelForm(options.uid)}`,
+  );
+}
+
+/** Asks for the email of the account whose password is forgotten. */
+export function forgotPage(options: {
+  uid: string;
+  email: string;
+  problem?: string;
+}): string {
+  const uid = escapeHtml(options.uid);
+  return page(
+    "Reset your Hero Academy password",
+    "Reset Password",
+    `<form method="post" action="/interaction/${uid}/forgot">
+<p>We'll email you a code to reset your password with.</p>
+<label for="email">Email</label>
+<input id="email" name="email" type="email" autocomplete="username" required value="${escapeHtml(options.email)}">
+${problem(options.problem)}
+<button type="submit">Send code</button>
+</form>
+<p><a href="/interaction/${uid}/sign-in">Back to signing in</a></p>
+${cancelForm(options.uid)}`,
+  );
+}
+
+/** Asks for the code emailed. */
+export function codePage(options: {
+  uid: string;
+  email: string;
+  problem?: string;
+}): string {
+  const uid = escapeHtml(options.uid);
+  const email = escapeHtml(options.email);
+  return page(
+    "Reset your Hero Academy password",
+    "Enter Code",
+    `<form method="post" action="/interaction/${uid}/code">
+<p>If ${email} has an account, we've emailed it a ${CODE_DIGITS}-digit code. Can't see it? Check your spam folder.</p>
+<input name="email" type="hidden" value="${email}">
+<label for="code">Code</label>
+<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required>
+${problem(options.problem)}
+<button type="submit">Continue</button>
+</form>
+<p><a href="/interaction/${uid}/forgot">Send another code</a></p>
+<p>Codes work for ${CODE_LIFETIME_MINUTES} minutes. You can have ${MAX_CODES_A_DAY} a day.</p>
+${cancelForm(options.uid)}`,
+  );
+}
+
+/** Asks for a new password, once the code's been got right. */
+export function newPasswordPage(options: {
+  uid: string;
+  email: string;
+  problems?: PasswordProblems;
+}): string {
+  const uid = escapeHtml(options.uid);
+  const problems = options.problems ?? {};
+  return page(
+    "Reset your Hero Academy password",
+    "New Password",
+    `<form method="post" action="/interaction/${uid}/reset">
+<input name="email" type="hidden" autocomplete="username" value="${escapeHtml(options.email)}">
+<label for="password">New password (at least ${MIN_PASSWORD_LENGTH} characters)</label>
+<input id="password" name="password" type="password" autocomplete="new-password" required minlength="${MIN_PASSWORD_LENGTH}">
+${problem(problems.password)}
+<label for="confirm-password">Confirm new password</label>
+<input id="confirm-password" name="confirm-password" type="password" autocomplete="new-password" required minlength="${MIN_PASSWORD_LENGTH}">
+${problem(problems.confirmPassword)}
+<button type="submit">Reset password</button>
+</form>
+<p><a href="/interaction/${uid}/sign-in">Back to signing in</a></p>
 ${cancelForm(options.uid)}`,
   );
 }

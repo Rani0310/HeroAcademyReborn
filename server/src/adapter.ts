@@ -12,7 +12,7 @@
 // a record goes through here and forgets what's remembered of it - which
 // it is: Render runs one copy.
 import type { Adapter, AdapterFactory, AdapterPayload } from "oidc-provider";
-import type { Database } from "./database.js";
+import type { Database, Queryable } from "./database.js";
 
 /**
  * The kinds of record a grant owns. Revoking a grant removes all of
@@ -233,6 +233,29 @@ class PostgresAdapter implements Adapter {
     );
     return rows[0];
   }
+}
+
+/**
+ * Signs account `accountId` out everywhere: every browser session but
+ * `keepSession`, and every grant with its tokens, along with any sign-in
+ * as them still to be carried on with. Returns the grants' ids, for the
+ * provider to revoke once `tx` is committed: the access tokens remembered
+ * (above) are only forgotten through it.
+ */
+export async function deleteSignIns(
+  tx: Queryable,
+  accountId: string,
+  keepSession: string | undefined,
+): Promise<string[]> {
+  const { rows } = await tx.query<{ grant_id: string | null }>(
+    `DELETE FROM oidc_payloads
+     WHERE (payload ->> 'accountId' = $1
+            OR payload #>> '{result,login,accountId}' = $1)
+       AND NOT (model = 'Session' AND uid IS NOT DISTINCT FROM $2)
+     RETURNING grant_id`,
+    [accountId, keepSession ?? null],
+  );
+  return [...new Set(rows.flatMap((row) => row.grant_id ?? []))];
 }
 
 /**

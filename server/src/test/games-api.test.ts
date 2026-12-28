@@ -18,6 +18,7 @@ import type { AddressInfo } from "node:net";
 import type Provider from "oidc-provider";
 import { createAccount, type Account } from "../accounts.js";
 import { createApp } from "../app.js";
+import { logEmail } from "../email.js";
 import { readConfig } from "../config.js";
 import { openDatabase, type Database, type Row } from "../database.js";
 import {
@@ -110,7 +111,7 @@ describe("the games API", () => {
       },
       ...options,
     });
-    const server = createApp(provider, db, api).listen(0);
+    const server = createApp(provider, db, api, logEmail).listen(0);
     await once(server, "listening");
     servers.push(server);
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

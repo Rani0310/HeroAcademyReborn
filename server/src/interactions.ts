@@ -1,32 +1,55 @@
 // The sign-in steps oidc-provider hands over to us. When the game asks to
 // sign a player in, the provider sends the browser to /interaction/<uid>
 // with a cookie tying that browser to the sign-in. Here the player signs in
-// or signs up, and the result goes back to the provider, which carries on
-// to the game.
+// or signs up (or resets their password, which signs them in), and the
+// result goes back to the provider, which carries on to the game.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type Provider from "oidc-provider";
 import { errors, type Interaction } from "oidc-provider";
-import { createAccount, signIn } from "./accounts.js";
+import {
+  checkNewPassword,
+  createAccount,
+  looksLikeEmail,
+  signIn,
+} from "./accounts.js";
 import type { Database } from "./database.js";
-import { messagePage, PAGE_HEADERS, signInPage, signUpPage } from "./pages.js";
+import type { SendEmail } from "./email.js";
+import {
+  codePage,
+  forgotPage,
+  messagePage,
+  newPasswordPage,
+  PAGE_HEADERS,
+  signInPage,
+  signUpPage,
+} from "./pages.js";
+import { checkCode, finishReset, startReset } from "./password-resets.js";
+import { TryLimit, TRY_WINDOW_MS } from "./try-limit.js";
 
 /** Forms are a few short fields; anything bigger isn't one of ours. */
 export const MAX_FORM_BYTES = 16 * 1024;
 
-const ROUTE = /^\/interaction\/([\w-]+)(?:\/(sign-in|sign-up|cancel))?$/;
+const ROUTE =
+  /^\/interaction\/([\w-]+)(?:\/(sign-in|sign-up|forgot|code|reset|cancel))?$/;
 
 /** Each "METHOD action" the sign-in addresses answer ("GET " is the sign-in itself). */
 const STEPS = new Set([
   "GET ",
   "GET sign-in",
   "GET sign-up",
+  "GET forgot",
   "POST sign-in",
   "POST sign-up",
+  "POST forgot",
+  "POST code",
+  "POST reset",
   "POST cancel",
 ]);
 
 const EXPIRED =
   "This sign-in has expired, or was started in a different browser. Go back to the game and try again.";
+
+const TOO_MANY_TRIES = `Too many tries with that email. Wait ${TRY_WINDOW_MS / 60_000} minutes, or reset your password.`;
 
 class FormTooLarge extends Error {}
 
@@ -38,7 +61,10 @@ export type InteractionHandler = (
 export function createInteractions(
   provider: Provider,
   db: Database,
+  sendEmail: SendEmail,
 ): InteractionHandler {
+  const tries = new TryLimit();
+
   /**
    * Finishes the provider's login step as `accountId`. That answers a
    * request to sign up (prompt=create) too, whether the player signed up
@@ -143,6 +169,10 @@ export function createInteractions(
       sendPage(response, 200, signUpPage({ uid, email: hint, nickname: "" }));
       return;
     }
+    if (step === "GET forgot") {
+      sendPage(response, 200, forgotPage({ uid, email: hint }));
+      return;
+    }
     if (step === "POST cancel") {
       await provider.interactionFinished(
         request,
@@ -173,8 +203,17 @@ export function createInteractions(
     const password = form.get("password") ?? "";
 
     if (step === "POST sign-in") {
+      if (!tries.take(email)) {
+        sendPage(
+          response,
+          429,
+          signInPage({ uid, email, problem: TOO_MANY_TRIES }),
+        );
+        return;
+      }
       const account = await signIn(db, email, password);
       if (account) {
+        tries.forget(email);
         await signInAs(request, response, account.id);
       } else {
         // The same words whether the email or the password was wrong, so
@@ -192,9 +231,88 @@ export function createInteractions(
       return;
     }
 
+    if (step === "POST forgot") {
+      if (!looksLikeEmail(email.trim())) {
+        sendPage(
+          response,
+          400,
+          forgotPage({
+            uid,
+            email,
+            problem: "That doesn't look like an email address.",
+          }),
+        );
+        return;
+      }
+      const code = await startReset(db, email);
+      // The page doesn't wait for the email to go, or say whether it did:
+      // either would reveal who has an account.
+      if (code) {
+        sendEmail(code).catch((error: unknown) => {
+          console.error("Couldn't send a password reset email:", error);
+        });
+      }
+      sendPage(response, 200, codePage({ uid, email: email.trim() }));
+      return;
+    }
+
+    if (step === "POST code") {
+      const code = form.get("code") ?? "";
+      if (await checkCode(db, { email, code, uid })) {
+        sendPage(response, 200, newPasswordPage({ uid, email }));
+      } else {
+        sendPage(
+          response,
+          400,
+          codePage({
+            uid,
+            email,
+            problem:
+              "That code isn't right, or it's run out. Check it, or send another.",
+          }),
+        );
+      }
+      return;
+    }
+
+    const confirmPassword = form.get("confirm-password") ?? "";
+
+    if (step === "POST reset") {
+      const problems = checkNewPassword(password, confirmPassword);
+      if (Object.keys(problems).length > 0) {
+        sendPage(response, 400, newPasswordPage({ uid, email, problems }));
+        return;
+      }
+      const reset = await finishReset(db, {
+        email,
+        uid,
+        password,
+        // The sign-in under way can't finish without this browser's session.
+        keepSession: details.session?.uid,
+      });
+      if (!reset) {
+        // No code got right in this sign-in, or too long ago.
+        sendPage(
+          response,
+          400,
+          forgotPage({
+            uid,
+            email,
+            problem: "That took too long. Please send another code.",
+          }),
+        );
+        return;
+      }
+      for (const grantId of reset.grantIds) {
+        await provider.AccessToken.revokeByGrantId(grantId);
+      }
+      tries.forget(email);
+      await signInAs(request, response, reset.accountId);
+      return;
+    }
+
     // POST sign-up
     const nickname = form.get("nickname") ?? "";
-    const confirmPassword = form.get("confirm-password") ?? "";
     const result = await createAccount(db, {
       email,
       nickname,

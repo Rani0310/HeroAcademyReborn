@@ -2,8 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ART, ART_PATH } from "../art.js";
 import {
+  codePage,
   escapeHtml,
+  forgotPage,
   messagePage,
+  newPasswordPage,
   PAGE_HEADERS,
   signInPage,
   signUpPage,
@@ -24,6 +27,9 @@ describe("the pages", () => {
   const pages = [
     signInPage({ uid: "u1", email: "" }),
     signUpPage({ uid: "u1", email: "", nickname: "" }),
+    forgotPage({ uid: "u1", email: "" }),
+    codePage({ uid: "u1", email: "" }),
+    newPasswordPage({ uid: "u1", email: "" }),
     messagePage("Title", "Message"),
   ];
 
@@ -147,6 +153,13 @@ describe("signInPage", () => {
     );
   });
 
+  it("links to resetting a forgotten password", () => {
+    assert.match(
+      html,
+      /<a href="\/interaction\/abc_123\/forgot">Forgot your password\?<\/a>/,
+    );
+  });
+
   it("links to signing up, and offers to cancel", () => {
     assert.match(
       html,
@@ -167,7 +180,7 @@ describe("signInPage", () => {
   it("escapes everything it's given", () => {
     const nasty = signInPage({ uid: NASTY, email: NASTY, problem: NASTY });
     assert.doesNotMatch(nasty, /<script/);
-    assert.equal(nasty.split(ESCAPED).length - 1, 5);
+    assert.equal(nasty.split(ESCAPED).length - 1, 6);
   });
 });
 
@@ -249,6 +262,112 @@ describe("signUpPage", () => {
         confirmPassword: NASTY,
       },
     });
+    assert.doesNotMatch(html, /<script/);
+  });
+});
+
+describe("forgotPage", () => {
+  it("asks for the email, at this sign-in's address", () => {
+    const html = forgotPage({ uid: "abc", email: "ada@example.com" });
+    assert.match(
+      html,
+      /<form method="post" action="\/interaction\/abc\/forgot">/,
+    );
+    assert.match(
+      html,
+      /name="email" type="email" autocomplete="username" required value="ada@example.com"/,
+    );
+    assert.match(html, /<a href="\/interaction\/abc\/sign-in">/);
+    assert.match(html, /action="\/interaction\/abc\/cancel"/);
+    assert.doesNotMatch(html, /class="problem"/);
+  });
+
+  it("shows a problem, and escapes everything it's given", () => {
+    const html = forgotPage({ uid: NASTY, email: NASTY, problem: NASTY });
+    assert.ok(html.includes(`<p class="problem">${ESCAPED}</p>`));
+    assert.doesNotMatch(html, /<script/);
+  });
+});
+
+describe("codePage", () => {
+  const html = codePage({ uid: "abc", email: "ada@example.com" });
+
+  it("asks for the code alone, for the email it went to", () => {
+    assert.match(
+      html,
+      /<form method="post" action="\/interaction\/abc\/code">/,
+    );
+    assert.match(
+      html,
+      /<input name="email" type="hidden" value="ada@example.com">/,
+    );
+    assert.match(
+      html,
+      /name="code" inputmode="numeric" autocomplete="one-time-code" required>/,
+    );
+    assert.doesNotMatch(html, /type="password"/);
+    assert.match(html, /<a href="\/interaction\/abc\/forgot">/);
+    assert.match(html, /action="\/interaction\/abc\/cancel"/);
+    assert.doesNotMatch(html, /class="problem"/);
+  });
+
+  it("says where the code went without saying there's an account, and to look in spam", () => {
+    assert.match(html, /If ada@example\.com has an account, we've emailed it/);
+    assert.match(
+      html,
+      /6-digit code\. Can't see it\? Check your spam folder\./,
+    );
+    assert.match(html, /Codes work for 15 minutes\. You can have 5 a day\./);
+  });
+
+  it("shows a problem, and escapes everything it's given", () => {
+    const nasty = codePage({ uid: NASTY, email: NASTY, problem: NASTY });
+    assert.ok(nasty.includes(`<p class="problem">${ESCAPED}</p>`));
+    assert.doesNotMatch(nasty, /<script/);
+  });
+});
+
+describe("newPasswordPage", () => {
+  it("asks for a new password typed twice", () => {
+    const html = newPasswordPage({ uid: "abc", email: "ada@example.com" });
+    assert.match(
+      html,
+      /<form method="post" action="\/interaction\/abc\/reset">/,
+    );
+    assert.match(
+      html,
+      /<input name="email" type="hidden" autocomplete="username" value="ada@example.com">/,
+    );
+    for (const name of ["password", "confirm-password"]) {
+      assert.ok(
+        html.includes(
+          `name="${name}" type="password" autocomplete="new-password" required minlength="8">`,
+        ),
+        name,
+      );
+    }
+    assert.match(html, /<a href="\/interaction\/abc\/sign-in">/);
+    assert.match(html, /action="\/interaction\/abc\/cancel"/);
+    assert.doesNotMatch(html, /class="problem"/);
+  });
+
+  it("shows each problem under its own field, escaping everything it's given", () => {
+    const html = newPasswordPage({
+      uid: NASTY,
+      email: NASTY,
+      problems: { password: "P!", confirmPassword: "C!" },
+    });
+    const order = [
+      'name="password"',
+      "P!",
+      'name="confirm-password"',
+      "C!",
+    ].map((text) => html.indexOf(text));
+    assert.ok(order.every((at) => at >= 0));
+    assert.deepEqual(
+      order,
+      [...order].sort((a, b) => a - b),
+    );
     assert.doesNotMatch(html, /<script/);
   });
 });

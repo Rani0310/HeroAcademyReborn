@@ -10,6 +10,7 @@ import {
 import type Provider from "oidc-provider";
 import type { Database } from "./database.js";
 import { ART_PATH, createArt } from "./art.js";
+import type { SendEmail } from "./email.js";
 import { isApiRequest } from "./games-api.js";
 import { createInteractions } from "./interactions.js";
 import { messagePage, PAGE_HEADERS } from "./pages.js";
@@ -26,9 +27,10 @@ export function createApp(
   db: Database,
   /** The games API (games-api.ts), for /games, /matchmaking, /players/ and what's under them. */
   games: (request: IncomingMessage, response: ServerResponse) => Promise<void>,
+  sendEmail: SendEmail,
 ): Server {
   const signIn = provider.callback();
-  const interactions = createInteractions(provider, db);
+  const interactions = createInteractions(provider, db, sendEmail);
   const art = createArt();
   return createServer((request, response) => {
     if (request.url === HEALTH_PATH) {

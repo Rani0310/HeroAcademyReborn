@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { createApp } from "./app.js";
 import { readConfig } from "./config.js";
 import { openDatabase } from "./database.js";
+import { brevoSender, logEmail } from "./email.js";
 import { readGameData } from "./game-data.js";
 import { createGamesApi, startGameSweeps } from "./games-api.js";
 import { migrate } from "./migrations.js";
@@ -46,7 +47,12 @@ export async function main(
     data,
     changes,
   });
-  const server = createApp(provider, db, games);
+  const server = createApp(
+    provider,
+    db,
+    games,
+    config.email ? brevoSender(config.email) : logEmail,
+  );
   server.listen(config.port);
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
