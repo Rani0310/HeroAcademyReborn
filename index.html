@@ -606,8 +606,10 @@
 
       /* NavBar's title label: 284x25 points at y 5, centred on its 480
          points - so 568x50 at y 10 here, centred, clear of the buttons on
-         either side. The lettering is the one the other screens' titles
-         use. */
+         either side. Its lettering is TitleLabel's: the heavy font as high
+         as the label, 25 points doubled, 0.2 grey, with a hard 0.8 grey
+         shadow half a point down and right, also doubled (re/README.md "iOS
+         bar title"). */
       .navbar-title {
         position: absolute;
         left: calc((1024 - 568) / 2 * var(--u));
@@ -618,9 +620,10 @@
         align-items: center;
         justify-content: center;
         font-family: "Blambot Heavy", sans-serif;
-        font-size: calc(38 * var(--u));
-        letter-spacing: 0.03em;
+        font-size: calc(25 * 2 * var(--u));
+        line-height: 1;
         color: #333;
+        text-shadow: calc(1 * var(--u)) calc(1 * var(--u)) 0 #ccc;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;

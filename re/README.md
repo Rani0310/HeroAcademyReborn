@@ -6213,6 +6213,22 @@ same binary.
   "Customize": back, and the News button every `NavBar` makes. Uniform
   Colors (`TeamColorViewController`) has a `NavBar` too.
 
+### iOS bar title (confirmed 2026-12-27)
+
+`-[NavBar setup]` (`0x2b7e1a`) makes its title a `TitleLabel`, 284x25 points
+at y 5, and `-[TitleLabel setup]` (`0x2ce099`) letters it, from
+`initWithFrame:`, so before the bar's frames are doubled for the iPad:
+
+- **Font.** `headerFont` (BlambotFXProHeavyLowerCapsBB) as high as the label's
+  frame, `autoScale:YES`: 25 points, 50 pixels on the iPad. No letter
+  spacing. `NavBar` turns on `adjustsFontSizeToFitWidth`, so a longer title
+  shrinks.
+- **Colour.** 0.2 grey, with a 0.8 grey shadow offset (0.5, 0.5), scaled
+  (`0x2d92d0`) to 1 pixel each way.
+- **The trailer's is larger.** Against the same plate art, the launch
+  trailer's titles (0:48, 0:53) measure about a tenth wider than this. The
+  trailer is an earlier build; the remake follows the 1.4.7 binary.
+
 ### iOS Uniform Colors screen (confirmed 2026-12-27)
 
 `TeamColorViewController`, from its nib, `viewDidLoad` (`0x2cb4e9`),

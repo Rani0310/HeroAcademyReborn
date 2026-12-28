@@ -765,7 +765,16 @@ test("the games, Settings, Create Game, New Game and Customize screens have the 
   // and centred.
   deepEqual(frame(".navbar-title"), [228, 10, 568, 50]);
   equal(css(".navbar-title", "position"), "absolute");
-  equal(pixels(".navbar-title", "font-size"), 38);
+  // Lettered as its TitleLabel: as high as the label, 25 points doubled,
+  // dark grey with a hard pale shadow, and no letter spacing.
+  equal(pixels(".navbar-title", "font-size"), 50);
+  match(css(".navbar-title", "font-family"), /^"?Blambot Heavy"?/);
+  equal(css(".navbar-title", "letter-spacing"), "");
+  equal(css(".navbar-title", "color"), "rgb(51, 51, 51)");
+  equal(
+    css(".navbar-title", "text-shadow"),
+    "calc(1 * var(--u)) calc(1 * var(--u)) 0 #ccc",
+  );
 
   // A button is its plate, 65x65 at (36, 42) of its art, which is drawn
   // round it at its own size and takes no press.
