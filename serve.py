@@ -190,6 +190,9 @@ ALLOWED_STEAM_DATA_FILES = {
     # pressed.
     "HeroAcademySteam/data/UI/Button-280-hd.png",
     "HeroAcademySteam/data/UI/Button-280-Glow-hd.png",
+    # A player's reinforcements list, behind its tiles (see
+    # ALLOWED_LARGE_PORTRAIT_PATTERN) - index.html's #reinforcements.
+    "HeroAcademySteam/data/UI/ReinforcementsBackground-hd.jpg",
     # Next Game, in Submit's place on an online game's board (render.ts),
     # and held.
     "HeroAcademySteam/data/UI/NextGameButton-hd.png",
@@ -308,6 +311,12 @@ ALLOWED_PORTRAIT_PATTERN = re.compile(
     r"(?:[\w.-]+-hd\.jpg|Avatar_ORC-(?:Typhoon|Mutton|SpikeArmor)-hd\.png)$"
 )
 
+# Each piece's picture in the reinforcements list, from database.xml's
+# <LargePortrait>, which names the -hd file itself.
+ALLOWED_LARGE_PORTRAIT_PATTERN = re.compile(
+    r"^HeroAcademySteam/data/UI/(?:\w+-)?RaceStats_\w+-hd\.png$"
+)
+
 # Every sound effect (attack/move/damage/KO cues, menu music/presses, etc.) -
 # puppet-loader.ts's <Tag Type="PlaySound" Filename="sound/..."> and the
 # menus' press sounds (home.ts, challenges.ts) both point here. Flat under data/sound/, .mp3 only - the same
@@ -411,6 +420,7 @@ def is_allowed(url_path: str) -> bool:
         or ALLOWED_SHARED_TEXTURE_PATTERN.match(path)
         or ALLOWED_HEALTH_BAR_PATTERN.match(path)
         or ALLOWED_PORTRAIT_PATTERN.match(path)
+        or ALLOWED_LARGE_PORTRAIT_PATTERN.match(path)
         or ALLOWED_SOUND_PATTERN.match(path)
     ):
         return True

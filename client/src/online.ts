@@ -141,6 +141,12 @@ export interface OpenedGame {
    * a turn wins (GameController.wins).
    */
   opponentHolding: boolean;
+  /**
+   * The opponent's tiles still to play, their rack's and their deck's
+   * together and sorted, so nothing says which they hold: for their
+   * reinforcements list. Null until they've picked a team.
+   */
+  opponentTiles: string[] | null;
 }
 
 /** A turn, as the board sends it (GameController's endTurnToSend). */

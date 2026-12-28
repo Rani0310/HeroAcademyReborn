@@ -449,6 +449,7 @@ describe("games", () => {
         tiles: TILES,
         board: null,
         opponentHolding: false,
+        opponentTiles: null,
       });
       const before = await gamesVersion(db, ada.id);
 
@@ -1881,15 +1882,38 @@ describe("games", () => {
         board: null,
         // Bob has no tiles to hold anything.
         opponentHolding: false,
+        opponentTiles: null,
       });
-      // Bob hasn't picked a team: no tiles, and never Ada's - only that
-      // she holds a unit.
+      // Bob hasn't picked a team: no tiles, and of Ada's, only that she
+      // holds a unit and what she has left altogether.
       assert.deepEqual(await openGame(db, bob.id, game.id, KEEPS), {
         game: { ...game, you: 1 },
         tiles: null,
         board: null,
         opponentHolding: true,
+        opponentTiles: ["archer", "cleric", "knight", "wizard"],
       });
+    });
+
+    it("lists what the opponent has left, rack and deck together and sorted, whichever of them they hold", async () => {
+      const game = await started(ada, "Bob-the-Brave");
+      const bobHas = async (rack: (string | null)[], deck: string[]) => {
+        await db.query(
+          "UPDATE game_players SET rack = $2::jsonb, deck = $3::jsonb WHERE game_id = $1 AND seat = 1",
+          [game.id, JSON.stringify(rack), JSON.stringify(deck)],
+        );
+        return (await openGame(db, ada.id, game.id, KEEPS))!.opponentTiles;
+      };
+      const left = ["axe", "orc", "orc", "witch"];
+      assert.deepEqual(
+        await bobHas(["witch", null, "orc"], ["orc", "axe"]),
+        left,
+      );
+      assert.deepEqual(
+        await bobHas(["orc", "axe", null], ["witch", "orc"]),
+        left,
+      );
+      assert.deepEqual(await bobHas([null, null], []), []);
     });
 
     it("says whether the opponent holds a unit that keeps them in, in their rack or their deck - not an item", async () => {

@@ -250,6 +250,11 @@ class ExportTest(unittest.TestCase):
             "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-Typhoon-hd.png",
             "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-Mutton-hd.png",
             "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-SpikeArmor-hd.png",
+            # The reinforcements list: its background and its pictures, a
+            # team's and a shared one.
+            "HeroAcademySteam/data/UI/ReinforcementsBackground-hd.jpg",
+            "HeroAcademySteam/data/UI/HUM-RaceStats_Archer-hd.png",
+            "HeroAcademySteam/data/UI/RaceStats_Sword-hd.png",
             # Only reachable through the Payload/itactics.app/Puzzles symlink.
             "Payload/itactics.app/Puzzles/challengesCategories.xml",
         ]:

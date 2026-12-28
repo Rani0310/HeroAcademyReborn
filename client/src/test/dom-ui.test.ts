@@ -452,3 +452,142 @@ test("closeGameMenu: at once, or faded out over 0.15s; shown again mid-fade, it 
     fonts.restore();
   }
 });
+
+/** The board screen's reinforcements list, as index.html has it. */
+const REINFORCEMENTS = `
+  <div id="reinforcements">
+    <div class="reinforcements-panel">
+      <div class="reinforcements-title"><span></span></div>
+      <div class="reinforcements-tiles"></div>
+      <button class="reinforcements-close"></button>
+    </div>
+  </div>
+`;
+
+test("showReinforcements: the title over a picture for each tile, turned round for side 1, the X running close; shown again, only the new ones", async () => {
+  setBody(LAYOUT + REINFORCEMENTS);
+  const fonts = withFonts();
+  try {
+    const ui = new DomUI();
+    const box = mustGetElement("reinforcements");
+    const pictures = () =>
+      [...box.querySelectorAll("img")].map((img) => [
+        img.getAttribute("src"),
+        img.alt,
+      ]);
+    const pressX = () =>
+      box.querySelector<HTMLElement>(".reinforcements-close")!.click();
+    let closed = "";
+    ok(!box.classList.contains("visible"));
+    ui.showReinforcements({
+      title: "Reinforcements: Ada_99",
+      tiles: [
+        { src: "knight.png", name: "Knight" },
+        { src: "knight.png", name: "Knight" },
+        { src: "potion.png", name: "Healing Potion" },
+      ],
+      mirrored: true,
+      close: () => (closed += "first "),
+    });
+    ok(box.classList.contains("visible"));
+    ok(box.classList.contains("mirrored"));
+    equal(
+      box.querySelector(".reinforcements-title")!.textContent,
+      "Reinforcements: Ada_99",
+    );
+    deepEqual(pictures(), [
+      ["knight.png", "Knight"],
+      ["knight.png", "Knight"],
+      ["potion.png", "Healing Potion"],
+    ]);
+    pressX();
+    equal(closed, "first ");
+    ok(box.classList.contains("visible"), "close's to take away");
+
+    ui.showReinforcements({
+      title: "Reinforcements: Bob",
+      tiles: [{ src: "orc.png", name: "Orc" }],
+      mirrored: false,
+      close: () => (closed += "second"),
+    });
+    ok(!box.classList.contains("mirrored"));
+    deepEqual(pictures(), [["orc.png", "Orc"]]);
+    pressX();
+    equal(closed, "first second");
+    await flush();
+    deepEqual(fonts.loads, Array(2).fill('32px "BlambotFXProLightBB"'));
+  } finally {
+    fonts.restore();
+  }
+});
+
+test("showReinforcements: the title shrinks a pixel at a time, once the font is in, until its lines fit the box, down to 12 points", async () => {
+  setBody(LAYOUT + REINFORCEMENTS);
+  const fonts = withFonts();
+  const box = mustGetElement("reinforcements");
+  const title = box.querySelector<HTMLElement>(".reinforcements-title")!;
+  const styled = (name: string) => Number(title.style.getPropertyValue(name));
+  // The box is 258x52; a letter is half as wide as it's tall.
+  const real = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "offsetHeight",
+  )!;
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (this === title) return 52;
+      const width = (this.textContent!.length * styled("--title-size")) / 2;
+      return Math.ceil(width / 258) * styled("--title-line");
+    },
+  });
+  try {
+    const ui = new DomUI();
+    const sized = async (text: string) => {
+      ui.showReinforcements({
+        title: text,
+        tiles: [],
+        mirrored: false,
+        close: () => {},
+      });
+      await flush();
+      return [styled("--title-size"), styled("--title-line")];
+    };
+    deepEqual(await sized("x".repeat(16)), [32, 32], "one line, full size");
+    // Two lines fit 52 at 25: 19 + 7 each. At 26 they're 20 + 7.
+    deepEqual(await sized("x".repeat(30)), [25, 26]);
+    // Too long at any size: the smallest, 18 + 6.
+    deepEqual(await sized("x".repeat(200)), [24, 24]);
+    deepEqual(await sized("x"), [32, 32], "full size again");
+  } finally {
+    fonts.restore();
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", real);
+  }
+});
+
+test("hideReinforcements: shrinks and fades, gone after 0.2s", async () => {
+  setBody(LAYOUT + REINFORCEMENTS);
+  const fonts = withFonts();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const ui = new DomUI();
+    const box = mustGetElement("reinforcements");
+    const state = () =>
+      ["visible", "closing"].filter((name) => box.classList.contains(name));
+    ui.showReinforcements({
+      title: "",
+      tiles: [],
+      mirrored: false,
+      close: () => {},
+    });
+    deepEqual(state(), ["visible"]);
+    ui.hideReinforcements();
+    deepEqual(state(), ["visible", "closing"]);
+    mock.timers.tick(199);
+    deepEqual(state(), ["visible", "closing"]);
+    mock.timers.tick(1);
+    deepEqual(state(), []);
+  } finally {
+    mock.timers.reset();
+    fonts.restore();
+  }
+});
