@@ -264,8 +264,6 @@ export interface GameOptions {
    * "Resigning..."), answering null - or what to tell them if it couldn't.
    */
   resign?: () => Promise<string | null>;
-  /** An online game's: what to tell the player as its board first comes on screen, if anything. */
-  notice?: string;
   /**
    * An online game's: whether it's the player's turn (the default). On the
    * opponent's, the board only looks, its Submit greyed.
@@ -1038,7 +1036,6 @@ export async function startGame(
   // needs its own loop - state-driven redraws (move/attack/undo) still
   // happen immediately via GameController's own render() call, this just
   // keeps things animating in between.
-  let notice = options.notice;
   let frame = requestAnimationFrame(function loop(now) {
     game.render(now);
     frame = requestAnimationFrame(loop);
@@ -1056,10 +1053,6 @@ export async function startGame(
     },
     shown() {
       game.startReplay();
-      // The once: not again each time a screen over it goes. Only the
-      // app's board screen is told anything, and it has a place for it.
-      if (notice !== undefined) toast!.show(notice);
-      notice = undefined;
     },
     hidden() {
       game.silenceGameOver();

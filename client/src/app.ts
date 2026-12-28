@@ -25,7 +25,6 @@ import {
   FAILED_TO_RETRIEVE,
   matchEnding,
   openRoute,
-  resignedText,
   sectionOf,
 } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
@@ -737,11 +736,6 @@ export function startApp(
               opponentHolding: game.opponentHolding,
               opponentTiles: game.opponentTiles ?? [],
               nextGame: nextGameFrom(route.id),
-              // Why it's the player's victory, if their opponent gave up.
-              notice:
-                game.game.outcome === "resigned" && game.game.winner === you
-                  ? resignedText(opponent.nickname)
-                  : undefined,
               // Resign, behind "Resigning..." as the original's is. If it
               // couldn't be, the game may have ended some other way
               // meanwhile, which the watch's word was held on.

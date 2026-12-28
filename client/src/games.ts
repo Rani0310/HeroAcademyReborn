@@ -170,11 +170,6 @@ export function failedToResignText(): string {
   return lookupString("Failed to resign.\nPlease try again later.");
 }
 
-/** What the player's told as they open a game `opponent` resigned: the original's words for it (iOS 0x29d5a6). */
-export function resignedText(opponent: string): string {
-  return lookupString("%@ resigned!").replace("%@", opponent);
-}
-
 /** A team symbol for a player with no team yet, or one civs.xml doesn't know. */
 export const UNKNOWN_SYMBOL = "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png";
 

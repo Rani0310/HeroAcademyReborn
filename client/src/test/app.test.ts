@@ -2278,7 +2278,6 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       lastTurn: null,
       yourTurn: true,
       ending: undefined,
-      notice: undefined,
       turnNumber: 1,
       opponentHolding: false,
       opponentTiles: [],
@@ -2613,7 +2612,6 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
       lastTurn: LAST_TURN,
       yourTurn: true,
       ending: undefined,
-      notice: undefined,
       turnNumber: 5,
       opponentHolding: true,
       opponentTiles: ["axe", "orc"],
@@ -3328,10 +3326,10 @@ test("startApp: a Resign that fails says so, the board staying up - unless the g
   setSearch("");
 });
 
-test("startApp: a game the opponent resigned opens on nobody's turn as the player's victory, saying who resigned; one they resigned themselves is their defeat, with nothing to say - and a board that's up when it happens opens again for it", async () => {
-  for (const [winner, ending, notice] of [
-    [1, "victory", "[Bob-the-Brave resigned!]"],
-    [0, "defeat", undefined],
+test("startApp: a game the opponent resigned opens on nobody's turn as the player's victory; one they resigned themselves is their defeat - and a board that's up when it happens opens again for it", async () => {
+  for (const [winner, ending] of [
+    [1, "victory"],
+    [0, "defeat"],
   ] as const) {
     const watch = heldWaits();
     const over = { game: resignedTo(winner), tiles: ADAS_TILES, board: null };
@@ -3346,17 +3344,13 @@ test("startApp: a game the opponent resigned opens on nobody's turn as the playe
       await startSignedIn("?screen=game&id=g-1", ADA);
       await settle();
       const before = games.at(-1)!;
-      equal(before.options.notice, undefined);
       before.load();
       await settle();
       watch.send([over.game], 1);
       await settle();
       const { options } = games.at(-1)!;
       notEqual(options, before.options);
-      deepEqual(
-        [options.yourTurn, options.ending, options.notice],
-        [false, ending, notice],
-      );
+      deepEqual([options.yourTurn, options.ending], [false, ending]);
     } finally {
       server.restore();
     }

@@ -641,7 +641,7 @@ had `notify_own_status_change`), whoever won. The games list keeps that
 game in "Your turn", and Next Game goes to it, until they open it. Its
 board plays the winning turn back, then the ending (You lost or Victory),
 with Rematch and Next Game. A game their opponent resigned waits for them
-the same way, its board saying who resigned. Opening it tells the server (`POST
+the same way, its board showing their victory. Opening it tells the server (`POST
 /games/<id>/seen`), and it moves to Completed. Timed-out games aren't
 held back like this, as there's no winning turn to play back.
 

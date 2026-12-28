@@ -1852,24 +1852,6 @@ test("Resign that couldn't be says why on its confirmation, the game going on, a
   }
 });
 
-test("a board with a notice tells the player as it first comes on screen, not before, and not each time it's back; with none, it says nothing", async () => {
-  const told = await withMenu({ ...ONLINE, notice: "Bob resigned!" });
-  const up = () => told.toast().classList.contains("visible");
-  ok(!up());
-  told.running.shown();
-  equal(told.toast().textContent, "Bob resigned!");
-  ok(up());
-  told.toast().classList.remove("visible");
-  told.running.shown();
-  ok(!up());
-  told.running.stop();
-
-  const quiet = await withMenu(ONLINE);
-  quiet.running.shown();
-  ok(!quiet.toast().classList.contains("visible"));
-  quiet.running.stop();
-});
-
 test("Replay, Delete, Training and Partial Undo sound and say they aren't built yet, leaving the menu up", async () => {
   const restore = withFonts();
   try {
