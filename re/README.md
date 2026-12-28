@@ -449,7 +449,11 @@ clamps the result to `[0, maxHP]`. Its setter `FUN_00449180` rounds the new
 HP to 5 again. A puzzle's `healthFraction` start (`FUN_00477630`) is
 `trunc(maxHP * fraction)` rounded the same way, and knocks the unit out at 0. Leech (`0044768f`) is `trunc(sum of HP actually removed * leechPercentage *
 FUN_0044e260)`. That last factor is TeamBonus, 1.0 for everything shipped.
-Crystals and inanimate targets don't count toward the sum.
+Crystals (`+0x199 & 4`) and `<Inanimate/>` targets (`+0x19e & 8`) don't
+count toward the sum (`0x447353`-`0x447371`; iOS `0x110a06`-`0x110a5e`, the
+same two flags at `+0xa9` and `+0xae`), so an attack on a crystal leeches
+nothing. Ported 2026-12-26 (`rules/src/combat.ts` `resolveHits`'
+`leechable`).
 
 `stat` is never floored, so negative Defense/Resist amplifies damage —
 which is what `poisonerDebuff`/`physicalWeaknessDebuff` (-50) and
@@ -782,8 +786,9 @@ icon.
 Ported in `rules/src/combat.ts` (`comboCount`'s potion, and
 `resolveAttack` spending a `consume: "onAttack"` buff) and
 `client/src/data-loader.ts` (`SuperCombo`, `ConsumeType Attack`). Not
-ported: ConsumeType Action and its mixes (1, 7-9), which the Windblade's
+ported: ConsumeType Action and its mixes 7 and 8, which the Windblade's
 `swordGirlDebuff` uses; the remake still reads them as never wearing off.
+ActionOrMoveOrDamage (9) is: see "The TF2 sniper's crouch".
 
 ### A puzzle's preplaced gear (confirmed 2026-11-05)
 
@@ -928,9 +933,10 @@ bar striped. Read from raw disassembly:
   Before the equip, `FUN_0044cc70` calls the board's vfunc `+0xdc`
   (`FUN_00478a10`, vtable `0x5211d4`) with the proto, the caster and −1. It
   runs `FUN_0044c7b0(unit, proto, caster, 0)` on every unit, which takes
-  the first matching buff from that caster off (`0x44c7f8`-`0x44c858`). A
-  second Monk hit on the same unit replaces the first, and a hit on
-  another unit moves it.
+  the first matching buff from that caster off (`0x44c7f8`-`0x44c858`), so
+  a hit on another unit moves it. A hit on a unit already wearing one, his
+  or another Monk's, never gets this far (see "When a hit's debuff goes
+  on").
 - **The bar** (`FUN_00486eb0(percent, animate, delay, maxPercent)`). The
   four flag-1 calls store max(flag 0) ÷ max(flag 1) as `maxPercent`. The
   fill is `percent × min(maxPercent, 100) × 0.01` (`0x486f0f`-`0x486f3a`):
@@ -1055,6 +1061,53 @@ less (`0x4aeb9e`). So the original's rack is empty there. The remake's
 loader turns 0 into 1 (`parseHand`); not fixed yet. It's the only count
 of 0 in the shipped data.
 
+### When a hit's debuff goes on (read 2026-12-24, both builds 2026-12-25)
+
+For each AttachProto of the attack, the resolver (Steam `0x446f65`-`0x446fce`,
+iOS `0x110278`-`0x110346`):
+
+1. Skips it if the unit isn't the one aimed at (unless AOEAttach), or wore
+   a `shield` when hit. It doesn't look at the damage done.
+2. Runs the slot check itself (`FUN_0044b8d0` at `0x446f96`; iOS `0x114bc8`
+   at `0x1102f2`). An equipped item (state 7) of the same type refuses the
+   new one, whoever put it there, unless the new one's type has
+   `ReplaceEquip` or `MultiEquip` (`+0x19c & 6`). A refusal skips the rest.
+3. Calls the attach (`FUN_0044cc70`; iOS `0x114d80`). OnePerCaster's removal
+   is in there, so it happens only once the slot check has passed.
+4. That equips it through `FUN_0044bef0`, whose check `FUN_0044b7d0` refuses
+   a `NotEquippable` unit (the crystals, the phantom, the bamboo) unless the
+   item has `OverrideEquippableFlag` (`0x44b818`-`0x44b82b`; iOS
+   `0x10b38e`-`0x10b39e`), and a knocked-out one.
+
+| Debuff | A second on the same unit | On a crystal |
+| --- | --- | --- |
+| `physicalWeaknessDebuff` (Annihilator) | refused | goes on |
+| `comboDebuff` | one per caster (MultiEquip) | goes on |
+| `poisonerDebuff` | replaces (and any damage uses it up) | refused |
+| `weakenBuff` (Priestess) | refused | refused |
+| `monkDebuff` | refused, from any Monk | refused |
+
+The flags are the Steam `database.xml`'s: the iOS copy of that file isn't in
+the repo. The rule was read in both builds.
+
+Checked by running the originals' code in the Unicorn CPU emulator:
+`re/scripts/emulate_debuffs_steam.py` runs steps 2-4, and
+`re/scripts/emulate_debuffs_ios.py` the slot check. Each lists what it
+stands in for; damage and HP aren't run.
+
+Ported 2026-12-25, the whole table (`rules/src/combat.ts` `resolveHits`).
+So a Monk's hit on a unit wearing a Monk's debuff is damage only, and
+knocking that unit out leaves the debuff on the body.
+
+A hit that does no damage still puts its debuffs on (step 1), ported the
+same day. Nothing between the damage function and the loop looks at the
+damage (`0x446ef6`-`0x446f65`; iOS `0x110140`-`0x110278`). Such a hit also
+uses up the Damaged and DamagedPhysical buffs (`0x448e4d`-`0x448e57`; iOS
+`0x114a6e`-`0x114a7c`), unless it was below 1 before Defense/Resist
+(`0x448ab1`). Behind a `shield` it does neither, but it spends the shield:
+the damage function doesn't look at what Defense/Resist left before it
+takes it off (`0x448b9e`-`0x448bfe`; iOS `0x1145a6`-`0x1145f4`), only at that same "below 1" check.
+
 ### A hit that knocks its unit out puts nothing on it (confirmed 2026-11-08)
 
 The user's checks of the original: The Runaround's (126) poisoner knocks
@@ -1071,6 +1124,14 @@ gave it when the shadow knocks it out: no second.
   attack's AttachProto has it.
 - OnePerCaster's removal comes before the equip (`0x44cd37`), so the
   Monk's knocking-out hit still takes his debuff off its last wearer.
+- The Priestess's `weakenBuff` too, checked 2026-12-25 after a report that
+  ours should go on. `re/scripts/emulate_knockout_debuffs.py` runs both
+  builds' own code from the hit's damage to its debuff, for all five
+  debuffs: the damage knocks the unit out (iOS `0x114360` ... `0x117c1c`),
+  then the equip check refuses the debuff (iOS `0x10b32c`, at
+  `0x10b4ee`-`0x10b502`). The same hit on a unit it leaves standing puts it
+  on, and so does the knocking-out one with `<CanRevive>` added to the
+  debuff. The flags are the Steam `database.xml`'s for both.
 - What the unit already wears stays: the knockout takes no buffs off, and
   the KnockedOut reaction (`0x44a6b8`) hides no auras. Only a Death does
   (see the stomp section).
@@ -1085,6 +1146,12 @@ win the board; Join Us's doesn't. The win (`FUN_004a0710`) ends the game
 (`FUN_0045bad0`), refreshes the HUD and starts the celebration
 (`FUN_00482260`, which skips knocked-out units). None of those ends the
 turn (`FUN_0045a030`, the EndOfTurn drop) or touches auras.
+
+Probably explained, 2026-12-26, not ported: the EndOfTurn drop also runs at
+the end of the action that spends the last AP (the executor's tail,
+`0x42cc45`-`0x42cc5d`, beside the sniper's crouch below), not only at the
+turn's end. A winning blow on the last AP would take the wisps with it. The
+remake drops them only as the turn ends.
 
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 
@@ -1492,10 +1559,8 @@ Ported in `rules/src/queries.ts` (`effectiveMoveRange`),
 `rules/src/moves.ts` (`applyMoveVerbose` spending a `consume: "onMove"`
 buff), the client's `game-controller.ts` (`#move`, the same) and
 `client/src/data-loader.ts` (target `MoveRange`, ConsumeType `Move`). Not
-ported: ActionOrMove and ActionOrMoveOrDamage (7, 9). Only the TF2
-sniper's `tf2a-snipeBuff` (UnmodifiedPower +250) is 9, and it goes on
-through his `<AutoAttach endOfMyTurn="true">`, which the remake doesn't
-have either.
+ported: ActionOrMove (7). ActionOrMoveOrDamage (9) is only the TF2
+sniper's (see "The TF2 sniper's crouch").
 
 ### Spike armor (confirmed 2026-11-12)
 
@@ -1594,10 +1659,90 @@ Ported in `rules/src/queries.ts` `inAttackReach()` (used by
 `computeAttackTargets()`, keeping the remake's MinRange floor under
 both), `client/src/sides.ts` `computeBlockedTargets()` and the reticle
 choice in `client/src/game-controller.ts`. Heals don't go through this
-check at all (see "A heal's reach" below). Not
-ported: the crouch ("crouched attacks do bonus damage", the
-`tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn).
-His `assaultBoost` is ported (see "The assault boost").
+check at all (see "A heal's reach" below). His `assaultBoost` has its own
+section ("The assault boost"), and so does his crouch, next.
+
+### The TF2 sniper's crouch (confirmed 2026-12-26)
+
+"Crouched attacks do bonus damage." `tf2a-sniper` has `<AutoAttach
+attachProto="tf2a-snipeBuff" endOfMyTurn="true" endOfOpponentTurn="false"/>`
+and a second puppet, `TF2-SniperCrouched`, as its `<Upgrade>`. The buff is a
+`modifyStat` on `UnmodifiedPower`, +250 absolute, with `<UpgradesPuppet/>`
+and ConsumeType ActionOrMoveOrDamage. Read from raw disassembly of the Steam
+build:
+
+- **The tag** is parsed at `0x49074b`-`0x4907cc`: the buff at EntityTypeInfo
+  `+0x1e8`, `endOfMyTurn` `+0x1ec`, `endOfOpponentTurn` `+0x1ed`.
+- **When it goes on.** In two places:
+  - The action that spends the last AP. The executor's tail
+    (`0x42cc12`-`0x42cc42`) runs `FUN_004570c0` on each unit when the
+    action cost something. It attaches while the player's AP is 1 and the
+    action's cost is 1, and the AP is only taken after the executor returns
+    (`0x44418b`). So he's down before the turn is sent, and an undo of that
+    action takes it back.
+  - The turn's end, `FUN_0045a030`, for a turn ended with AP left:
+    `FUN_0045a510`, after the bodies expire and the charges refill and
+    before the EndOfTurn drop.
+
+  Either way not on a unit that still has it (`FUN_0044bb10`), nor a
+  knocked-out one, so it never stacks.
+- **The 250.** `FUN_0044bde0` sums effect target 17 over the unit's buffs,
+  from 0. Its only caller is the attack resolver (`0x446d51`), which adds it
+  to the hit's flat bonus, with the axe thrower's cut-down and the Shaolin's
+  combo, for each unit hit. So the scroll's x3, the melee/ranged multiplier
+  and his `assaultBoost` don't scale it: 300 on a crystal, not 175. The
+  target's Defense does take its share. It isn't in his Power, so it doesn't
+  make a big attack.
+- **When it comes off** (ConsumeType 9):
+  - his own attack, whatever it hits (`FUN_0044e890`; a heal or an ally
+    ability would too, but he has neither);
+  - his own move, or a push that moves him (`FUN_0044e9b0`, `0x4488f7` and
+    `0x450d25`);
+  - a hit on him, even one his Defense takes all of, but not one a shield
+    eats (`FUN_00448a70`, `0x448e30`-`0x448e60`).
+- **Going down.** The attach is an Equip action nested in the one before it,
+  played once that one is done (`0x42a96d`). `FUN_0043fae0` plays the
+  buff's `EquipAnim`, `Ability` (0.667s), on the standing puppet with a
+  0.15s blend in (`0x43fb5a`). Its `<BlendAnimFromEquip>` is empty (-1), so
+  nothing follows and he holds the last frame until the equip is done, 0.95s
+  in all. Then `FUN_0042ab20` swaps in the crouched puppet with a 0.15s
+  blend to its Idle.
+- **Getting up.** The action that spends it plays on the crouched puppet,
+  whose Attack and AttackBig are `AtkKneeling01`. He takes the standing one
+  as that action finishes, with the same 0.15s blend, and gets up on it:
+  the buff's `UnequipAnim`, `Ability2` (`AbilityKneeling01`, 0.667s, his
+  hips rising from 33 to 42). The buff-removal routine stores the type of
+  what it takes off in the unit's record (`FUN_0044c630`, `0x44c6a5` →
+  `+0x94`), and `FUN_0042ab20` plays that type's `UnequipAnim` right after
+  the swap (`0x42abeb` → `FUN_00440010`), with a 0.15s blend in.
+  - Every way of losing the crouch goes through that routine, so he gets up
+    after his own shot or walk as after a hit or a push. A unit in state 9
+    (knocked out) doesn't (`0x44006a`).
+  - `BlendAnimFromEquip` is empty (-1), so nothing follows the clip
+    (`0x497bbf`), and it isn't a loop: he holds its last frame until
+    something else gives him a clip.
+  - Corrected 2026-12-27: this said the clip never plays. The user saw it
+    in the original.
+
+The remake differs in four places:
+
+- A flinch or a shove still going as the action finishes plays out first,
+  and he gets up after it. The original cuts it short.
+  A blow that comes while he's getting up leaves him at it until it lands
+  (`UnitAnim.playsOn`).
+- Once up, he blends back into his idle rather than holding the last frame.
+- When the action that ends the crouch also ends the game, he goes straight
+  to his celebration.
+- An action that wins a challenge on the last AP doesn't bring the crouch,
+  because the celebration starts then. How the original orders the two
+  isn't traced.
+
+Ported in `rules/src/buffs.ts` (`attachTurnEndBuffs`, `unmodifiedPower`,
+`consumeMoveBuffs`), `rules/src/combat.ts` (`resolveHits`, `resolveAttack`,
+`pushedOut`), `rules/src/moves.ts` (the turn's end), the client's
+`data-loader.ts` (`AutoAttach`, `UpgradesPuppet`, target `UnmodifiedPower`)
+and `game-controller.ts` (`#finishAction`, `#crouch`, `#kneel`,
+`#changeLook`). Not ported: `endOfOpponentTurn`, which no shipped unit sets.
 
 ### The TF2 pyro's pierce (confirmed 2026-10-26)
 
@@ -2137,12 +2282,11 @@ Ported in `rules/src/soul-leech.ts` (the constants and the cap),
 `rules/src/combat.ts` `resolveAttack()`/`applyAttackResult()` (stomp, max
 HP, heal), `rules/src/buffs.ts` `effectiveStat()` (Power), and the client:
 `#attack` (Consume clip, stomp visuals, the tier swap after the clip and
-the Ability that follows), `#unitPuppet` (the tier, from the consume count
-only), `deploy-targets.ts` `unitDeployTiles()` and `#deploy` (Birth and
-WraithSpawn01). Not ported: bloodrage and `UpgradesPuppet` levels, the
+the Ability that follows), `#puppetLevel` (the tier), `deploy-targets.ts` `unitDeployTiles()` and `#deploy` (Birth and
+WraithSpawn01). Not ported: the
 possible 0.2s Death delay on a deploy stomp (the remake stomps at once), the
-plain `Deploy` clip for every other unit, and leech's crystal exclusion and
-`FUN_0044e260` multiplier.
+plain `Deploy` clip for every other unit, and leech's `FUN_0044e260`
+multiplier.
 
 ### Soul Harvest (confirmed 2026-10-05)
 
@@ -2260,7 +2404,6 @@ Not ported:
   crosses wait);
 - SoulLeech01 on a leeching attacker;
 - a heal clip with no Attack tag landing at 0.52s (the remake uses 0);
-- the leech's own crystal exclusion (see "Wraith consume");
 - friendly fire mixed with a transfer, which no shipped power has.
 
 The crosses are drawn over every unit, as the front smoke puffs are. The
@@ -2366,9 +2509,62 @@ the user's screenshot of each.
 - **Steam** has only Settings, and a cancel button.
 - **In the remake** a challenge shows Settings whatever its script says, and
   no Chat, there being nobody to talk to (the user's choice, 2026-12-19);
-  every other board has all four. Only Back does anything; the others say
-  they aren't built yet. `puzzle002`'s arrow at Help isn't drawn until it
-  does.
+  every other board has all four. Back leaves, and Settings opens the
+  in-game menu (below); Help and Chat say they aren't built yet.
+  `puzzle002`'s arrow at Help isn't drawn until it does.
+
+### The in-game menu (iOS, traced 2026-12-22)
+
+Settings' press (`0xd472c`) makes a `SettingsLayer` (`0x1958a4` ->
+`0x1947cc`, RTTI `13SettingsLayer`, a `CCLayerColor`) and adds it to the
+scene at z 10000. The user's screenshot of the original shows Replay,
+Resign, Training, Sound: OFF, Partial Undo: ON and Close.
+
+- **The layer.** Screen-sized, colour (255, 255, 255, 255) but blended
+  `GL_ZERO, GL_ONE` (`+0x154`/`+0x158`), so it draws nothing. Its touch
+  handler (`0x195ca0`) answers yes to every touch, so nothing behind it
+  gets one. It runs a 0.15s `CCFadeIn` on itself as it opens (`0x194fe8`).
+- **The fade.** `UI/FullScreenFade.png`, centred, scaled to 1.05 times the
+  screen on each axis (the 1.05 at `0x195304`/`0x195344`), at z -10.
+- **The buttons**, in this order, each a `CCMenuItemImage` of
+  `UI/Button-280.png` and `UI/Button-280-Glow.png` (the builder
+  `0x195380`; Sound and Partial Undo are built inline the same way):
+  1. Replay, or "Replay (Resets Actions)" when the game's vtable `+0x50`
+     says the player has acted this turn. Always there.
+  2. Resign, when the game isn't over (`0xe2708`, `+0xa50`) and the local
+     player's server record (`0x3f0d8`, looked up by the game's id) has
+     status 1. Otherwise Delete, and then Rematch after Training. A
+     challenge has no server record, so it would get Delete and Rematch.
+  3. Training.
+  4. Sound: ON / OFF, from the same setting as the main menu's Settings
+     (`0x19d6b8`).
+  5. Partial Undo: ON / OFF, from `iTactics_PartialUndo`, which is off
+     unless set (`0x1957f4`).
+  6. Close.
+- **The stack.** A `CCMenu` of them, `alignItemsVerticallyWithPadding(-3)`
+  (`0x194fb8`), at the menu's default place, the screen's centre. So the
+  562x86 -hd buttons stand 80 pixels apart, overlapping by 6.
+- **The labels.** The game's label (`0x21af10`): the text in a 254x26
+  point box, centred (alignment 1), in Localized.cfg's headerFont, at 26
+  points shrinking to 10. No colour is set, so white. Each is the button's
+  child at its centre less 1 point (lower on screen).
+- **The presses.** Every one plays `sound/Generic_Push_Button.mp3`. Sound
+  turns the setting over first (`0x19d674`), then plays it, then relabels
+  (`0x1956f0`). Close and Replay fade the layer out over 0.15s and then
+  remove it (`0x195bb8`: `CCFadeOut`, then a call to remove it). Resign,
+  Delete and Rematch remove it at once (`0x1fdc64`) and then act. Training
+  (`0x25e758`) leaves it up.
+
+**In the remake** (`index.html`'s `#game-menu`, `dom-ui.ts`'s
+`showGameMenu`, `bootstrap.ts`'s `openGameMenu`): an online game shows
+Replay, then Resign while it's going, or Delete and Rematch once it's over.
+A challenge shows only Training, Sound, Partial Undo and Close. That's the
+user's choice (2026-12-22), since Replay could only reset the turn there,
+and Delete and Rematch mean nothing. Sound, Rematch and Close work. The
+rest say they aren't built yet and leave the menu up. Partial Undo always
+reads OFF, as the home screen's Settings does. The whole menu fades in and
+out, the fade included. Whether the original's fade reaches its children
+(a `CCLayerColor`'s cascading opacity) isn't confirmed on a device.
 
 ### The player banners (confirmed 2026-10-31)
 
@@ -2478,6 +2674,14 @@ ribbon would run under the buttons beside it.
     start (`0x48412a`) and the script's UI show/hide (`0x4852a8`). The
     undo snap (`FUN_0042af30`, `0x42ba85`) sets the stored fractions the
     same way.
+  - A crystal off the board still counts its full max HP. Both sums walk the
+    player's list of ids (`+0x28`..`+0x2c`) and look each up in the entity
+    table (`Game+0x40`), and neither looks at its state. A destroyed crystal
+    that's stepped on only goes to state 10 (`FUN_0044f810`); the table's
+    entries are nulled only when the game itself is torn down (`0x45595b`).
+    So losing one of three equal crystals leaves the bar at two thirds for
+    good. The remake takes a stomped unit out of `units`, so it adds up the
+    max HP as the puzzle is set up instead (`#victoryPoolMaxHp`).
   - A player with no pool gets 0 / 0: NaN. The DLL's `clampf`
     (`0x1004e200`) turns NaN into the maximum, so that bar is full.
 - **Low warning** (`FUN_004870f0`), HUD bars only: below 25% (`fcomp 25`
@@ -2521,10 +2725,72 @@ An online game's board shows both players' nicknames and avatars. Until
 avatars can be picked, everyone's is the Council's knight
 (`UI/Avatars/Knight_v0`), as on the games list.
 
-Not ported: the profile an avatar opens, the "x1" label,
+Not ported: the player card a tap on an avatar opens (a tap goes straight
+to "The reinforcements list" below), the "x1" label,
 `splitTileChest` (the remake always gives each player their own chest, as
 the shipped setting does), the refresh from the script's show/hide, and
 the submitted-turn check.
+
+### The reinforcements list (both builds, traced 2026-12-27)
+
+What each player has still to play, rack and door together. The original
+has it for **both** players: the opponent's avatar opens theirs as the
+player's own opens their own. It's the `ReinforcementsLayer` class (Steam
+builder `0x4a4850`; iOS `0x337638`, its C1 wrapper `0x338420`), and the two
+builds match.
+
+**Opening it.** The avatars on the banners are buttons with two callbacks.
+Only an online game has them; a challenge has no avatars, so no list.
+
+- **A tap** (`+0x140`) opens the player's card (Steam `0x488550`): name,
+  avatar, "Team: %S", "Round #:", and a Reinforcements button with a chest
+  and the count, which opens the list (`0x489900`) with
+  `UI_Game_UI_Select_Generic.mp3` (`0x488f2c`).
+- **A hold of 0.6s** (`+0x148`; `0x429338`, the 0.6 at `0x52c250`; iOS
+  `0xfb1da`) opens the list directly, with no sound.
+- Whose it is: Steam's callback `0x47f8d0` is the local player's (wired at
+  `0x48029a`) and `0x47f980` the other player's (wired at `0x4809c8`). iOS:
+  `0xde2ac` (near `0xd73a0`) and `0xde3c8` (near `0xd7d5a`, the player
+  through `0x3b2f8`).
+
+Tapping the door doesn't open it: that's a hint about swapping
+(`0x47ec30`).
+
+**What's in it.** The rack (`player + 0x1c`) and the chest
+(`player + 0x3c`) in one list, sorted by type id (`0x4a5330`), which is
+`database.xml`'s order. One picture a tile, no counts. Nothing separates
+the two, so an opponent's list never says which tiles they hold. The
+picture is the type's `<LargePortrait>` (type `+0xd0`, a 150x150 `-hd`
+image), at scale 0.8 and z 10, flipped for player 1 (`player + 0xc`).
+
+**Layout**, in points on the panel (W 344, H 297), up from its bottom left:
+
+- `UI/ReinforcementsBackground.jpg` (688x594 `-hd` pixels), centred on the
+  screen. The board behind isn't dimmed.
+- Title "Reinforcements: <name>": a 130x27 box anchored (0, 0.5) at
+  (10, H-22), centred in it, `DetailsFont` at 16 shrinking to 12, drop
+  shadow (1, 1), 0.85, blur 3. The iOS label fit is the unit bio's.
+- `UI_CancelButton`, centred at (W-23, H-22).
+- `HelpTooltip_Separator`, anchored (0, 0.5) at (0, H-38).
+- Tiles from (38, H-64), six to a row, 54 across and 49 down. A whole team
+  is 24 to 28 tiles, so five rows are the most there can be.
+
+**Motion.** It opens from scale 0.9 to 1 with a fade in, 0.15s each, both
+in `CCEaseOut` at rate 2 (the square root). The X closes it with
+`UI_PlayerCard_Dismiss.mp3` (`0x4a4a60`): `ScaleTo(0.15, 0.9)` and
+`FadeOut(0.1)`, removed after 0.2s (`0x4a5260`). It sits at z 10000 and
+swallows every touch; only the X closes it.
+
+Ported in `client/src/reinforcements.ts` (what's listed), `bootstrap.ts`
+(`avatarPress`, `openReinforcements`), `dom-ui.ts` (`showReinforcements`,
+the title's fit), `render.ts` (`pixelToAvatar`) and `index.html`'s
+`#reinforcements`. The server sends the opponent's tiles as one sorted list
+(`opponentTiles`), not saying which are in hand, so the client can't show or
+leak more than the original does.
+
+Deliberate difference: there's no player card yet, so a tap opens the list
+directly, with the sound of the card's button. Checked in headless Chromium
+from both seats, but not against a real device.
 
 ### The touch and the tap hold (confirmed 2026-11-02)
 
@@ -2551,8 +2817,10 @@ handlers (`0x47c7a0` began, `0x47cc10` ended) never see those. A touch
    `FUN_004433d0` passes, within 40 points (distance squared ≤ 1600, from
    the piece's node position). If its own touch began claims it (Entity's,
    `0x443790`, does whenever `FUN_004433d0` passes), it becomes `+0xa60`.
-   Failing that, a touch on the player's chest (vfunc `+0x30`) opens it
-   (`0x47ec30`), unless the turn is submitted. Either way the touch is
+   Failing that, a touch on the player's chest (vfunc `+0x30`) shows the
+   "Drop units or items into\nthe door to swap!" hint (`0x47ec30`), unless
+   the turn is submitted. It doesn't list what's in it: that's "The
+   reinforcements list" below. Either way the touch is
    shown (`FUN_0047ced0`, `0x456560`), and with a piece the state is 1.
 
 **Moved** (`0x456740`): past the drag distance, the state becomes 2 and
@@ -2767,6 +3035,19 @@ is later than the original, which starts the next action at the done
 while the last one's reactions may still be playing: the user asked for
 each action to play in full (2026-11-16).
 
+**A swap through the door** (action type 10, visuals case `0x43112c`,
+traced 2026-12-26) plays the door's `UI_Game_Chest_Tap.mp3` either way,
+then asks `Game` vfunc `+0x38`. Live, the tile goes into the door.
+Replaying, so for whoever watches the turn back, it shows "Swapped an
+item" (a strings-file key, never naming the tile) with the big attack
+banner's own routine, `FUN_00483570`: the same `BigNotify.fnt` label, "!"
+and motion, but over the middle of the screen (half of `getWinSize`) and
+for a duration of 0.75 (`0x51f768`) instead of 1. It slides for 0.375s,
+holds for 0.375s and fades over 0.15s, and the action's done callback
+(`0x4367f0`) is in the label's sequence, so the next action waits for it.
+The iOS build is the same (`0x146e7c`-`0x146fb4`, calling `0xdfaa4`).
+Ported (`#playSwap` in `client/src/game-controller.ts`).
+
 ### Pushes (iOS build, traced 2026-11-16 and 2026-11-17)
 
 The original heard of its games changing through Apple's push
@@ -2825,6 +3106,65 @@ in, or gives way to the games list once the game's over; and a board on
 the opponent's turn asks again whether Next Game has somewhere to go. Not
 ported: the main menu opening the games list by itself when one of them
 changes, pull-to-refresh, and the fetch on coming back to the app.
+
+### The opening rack, and what a refill skips (Steam build, traced 2026-12-20/21)
+
+A match's first rack holds at least `<initialUnitWeighting>` units (settings.xml, 3),
+in random slots. Every refill skips the tiles swapped away that turn.
+
+- **The setting**: read at `0x4a8e88` into `0x5a098c`, default 3 (`0x4a87f6`).
+- **The fill** (`FUN_004592c0(player, initial, _)`, board in `edx`): the
+  six game-setup calls (`0x4b2633` .. `0x4b601e`) pass `initial` 1, the
+  end-of-turn refill (`0x45a0fb`) 0. With `initial` set and the game not a
+  challenge (`Game+0xa8c < 0`), the forced count starts at `0x5a098c`.
+- **Each draw**, while the rack has an empty slot: the deck's vtable
+  `+0xd4` (`0x4aefe0`, deck vtable `0x5259a4`) with filter 0 while the
+  forced count lasts (decremented every draw), -1 after. It walks the
+  shuffled deck from the top and takes the first tile whose definition's
+  `+0x8` matches the filter (-1 any), skipping ids on a skip list. `+0x8`
+  is `<Type>`: unit 0, gear 1, buff 2, power 3 (parser `0x490b70`).
+- **Where it goes**: the rack's free-slot finder (`0x452a40` ->
+  `0x452aa0`) scans from slot 0, so the forced units go in slots 0-2 first.
+- **Then the rack is shuffled**: with `initial` set and not a challenge,
+  the fill ends by shuffling the player's rack (`0x4596a8` ->
+  `FUN_00454910`): a Fisher-Yates over its slots, from the last down, each
+  swapped (container vtable `+0xa0`) with a slot picked uniformly from 0
+  to itself (`0x4a5880`, the game's Mersenne Twister). So the forced units
+  end up in random slots.
+- **A failed draw**: forced, it just uses up that forced draw. Free, the
+  skip list is cleared and the draw tried again, if the list held
+  anything; else the fill stops.
+- **The skip list** (`0x5a1f38`), rebuilt at every fill (`0x459392`):
+  - **Swapped tiles, every fill** (`0x4593b8`): each action in `Game+0x50`
+    (the turn's actions, see "The replay") of type 10, Swap
+    (`FUN_004517a0`'s numbering), puts its `+0x1c` on the list: the tile's
+    id, as the action setter `0x42ace0` records it (`+0x1c` the entity,
+    `+0x20` the type; the Swap command is built at `0x44441e`). The list
+    is emptied by a game reset (`0x455999`) and by the first action of a
+    turn (`0x456d3b`, while "acted this turn" is clear), so at the
+    end-of-turn refill (`0x45a0fb`) it holds that turn's own actions. A
+    turn with no action leaves the replayed opponent's turn in it, whose
+    swapped tiles aren't in this deck.
+  - **Bamboo, opening deal only**: every deck tile whose type is the one
+    named "bamboo" (`0x51f76c`), though bamboo is a `<Type>unit</Type>`.
+  - So a tile swapped away doesn't come back out in that turn's refill,
+    and no bamboo is in an opening rack, unless a free draw finds nothing
+    else (then the list is cleared and the draw tried again).
+- **The swap itself** (resolver `FUN_0042bb40`, jump table `0x42d248`,
+  Swap's case `0x42cb47`): the tile goes from the rack into the deck's
+  first empty slot (the player's `+0x3c` when `0x5a09e7`, else
+  `Game+0x98`), and the whole deck is shuffled (`0x42cb86` ->
+  `FUN_00454910`). The deck's fill shuffles it the same way (`0x4aee1f`,
+  when its setup's `+0x24` bit 0 is set). So the deck is always in random
+  order, and a uniform pick among the tiles a draw may take matches it.
+- **Remake**: rules' `dealOpeningRack` (deck.ts), used by the client's
+  `dealOpeningHand` and the server's `dealOpening`. It makes one uniform
+  pick among the tiles a draw may take, then shuffles the rack
+  (`shuffleRack`, the same Fisher-Yates). Rules' `refillHand` takes the
+  turn's swapped tiles (`swapped`) and leaves one copy of each out of
+  every draw, with the same fallback; the client's `endTurn` works them
+  out from the chest as the turn began (`returnedTiles`), and the server's
+  `takeTurn` passes the turn's `returned`.
 
 ### Winning a match (Steam build, traced 2026-11-17)
 
@@ -3588,8 +3928,9 @@ hpMultiplier="1.0"/>`. Used by The Fast Lane (515), Game Over, Man!
   When the action finishes, `FUN_0042ab20` gives the record's `+0x94`
   gear to `FUN_00440010`. That plays the gear's `UnequipAnim` (`+0x290`)
   unless the unit is in state 9, and resets its equip-category look.
-  The only shipped `UnequipAnim` is on the sniper's `snipeBuff`, a buff,
-  which `+0x94` never holds.
+  The only shipped `UnequipAnim` is on the sniper's `snipeBuff` (see "The
+  TF2 sniper's crouch"). `FUN_0044c630` puts a buff's type in `+0x94` too,
+  as it takes one off.
 - **Afterwards** it's a tile like any other, deployed for its own price.
   It's the same entity, so it keeps its bonus max HP and consumed souls.
   The record's after fraction (`FUN_0042d270`) is now its full HP over
@@ -3981,8 +4322,9 @@ disassembly:
   - It moves each one by his knockback, one at a time. A negative knockback
     is toward him and a positive one away, on each axis by the sign of the
     offset, so diagonals move diagonally.
-  - A unit stops at the board's edge or at a standing unit, including one
-    an earlier pull just moved. KO'd bodies don't block.
+  - A unit stops at the board's edge or at another unit, including one an
+    earlier pull just moved. A KO'd body blocks like a standing unit
+    (corrected 2026-12-24; see "What a push may enter").
   - Crystals (NotKnockbackable) never move, and a unit his hits killed
     outright is skipped.
 - **The clip** (`FUN_0042d720` at `0x42e4c1`-`0x42e516`). It counts the
@@ -4956,9 +5298,13 @@ the CastPower case (`FUN_0042bb40` case 8):
   player (`+0x2c`) 1, the corners become `(-XMax, YMin)` and
   `(-XMin, YMax)` (`0x42c216`-`0x42c266`). So player 0's dragon covers the
   square aimed at and the three to its left; player 1's, the three to its
-  right. The flag's one other reader, `0x4308ca` in the cast visuals, sets
-  a flag for the same case before the deploy effect is made, which is
-  likely its mirroring.
+  right.
+- **Its art too** (confirmed 2026-12-27). The flag's one other reader, the
+  cast visuals, makes the same two checks (`0x4308ca`-`0x4308dc`) and hands
+  the result to `FUN_0043c6d0` as its fifth argument (`0x43095c`), which
+  calls setFlipX with it on the effect's node (vtable `0x3c`,
+  `0x43c791`-`0x43c79c`). The dragon's breath is spawned as that node's
+  child, so it's mirrored with it. Player 1's dragon comes from the right.
 - **The share** (`FUN_0044e760`, called at `0x42c53e` with the unit's
   square and the square aimed at). 1.0 on the square itself. Otherwise,
   for a type without `whirlwind` (`+0x75`), it's the conservation (`+0x4c`)
@@ -4974,10 +5320,10 @@ Ported in `rules/src/combat.ts` (`AreaCastSpec.aoeDamageConservation`,
 `client/src/data-loader.ts` (`PowerupInfo.bonusRange`) into the
 GameController's `#castPower`. The remake used to give a dock power no
 box, so the dragon hit only the square it was dropped on. The timing was
-already ported (see "When" above). Not ported in the client: anything for
-a player-1 caster, since only player 0 casts there. Once one can, the
-client has to read `<AsymmetricTargeting/>` and pass it, and mirror the
-effect.
+already ported (see "When" above). Player 1's side of it came on 2026-12-27
+(`PowerupInfo.asymmetricTargeting`), after online games let the away player
+cast: until then their dragon came from the left and hit the squares to the
+left.
 
 On Dragon Breath (challenge125) this wins with all five AP: the dragon on
 6,2 (priestess and impaler down, the necromancer at 5,2 on 350), the dragon
@@ -5017,8 +5363,8 @@ disassembly:
     last column, otherwise toward the unit's own side (player 0 left,
     anyone else right).
 - **How far** (`FUN_00450b20`): up to the power's knockback, a square at a
-  time, stopping before a square the unit can't enter (the move check,
-  vtable `0x8c`, not traced). A type without the knockbackable flag
+  time, stopping before a square the unit can't enter (the board's check,
+  vtable `0x8c`; see "What a push may enter"). A type without the knockbackable flag
   (`+0x198 & 0x80`, cleared by `<NotKnockbackable/>`: the crystals) never
   moves. The resolver then writes each unit's new square into its hit
   record (`+0x20`/`+0x24`).
@@ -5084,15 +5430,15 @@ about each square, stopping before the first it refuses (`0x450c5b`).
   - state 1 (the dock): the deploy-tile check `FUN_00445610`.
   - states 6-8: refused.
 
-Not ported. The remake lets a push pass over and land on a body: the
-attack shove's `resolveShove` uses `unitAt`, which skips bodies, and
-`sweepAside`'s blocker test skips them too. The deploy-zone ban is
-ported (2026-12-18): `resolveShove`, `magnetPull` and `sweepAside` stop a
-unit still standing before the other side's zone, and push a body (one
-the hit knocked out first, state 9 at `0x449099` before the knockback
-at `0x4473a4`) in without it. Pain Train's typhoon lines come out the
-same either way, because the farthest unit moves first. The bodies at 3,3
-and 5,3 slide clear before the engineer reaches them.
+Ported in full in `rules/src/combat.ts`: `resolveShove`, `magnetPull` and
+`sweepAside` all stop before a body (2026-12-24), whichever side it's on
+and whether the unit pushed is standing or a body itself. A push never
+stomps: a stomp takes the unit out of the grid (slot `0x80`, called by
+`FUN_0044f810` at `0x44f86e`), and a knockout (`FUN_00448ee0`) doesn't. So
+a unit already stomped or killed outright is in nobody's way. The
+deploy-zone ban (2026-12-18) stops a unit still standing before the other
+side's zone, and a body (one the hit knocked out first, state 9 at
+`0x449099` before the knockback at `0x4473a4`) is pushed in without it.
 
 ### The TF2 train (confirmed 2026-10-25)
 

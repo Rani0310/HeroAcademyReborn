@@ -15,6 +15,8 @@ test("index: re-exports the rules engine's public functions", () => {
     "effectiveStat",
     "barrierCharges",
     "consumeBuffs",
+    "consumeMoveBuffs",
+    "attachTurnEndBuffs",
     "attachBuff",
     "assaultSquareCount",
     "manhattanDistance",

@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import {
   MAX_ACTIVE_GAMES,
+  dealOpeningRack,
   refillHand,
   winnerOf,
   type Rack,
@@ -63,6 +64,14 @@ export interface Game {
   /** The asking player's own seat. */
   you: number;
   /**
+   * Whether the asking player has still to open the game to see how it
+   * ended: it was won by a turn their opponent sent, and they haven't
+   * opened it since (seenEnding). The game list keeps it with the games
+   * on their turn till then. The original's notify_own_status_change
+   * (iOS 0x2ed5a2).
+   */
+  notify: boolean;
+  /**
    * Seat 0 started the game, or was waiting for an opponent; seat 1 was
    * invited, or was matched with them, and moves first. Only seat 0's is
    * here while the game's still waiting for a random opponent.
@@ -71,28 +80,64 @@ export interface Game {
 }
 
 /**
- * A player's tiles, which only they get to see: their rack (null in an
- * empty slot) and what's left of their deck, which their draws come out of
- * at random.
+ * A player's tiles, which only they get to see as they are: their rack
+ * (null in an empty slot) and what's left of their deck, which their draws
+ * come out of at random. Their opponent sees them as one sorted list
+ * (OpenedGame.opponentTiles).
  */
 export interface Tiles {
   rack: Rack;
   deck: string[];
 }
 
+/** What an opening deal needs of the game data. */
+export type OpeningData = Pick<
+  GameData,
+  "rackSize" | "initialUnitWeighting" | "units"
+>;
+
 /**
- * Deals an opening rack of `rackSize` tiles from a team's whole `deck`, at
- * random (rules' refillHand, as the board's own deal does), leaving the
- * rest as the deck.
+ * Deals an opening rack from a team's whole `deck` as the original opens a
+ * match (rules' dealOpeningRack, as the board's own deal does): `data`'s
+ * initialUnitWeighting units, then any tile, no bamboo, and the rack
+ * shuffled. The rest is left as the deck.
  */
 export function dealOpening(
   deck: readonly string[],
-  rackSize: number,
+  data: OpeningData,
   rng: Rng,
 ): Tiles {
-  const dealt = refillHand(deck, [], rackSize, rng);
+  const dealt = dealOpeningRack(
+    deck,
+    data.rackSize,
+    data.initialUnitWeighting,
+    (tile) => data.units.has(tile),
+    rng,
+  );
   return { rack: dealt.hand, deck: dealt.deck };
 }
+
+/**
+ * An arbitrary number, like migrations.ts's MIGRATION_LOCK: whoever holds
+ * this lock is the only one changing a game.
+ */
+const CHANGES_LOCK = 8_430_003;
+
+/**
+ * Takes CHANGES_LOCK, from the FROM of a query that gives a game its next
+ * number (games.change, migration 7): before the number's given, and held
+ * till it's saved, so numbers are saved in the order they're given. If
+ * not, a change could be saved after one with a higher number that a
+ * player's already been told of, and never count as news to them
+ * (gamesVersion): the game would stay as it was on their page, a turn
+ * they'd taken still theirs to take.
+ *
+ * Whoever waits for it mustn't hold a row that someone holding it could
+ * want, or each would wait for the other: so it's taken before any game's
+ * or its players' (takeTurn, which holds its game from the start, takes it
+ * first). Accounts, and MATCHMAKING_LOCK, are always held before it.
+ */
+const ONE_CHANGE_AT_A_TIME = `(SELECT pg_advisory_xact_lock(${CHANGES_LOCK})) AS one_change`;
 
 /** How a game ended. */
 export type Outcome = "declined" | "won" | "timed-out";
@@ -169,7 +214,7 @@ export async function startGame(
     }
     await tx.query(
       `INSERT INTO games (id, board, creation_method, current_turn_player, rematch_of)
-       VALUES ($1, $2, 'custom', 1, $3)`,
+       SELECT $1, $2::int, 'custom', 1, $3 FROM ${ONE_CHANGE_AT_A_TIME}`,
       [id, board, rematchOf],
     );
     await tx.query(
@@ -241,6 +286,7 @@ export async function findOpponent(
     }
     const { rows } = await tx.query<{ id: string }>(
       `UPDATE games SET created_at = now(), change = nextval('game_changes')
+       FROM ${ONE_CHANGE_AT_A_TIME}
        WHERE id = (
          SELECT g.id FROM games g JOIN game_players p ON p.game_id = g.id
          WHERE NOT g.is_complete AND NOT ${HAS_OPPONENT}
@@ -254,7 +300,7 @@ export async function findOpponent(
     if (joined === undefined) {
       await tx.query(
         `INSERT INTO games (id, board, creation_method, current_turn_player)
-         VALUES ($1, $2, 'matchmade', 1)`,
+         SELECT $1, $2::int, 'matchmade', 1 FROM ${ONE_CHANGE_AT_A_TIME}`,
         [id, board],
       );
     }
@@ -300,6 +346,7 @@ export async function cancelGame(
     const { rows } = await tx.query(
       `UPDATE games g SET is_complete = true, outcome = 'cancelled',
          ended_at = now(), change = nextval('game_changes')
+       FROM ${ONE_CHANGE_AT_A_TIME}
        WHERE g.id = $1 AND NOT g.is_complete AND NOT ${HAS_OPPONENT}
          AND EXISTS (SELECT 1 FROM game_players
                      WHERE game_id = g.id AND account_id = $2)
@@ -408,12 +455,20 @@ export interface OpenedGame {
    * opponent's tiles to tell whether a turn wins (rules' winnerOf).
    */
   opponentHolding: boolean;
+  /**
+   * What their opponent has still to play, rack and deck together, for the
+   * list the opponent's avatar opens: sorted, so that nothing says which
+   * tiles are in the rack or how the deck was dealt. Null until the
+   * opponent has picked a team.
+   */
+  opponentTiles: string[] | null;
 }
 
 /**
  * The game `id`, `accountId`'s own tiles in it, and its board, if they're
- * playing in it; undefined otherwise. Their opponent's tiles never leave
- * the server - only whether any of them is a unit of one of
+ * playing in it; undefined otherwise. Which of their opponent's tiles are
+ * in hand never leaves the server - only all they have left, as the
+ * original shows it, and whether any of them is a unit of one of
  * `keepsPlayerInGame`'s types.
  */
 export async function openGame(
@@ -444,6 +499,9 @@ export async function openGame(
     tiles: rack === null ? null : { rack, deck: deck! },
     board: board_state,
     opponentHolding: holding(theirs, keepsPlayerInGame),
+    opponentTiles: theirs?.rack
+      ? [...theirs.rack.filter((tile) => tile !== null), ...theirs.deck!].sort()
+      : null,
   };
 }
 
@@ -493,7 +551,8 @@ export type TurnData = Pick<
 /**
  * Takes `accountId`'s turn in game `id`: the original's Submit. The tiles
  * they put back go back in their deck, their rack is topped back up from it
- * at random (rules' refillHand, as the end of a turn does), the board is
+ * at random (rules' refillHand, as the end of a turn does) - not with the
+ * tiles they just put back, unless nothing else is left - the board is
  * kept as they left it - with the board it began as (the last turn's) and
  * what they did on it - and it's the other player's turn. Only on their
  * own turn, with a team, in a game still going; and they can only put
@@ -502,7 +561,9 @@ export type TurnData = Pick<
  * If the turn wins the game, as rules' winnerOf works it out - from the
  * board as they left it and both players' racks and decks as the server
  * has them, not from anything the client says - the game's over, won by
- * the winner. A side's pool is its crystals (data.victoryUnits).
+ * the winner. A side's pool is its crystals (data.victoryUnits). The other
+ * player has still to see it end (Game.notify), whoever won it: the
+ * player sending it saw it on their own board.
  */
 export async function takeTurn(
   db: Database,
@@ -513,6 +574,8 @@ export async function takeTurn(
   rng: Rng,
 ): Promise<TurnResult> {
   return db.transaction(async (tx) => {
+    // Before its game's row: see ONE_CHANGE_AT_A_TIME.
+    await tx.query(`SELECT 1 FROM ${ONE_CHANGE_AT_A_TIME}`);
     const { rows } = await tx.query<{
       seat: number;
       rack: Rack;
@@ -542,6 +605,7 @@ export async function takeTurn(
       turn.rack,
       data.rackSize,
       rng,
+      turn.returned,
     );
     const { rows: theirs } = await tx.query<{
       rack: Rack | null;
@@ -569,6 +633,12 @@ export async function takeTurn(
        WHERE game_id = $1 AND seat = $2`,
       [id, mine.seat, JSON.stringify(filled.hand), JSON.stringify(filled.deck)],
     );
+    if (win) {
+      await tx.query(
+        "UPDATE game_players SET notify = true WHERE game_id = $1 AND seat = $2",
+        [id, 1 - mine.seat],
+      );
+    }
     // The last turn's board is where this one began.
     await tx.query(
       `UPDATE games SET current_turn_player = 1 - current_turn_player,
@@ -629,7 +699,7 @@ export async function acceptGame(
   const { rows } = await db.query(
     `WITH accepted AS (
        UPDATE game_players p SET team = $3, rack = $4::jsonb, deck = $5::jsonb
-       FROM games g
+       FROM games g, ${ONE_CHANGE_AT_A_TIME}
        WHERE ${INVITED_STILL} RETURNING p.game_id
      )
      UPDATE games SET change = nextval('game_changes')
@@ -658,12 +728,46 @@ export async function declineGame(
   const { rows } = await db.query(
     `UPDATE games SET is_complete = true, outcome = 'declined',
        ended_at = now(), change = nextval('game_changes')
+     FROM ${ONE_CHANGE_AT_A_TIME}
      WHERE id = $1 AND EXISTS (
        SELECT 1 FROM game_players p, games g WHERE ${INVITED_STILL}
      ) RETURNING id`,
     [id, accountId],
   );
   return answered(db, accountId, id, rows.length > 0);
+}
+
+export type SeenResult = { ok: true } | { ok: false; problem: "no-such-game" };
+
+/**
+ * Notes that `accountId` has opened game `id` and seen how it ended
+ * (Game.notify), so it goes in with their finished games. Fine to say
+ * more than once, and of a game they've nothing to see. Only in one of
+ * their own games, as findGame finds them - not one they cancelled.
+ *
+ * A change to the game (games.change) when it clears the flag, so the
+ * player's other lists hear it's moved; their opponent's hear of it too,
+ * and find nothing new.
+ */
+export async function seenEnding(
+  db: Database,
+  accountId: string,
+  id: string,
+): Promise<SeenResult> {
+  if (!(await findGame(db, accountId, id))) {
+    return { ok: false, problem: "no-such-game" };
+  }
+  await db.query(
+    `WITH seen AS (
+       UPDATE game_players SET notify = false
+       FROM ${ONE_CHANGE_AT_A_TIME}
+       WHERE game_id = $1 AND account_id = $2 AND notify RETURNING game_id
+     )
+     UPDATE games SET change = nextval('game_changes')
+     WHERE id IN (SELECT game_id FROM seen)`,
+    [id, accountId],
+  );
+  return { ok: true };
 }
 
 /**
@@ -712,6 +816,7 @@ export async function sweepGames(db: Database): Promise<string[]> {
          ELSE 1 - current_turn_player END,
        ended_at = now(),
        change = nextval('game_changes')
+     FROM ${ONE_CHANGE_AT_A_TIME}
      WHERE NOT is_complete AND ${HAS_OPPONENT}
        AND coalesce(last_turn_at, created_at) < now() - $1::interval
      RETURNING id`,
@@ -759,6 +864,7 @@ type GameRow = {
   outcome: Outcome | null;
   winner: number | null;
   you: number;
+  notify: boolean;
 };
 
 type PlayerRow = GamePlayer & { game_id: string };
@@ -778,7 +884,7 @@ async function gamesOf(
   const { rows: games } = await db.query<GameRow>(
     `SELECT g.id, g.board, g.creation_method, g.created_at,
             g.current_turn_player, g.turn_count, g.last_turn_at,
-            g.is_complete, g.outcome, g.winner, me.seat AS you
+            g.is_complete, g.outcome, g.winner, me.seat AS you, me.notify
      FROM games g JOIN game_players me ON me.game_id = g.id
      WHERE me.account_id = $1 AND ($2::text IS NULL OR g.id = $2)
        AND g.outcome IS DISTINCT FROM 'cancelled'
@@ -806,6 +912,7 @@ async function gamesOf(
     outcome: game.outcome,
     winner: game.winner,
     you: game.you,
+    notify: game.notify,
     players: players
       .filter((player) => player.game_id === game.id)
       .map(({ seat, nickname, team, color }) => ({

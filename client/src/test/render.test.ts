@@ -1878,14 +1878,20 @@ test("draw: a big attack's name is centred below its attacker, kept inside the s
   const calls = draw({
     banners: [
       // 10 points (40px) below the centre of (3,2): (700, 540).
-      { text: "12", font: font(), page, x: 3, y: 2, dropPoints: 10, alpha: 1 },
+      {
+        text: "12",
+        font: font(),
+        page,
+        over: { x: 3, y: 2 },
+        dropPoints: 10,
+        alpha: 1,
+      },
       // Too wide to centre on (0,0), and pushed below the bottom edge.
       {
         text: "1".repeat(13),
         font: font(),
         page: clampedPage,
-        x: 0,
-        y: 0,
+        over: { x: 0, y: 0 },
         dropPoints: 20,
         alpha: 1,
       },
@@ -1906,6 +1912,42 @@ test("draw: a big attack's name is centred below its attacker, kept inside the s
     1000 - margin - 60 + 4,
     20,
     40,
+  ]);
+});
+
+test("draw: a swap's label is centred below the middle of the screen, at the screen's own scale", () => {
+  const { draw, ctx } = setup();
+  const { canvas } = ctx;
+  const page = image("bannerPage");
+  const calls = draw({
+    banners: [
+      { text: "12", font: font(), page, over: null, dropPoints: 20, alpha: 1 },
+    ],
+  });
+  // One font pixel is one of the 1024-wide screen's, and a point is two.
+  const scale = canvas.width / 1024;
+  const left = canvas.width / 2 - (24 * scale) / 2;
+  const top = canvas.height / 2 + 40 * scale - (30 * scale) / 2;
+  const [one, two] = drawsOf(calls, page);
+  nearAll(one!, [
+    0,
+    0,
+    10,
+    20,
+    left + scale,
+    top + 2 * scale,
+    10 * scale,
+    20 * scale,
+  ]);
+  nearAll(two!, [
+    10,
+    0,
+    12,
+    20,
+    left + 10 * scale,
+    top + 3 * scale,
+    12 * scale,
+    20 * scale,
   ]);
 });
 
@@ -2766,8 +2808,7 @@ test("draw: every layer is painted in order, from the board up to the top button
         text: "1",
         font: font(),
         page: layers.bigAttack,
-        x: 1,
-        y: 2,
+        over: { x: 1, y: 2 },
         dropPoints: 0,
         alpha: 1,
       },
@@ -3517,6 +3558,47 @@ test("player banners: each avatar is three eighths of its size, 25pt down outsid
   // Over the ribbons, under the bars.
   ok(drawIndex(calls, picture) > lastDrawIndex(calls, RIBBON));
   ok(lastDrawIndex(calls, picture) < drawIndex(calls, BAR.background));
+});
+
+test("pixelToAvatar: each side's whole avatar, and only one that's drawn", () => {
+  const { renderer, draw } = setup({ width: 960, height: 720 });
+  /** Whose avatar is under a point of the 1024-wide screen. */
+  const at = (x: number, y: number) =>
+    renderer.pixelToAvatar(x * 0.9375, y * 0.9375);
+  equal(at(250, 50), null, "nothing drawn yet");
+  const avatar = { picture: image("avatar", 256, 256), tint: null };
+  const banners = (home: PlayerBannerSide, away: PlayerBannerSide) =>
+    draw({
+      playerBanner: {
+        banner: RIBBON,
+        vsBadge: VS,
+        numberOpacity: 0,
+        sides: [home, away],
+      },
+      healthBarImages: BAR,
+    });
+  banners(bannerSide({ avatar }), bannerSide({ name: "Opponent", avatar }));
+  // 96 across: centred 131 points left of the middle, 132 right of it, and
+  // 25 down.
+  for (const [side, x] of [
+    [0, 250],
+    [1, 776],
+  ] as const) {
+    equal(at(x, 50), side);
+    equal(at(x - 47, 3), side, "top-left corner");
+    equal(at(x + 47, 97), side, "bottom-right corner");
+    equal(at(x - 49, 50), null);
+    equal(at(x + 49, 50), null);
+    equal(at(x, 1), null);
+    equal(at(x, 99), null);
+  }
+  // A side with no avatar has none to press; the other still answers.
+  banners(bannerSide(), bannerSide({ name: "Opponent", avatar }));
+  equal(at(250, 50), null);
+  equal(at(776, 50), 1);
+  // Nor has a board with no banners.
+  draw();
+  equal(at(776, 50), null);
 });
 
 test("player banners: no badge art, no badge - the rest still draws", () => {

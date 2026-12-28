@@ -11,6 +11,7 @@ import {
   createUnit,
   continueUnitIds,
   refillHand,
+  dealOpeningRack,
   returnTileToChest,
   unitAt,
   inBounds,
@@ -39,12 +40,13 @@ import {
   applyStartingHealth,
   maxHpOf,
   stompUnder,
-  consumeBuffs,
+  consumeMoveBuffs,
   apForStomp,
   resolveItemHeal,
   assaultSquareCount,
   refillCharges,
   expireBodies,
+  attachTurnEndBuffs,
   dropEndOfTurnBuffs,
   noteAction,
   winnerOf,
@@ -123,8 +125,12 @@ import { lookupString } from "./strings.js";
 import {
   BANNER_FONT,
   BANNER_TINT,
+  BIG_ATTACK_BANNER_SECONDS,
+  SWAP_BANNER_KEY,
+  SWAP_BANNER_SECONDS,
   bannerLook,
   bannerNameKey,
+  bannerShownSeconds,
   bannerText,
 } from "./big-attack-banner.js";
 import { markCompleted } from "./progress.js";
@@ -139,7 +145,7 @@ import {
   poolFraction,
   unitCount,
 } from "./player-banner.js";
-import type { Fade } from "./player-banner.js";
+import type { Fade, VictoryPool } from "./player-banner.js";
 import {
   BIO_CENTRE_Y_FRACTION,
   BIO_CLOSE_SOUND,
@@ -191,7 +197,7 @@ import type {
   ClipCache,
   PuppetPose,
 } from "./puppet-loader.js";
-import { playSound, preloadSounds } from "./sound.js";
+import { playSound, preloadSounds, soundOn } from "./sound.js";
 import type { SoundHandle } from "./sound.js";
 import { flashOpacity, gemLook, initialGems, syncGems } from "./ap-wheel.js";
 import type { GemAnim } from "./ap-wheel.js";
@@ -266,6 +272,10 @@ interface UnitAnim {
   then?: AnimName;
   /** Cross-fades in from the clip showing as it starts, and out into whatever follows it - see CLIP_BLEND_SECONDS. */
   blend?: boolean;
+  /** A sniper getting up only (#changeLook): it goes on until a clip scheduled since has started, rather than dropping back to rest to wait for it. */
+  playsOn?: boolean;
+  /** The clip that's playing on while this one waits to start - see playsOn. */
+  meanwhile?: UnitAnim;
 }
 
 /**
@@ -280,6 +290,8 @@ interface ClipFade {
   t: number;
   loop?: boolean;
   startMs: number;
+  /** The puppet it's from, if the unit has changed its look since - see #changeLook. */
+  puppet?: AnimatedPuppet;
 }
 
 /**
@@ -1549,10 +1561,37 @@ export class GameController {
    * wraith whose rules state has already climbed a tier. The original only
    * swaps the puppet once its Consume clip has finished (a CCCallFuncND
    * after it in one CCSequence, FUN_0042d720 at 0x42e3dd) - see #attack().
+   * Likewise for a unit an action enraged or calmed, until that action
+   * finishes (#showBloodrage), and for a crouched sniper an action makes
+   * stand up: `atMs` is Infinity while the action is being worked out,
+   * then when it gets up (#finishAction).
    */
-  #tierSwaps: Map<number, { tier: number; atMs: number }> = new Map();
-  // ...and for a unit an action enraged or calmed, until that action
-  // finishes - see #showBloodrage.
+  #tierSwaps: Map<
+    number,
+    {
+      tier: number;
+      atMs: number;
+      /** The puppet it then cross-fades out of (see #changeLook). With none, it just changes. */
+      from?: AnimatedPuppet;
+    }
+  > = new Map();
+  /**
+   * Per unit id: a TF2 sniper on its way down into its crouch - when it
+   * starts to kneel, when it's down and takes its crouched look, and the
+   * standing puppet it kneels on; `kneeling` once a frame has shown it
+   * start. Gone once it's down. See #kneel.
+   */
+  #crouches: Map<
+    number,
+    {
+      kneelMs: number;
+      downMs: number;
+      from: AnimatedPuppet;
+      kneeling: boolean;
+    }
+  > = new Map();
+  /** #animMs when the latest action is done, whatever kind it was, its trains and all - see #finishAction. */
+  #actionDoneMs = 0;
   /** settings.xml's `<Aura>` table (effect puppet + z-order + offset per status). */
   #auras: Map<string, AuraInfo>;
   /** Loaded aura effect puppet per aura type ("KnockedOut", "Weaken", ...) - shared across every unit carrying that status, populated by start(). */
@@ -1582,6 +1621,14 @@ export class GameController {
    * threshold - see INANIMATE_IDLE_WEAK_HP_FRACTION.
    */
   #victoryPoolUnitIds = new Set<number>();
+  /**
+   * Per player: the max HP of every unit the puzzle placed in its victory
+   * pool. A crystal that leaves the board still counts: the original's stays
+   * in its player's list and in the entity table, gone (state 10), and
+   * FUN_00488330 adds up max HP whatever the state. Taken from the puzzle
+   * rather than a saved board, which has only the units still on it.
+   */
+  #victoryPoolMaxHp: [number, number] = [0, 0];
   /** A plain unit's own `<SelectSound>`/`<PickUpSound>`/`<DeploySound>` by type name - see UnitSounds. A gear/buff/power's equivalents live on its `#powerups` entry instead. */
   #unitSounds: Map<string, UnitSounds>;
   /** Loaded effect puppet per distinct `<DeployEffect>` path a power in this puzzle's hand can spawn - populated lazily by #deploy() the first time each one is actually cast. */
@@ -1629,8 +1676,13 @@ export class GameController {
     new Map();
   /** The big-attack banner's font (BigNotify), its page already tinted BANNER_TINT - loaded by start(). Null if it failed to load, in which case no banner is drawn (see loadBitmapFont's no-fallback rule). */
   #bannerFont: { font: BitmapFont; page: CanvasImageSource } | null = null;
-  /** Big attacks' names showing over their attackers - see #attack, big-attack-banner.ts and render.ts's BannerDraw. */
-  #banners: { text: string; x: number; y: number; startMs: number }[] = [];
+  /** Big attacks' names showing over their attackers (see #attack), and a replayed swap's label in the middle of the screen (see #playSwap) - see big-attack-banner.ts and render.ts's BannerDraw. */
+  #banners: {
+    text: string;
+    over: GridPos | null;
+    seconds: number;
+    startMs: number;
+  }[] = [];
   /** Floating damage/heal numbers in flight - advanced/pruned each render(), see #spawnFlyout and render.ts's FlyoutDraw. `startMs` may be in the future (waiting on an impact frame), same as a scheduled cast effect. */
   #flyouts: {
     text: string;
@@ -2016,7 +2068,11 @@ export class GameController {
   } = { normal: null, pressed: null, overlay: null };
   /** When Rematch came up, for its glow (rematchGlowAlpha), or null until it has. */
   #rematchShownMs: number | null = null;
-  /** The chest as the server dealt it, so a turn can say which tiles went back in through the door. */
+  /**
+   * The chest as this turn began - online, as the server dealt it - so a
+   * turn can say which tiles went back in through the door (returnedTiles):
+   * what the end of a turn sends, and what its refill skips.
+   */
   #dealtDeck: string[] = [];
   /** The side the person at this board plays (see the constructor's options.player). */
   readonly #me: number;
@@ -2237,6 +2293,7 @@ export class GameController {
       (_, slot) => puzzle.hand[slot] ?? null,
     );
     this.#deck = puzzle.hand.slice(TILE_RACK_SLOT_COUNT);
+    this.#dealtDeck = [...this.#deck];
     this.#database = database;
     this.#powerups = powerups;
     this.#unitSounds = unitSounds;
@@ -2316,7 +2373,10 @@ export class GameController {
       if (placement.enraged && stats.bloodrage) {
         attachBuff(unit, stats.bloodrage, -1);
       }
-      if (placement.victoryHealthPool) this.#victoryPoolUnitIds.add(unit.id);
+      if (placement.victoryHealthPool) {
+        this.#victoryPoolUnitIds.add(unit.id);
+        this.#victoryPoolMaxHp[unit.player as 0 | 1] += maxHpOf(unit);
+      }
       this.game.units.push(unit);
     }
   }
@@ -3170,13 +3230,12 @@ export class GameController {
         }
       }),
       // Only a type whose tier can actually climb needs its upgrades: a
-      // wraith's, by consuming, and a Tribe unit's, enraged (#puppetLevel).
-      // TF2's UpgradesPuppet buffs also raise it in the original, but
-      // aren't ported, so their upgrade art would never show.
+      // wraith's, by consuming, a Tribe unit's, enraged, and the TF2
+      // sniper's, crouched (#puppetLevel).
       ...Array.from(typeNames)
         .filter((typeName) => {
           const stats = this.#database.get(typeName);
-          return stats?.soulLeech || stats?.bloodrage;
+          return stats?.soulLeech || stats?.bloodrage || stats?.autoAttach;
         })
         .map(async (typeName) => {
           const paths = this.#puppetUpgrades.get(typeName) ?? [];
@@ -3513,6 +3572,7 @@ export class GameController {
     ];
 
     for (const unit of units) {
+      this.#changeLook(unit);
       const puppet = this.#unitPuppet(unit);
       const drag = this.#trainDrags.find((d) => d.unit === unit);
       let animName: AnimName | undefined;
@@ -4176,22 +4236,21 @@ export class GameController {
       return true;
     });
 
-    // Every big-attack name showing - see #banners. Dropped once it has
+    // Every big-attack name or swap label showing - see #banners. Dropped once it has
     // faded out; kept but undrawn if its font never loaded. It starts on
     // the frame it was queued, and the clock never runs backwards (see
     // #renderInner), so `t` is never negative.
     const banners: BannerDraw[] = [];
     this.#banners = this.#banners.filter((b) => {
       const t = (this.#animMs - b.startMs) / 1000;
-      const look = bannerLook(t);
+      const look = bannerLook(t, b.seconds);
       if (!look) return false;
       if (this.#bannerFont) {
         banners.push({
           text: b.text,
           font: this.#bannerFont.font,
           page: this.#bannerFont.page,
-          x: b.x,
-          y: b.y,
+          over: b.over,
           dropPoints: look.dropPoints,
           alpha: look.alpha,
         });
@@ -4799,11 +4858,12 @@ export class GameController {
     return show ? healthBarOpacity(show, this.#animMs) : null;
   }
 
-  /** `player`'s victory pool: the HP and max HP (with what each carries - see rules' maxHpOf) of the units the puzzle placed into it (see #victoryPoolUnitIds) that are still on the board. */
-  #victoryPool(player: number): { hp: number; maxHp: number }[] {
-    return this.game.units
+  /** `player`'s victory pool: the HP of its units still on the board (see #victoryPoolUnitIds), out of the max HP it started with (#victoryPoolMaxHp). */
+  #victoryPool(player: number): VictoryPool {
+    const hp = this.game.units
       .filter((u) => u.player === player && this.#victoryPoolUnitIds.has(u.id))
-      .map((u) => ({ hp: u.hp, maxHp: maxHpOf(u) }));
+      .reduce((sum, u) => sum + u.hp, 0);
+    return { hp, maxHp: this.#victoryPoolMaxHp[player as 0 | 1] };
   }
 
   /** How many units `player` still has, for its banner - see player-banner.ts's unitCount. Only the human holds tiles here, in the rack and the chest. */
@@ -5172,8 +5232,17 @@ export class GameController {
    *
    * One asked for before the page has had a press (see sound.ts's
    * listenForPresses) doesn't play, and is asked for again the next frame.
+   * Sound turned off (the in-game menu's Sound) stops both (sound.ts's
+   * setSoundOn); they're let go here, so that once it's back on they play
+   * again, as the original's sound coming back on resumes its music
+   * (0x19d598).
    */
   #syncBoardMusic(): void {
+    if (!soundOn()) {
+      this.#fieldLoop = null;
+      this.#ponderLoop = null;
+      return;
+    }
     const inPlay = this.#gameOverStartMs === null;
     if (inPlay && !this.#fieldLoop) {
       this.#fieldLoop = playSound(FIELD_LOOP_SOUND, { loop: true });
@@ -5323,14 +5392,15 @@ export class GameController {
    * Ends the player's turn to send it, as the original's end of a turn does
    * (0x45a030, behind Submit's confirmation): their bodies whose time is
    * up leave the board (#expireBodies), their units' charges grow
-   * back (rules' refillCharges), the turn's combo debuffs come off (rules'
-   * dropEndOfTurnBuffs), and there's nothing left to undo. Answers with the
+   * back (rules' refillCharges), their snipers crouch (#crouch), the
+   * turn's combo debuffs come off (rules' dropEndOfTurnBuffs), and there's nothing left to undo. Answers with the
    * turn: the rack as it stands, the tiles that went back into the chest
    * through the door, the board, and what the turn did (#turnActions).
    */
   endTurnToSend(): Turn {
     this.#expireBodies();
     refillCharges(this.game, this.game.activePlayer);
+    this.#crouch();
     dropEndOfTurnBuffs(this.game);
     noteAction(this.game, null);
     this.history.length = 0;
@@ -5352,8 +5422,7 @@ export class GameController {
    * units the board placed into it (#victoryPoolUnitIds); what keeps the
    * player in is in their rack and chest as well as on the board, and
    * what keeps the opponent in off the board is the server's word,
-   * `opponentHolding`, since their tiles never leave it. `turn` is which of
-   * the match's turns this is, from 1.
+   * `opponentHolding`. `turn` is which of the match's turns this is, from 1.
    */
   wins(opponentHolding: boolean, turn: number): boolean {
     const keeps = (typeName: string) =>
@@ -5559,15 +5628,22 @@ export class GameController {
    * - the original starts the turn there (0x457e00), and puts the dock, the
    * door, the wheel and Submit back (0x484040). The bodies the turn's end
    * took off (#expiredBy) play their Death as they fade out, as they did
-   * on the sender's board (#expireBodies).
+   * on the sender's board (#expireBodies), and the snipers that crouched
+   * at it, their player having AP left, kneel (#crouch).
    */
   #endReplay(): void {
     const { end } = this.#replay!;
     this.#replay = null;
     this.#fastForwardPressed = false;
     const expired = this.#expiredBy(end);
+    const crouched = new Set(
+      this.game.units.filter((u) => this.#crouched(u)).map((u) => u.id),
+    );
     this.loadBoard(end);
     this.#fadeExpired(expired);
+    for (const unit of this.game.units) {
+      if (this.#crouched(unit) && !crouched.has(unit.id)) this.#kneel(unit);
+    }
     // A finished game's ending waited for this (endMatch).
     if (this.#matchEnding) this.game.gameOver = this.#matchEnding;
   }
@@ -5582,12 +5658,12 @@ export class GameController {
    * its own, since this player's rack and chest are their own still, and
    * their banner counts what's in them (#unitCount). One that
    * doesn't fit the board warns and is skipped - the board the turn left
-   * goes down at the end either way. A swap through the door shows
-   * nothing: the door's put away, and the tile isn't told.
+   * goes down at the end either way. A swap through the door has only a
+   * label to show - see #playSwap.
    */
   #playAction(action: TurnAction): void {
     if (action.kind === "swap") {
-      this.game.ap -= this.game.settings.actionCosts.Swap ?? 1;
+      this.#playSwap();
       return;
     }
     const skip = () =>
@@ -5634,12 +5710,34 @@ export class GameController {
   }
 
   /**
+   * A replayed swap through the door, which is put away: the door's sound,
+   * and "Swapped an item!" in the middle of the screen, never saying which
+   * tile (0x431139 on). The original shows the label only while replaying
+   * (Game vfunc +0x38), so whoever made the swap sees none. The action is
+   * done once the label's gone: its "done" ends the label's own sequence.
+   */
+  #playSwap(): void {
+    this.game.ap -= this.game.settings.actionCosts.Swap ?? 1;
+    playSound(DOOR_SWAP_SOUND);
+    this.#banners.push({
+      text: bannerText(lookupString(SWAP_BANNER_KEY, SWAP_BANNER_KEY)),
+      over: null,
+      seconds: SWAP_BANNER_SECONDS,
+      startMs: this.#animMs,
+    });
+    this.#actionEndsMs =
+      this.#animMs + bannerShownSeconds(SWAP_BANNER_SECONDS) * 1000;
+    this.#finishAction();
+  }
+
+  /**
    * Whether everything the action played last set off has played out, for
    * a replay's next action - or its end, when the board goes down as the
    * turn left it - to wait for. The whole of each plays (the user's call,
    * 2026-11-16): the original moves on at an action's own done
    * (#actionEndsMs, re/README.md "The replay") while what it set off may
-   * still be going. So: that done; nothing still going down (#stillDying);
+   * still be going. So: that done; no sniper still kneeling (#crouch);
+   * nothing still going down (#stillDying);
    * no unit in a clip (#inClip); no damage or heal number still floating
    * (FLYOUT_SECONDS from its hit), no health bar still up from a change
    * (HEALTH_BAR_SHOWN_SECONDS), no spell or entrance effect still playing,
@@ -5650,6 +5748,9 @@ export class GameController {
   #settled(): boolean {
     if (this.#actionEndsMs !== null && this.#animMs < this.#actionEndsMs) {
       return false;
+    }
+    for (const { downMs } of this.#crouches.values()) {
+      if (this.#animMs < downMs) return false;
     }
     if (this.#stillDying()) return false;
     if (
@@ -5860,6 +5961,19 @@ export class GameController {
     /** Mid-hop only - how high the unit is and how far it has spun, see hit-reaction.ts's arcingHop. */
     hop?: { lift: number; spin: number };
   } {
+    // Kneeling, and holding there until it's down (#crouch).
+    const crouch = this.#crouches.get(unit.id);
+    if (crouch && animMs >= crouch.kneelMs && animMs < crouch.downMs) {
+      return {
+        name: "Ability",
+        localT: Math.min(
+          (animMs - crouch.kneelMs) / 1000,
+          clipDuration(puppet, "Ability"),
+        ),
+        pos: null,
+        startMs: crouch.kneelMs,
+      };
+    }
     const anim = this.#animState.get(unit.id);
     if (anim) {
       const elapsed = (animMs - anim.startMs) / 1000;
@@ -5999,6 +6113,17 @@ export class GameController {
         // is going to shove it.
         const flinch = this.#earlierFlinchAt(unit, puppet, animMs);
         if (flinch) return { ...flinch, pos: anim.from ?? null };
+        // A sniper getting up goes on until this lands. Played as if it
+        // were all there is, so it ends, and fades out, as it always does.
+        if (anim.meanwhile) {
+          this.#animState.set(unit.id, anim.meanwhile);
+          const shown = this.#currentAnim(unit, puppet, animMs);
+          const { startMs } = this.#animState.get(unit.id) ?? {};
+          this.#animState.set(unit.id, anim);
+          if (startMs !== undefined) {
+            return { ...shown, startMs, pos: anim.from ?? null };
+          }
+        }
         // Scheduled to start later (e.g. Damaged/KnockedOut waiting on the
         // attacker's impact frame, see #attack) - not finished, just not
         // begun yet. Until it does, the unit holds the stance it was
@@ -6065,7 +6190,7 @@ export class GameController {
   /**
    * The clip `unit` is cross-fading out of at `animMs` (see #clipFades), for
    * poseAt. None once CLIP_BLEND_SECONDS have gone, or once the unit has
-   * been given another clip since the fade began: a clip played with no
+   * started another clip since the fade began: a clip played with no
    * blend ends a fade still running, as the original's FUN_00499410 does
    * when handed none (0x49948c).
    */
@@ -6077,18 +6202,23 @@ export class GameController {
     const fade = this.#clipFades.get(unit.id);
     if (!fade) return null;
     const elapsed = (animMs - fade.startMs) / 1000;
+    const from = fade.puppet ?? puppet;
     const anim = this.#animState.get(unit.id);
-    const replaced = anim !== undefined && anim.startMs > fade.startMs;
+    const replaced =
+      anim !== undefined &&
+      anim.startMs > fade.startMs &&
+      anim.startMs <= animMs;
     if (elapsed >= CLIP_BLEND_SECONDS || replaced) {
       this.#clipFades.delete(unit.id);
       return null;
     }
-    const duration = clipDuration(puppet, fade.name);
+    const duration = clipDuration(from, fade.name);
     const t = fade.t + elapsed;
     return {
       name: fade.name,
       t: fade.loop && duration > 0 ? t % duration : t,
       weight: 1 - elapsed / CLIP_BLEND_SECONDS,
+      puppet: from,
     };
   }
 
@@ -6377,6 +6507,7 @@ export class GameController {
         startMs: this.#animMs,
       });
     }
+    const current = this.#animState.get(unit.id);
     this.#animState.set(unit.id, {
       name,
       startMs: this.#animMs + delaySeconds * 1000,
@@ -6387,6 +6518,12 @@ export class GameController {
       facingTargetX,
       then,
       blend,
+      // One still waiting for its turn passes on what was playing.
+      meanwhile: current?.playsOn
+        ? current
+        : current && current.startMs > this.#animMs
+          ? current.meanwhile
+          : undefined,
     });
   }
 
@@ -6445,7 +6582,9 @@ export class GameController {
 
   /**
    * Deals a fresh opening hand: the civ's whole deck into the chest, then
-   * the rack filled from it. What the start of a live game does, and what
+   * the rack filled from it the way the original opens a match (rules'
+   * dealOpeningRack): at least settings.xml's `<initialUnitWeighting>`
+   * units, no bamboo, and the rack shuffled. What the start of a live game does, and what
    * the deck test rig (deck-sandbox.html) calls to try a deal. A no-op
    * with no civ (nothing to deal from).
    *
@@ -6454,10 +6593,11 @@ export class GameController {
    */
   dealOpeningHand(): void {
     if (!this.#civ) return;
-    const dealt = refillHand(
+    const dealt = dealOpeningRack(
       this.#civ.deck,
-      [],
       TILE_RACK_SLOT_COUNT,
+      this.game.settings.initialUnitWeighting,
+      (tile) => this.#database.get(tile)?.type === "unit",
       this.#rng,
     );
     this.#takeTiles(dealt.hand, dealt.deck);
@@ -6475,7 +6615,6 @@ export class GameController {
    */
   dealTiles(rack: Rack, deck: readonly string[]): void {
     this.#takeTiles([...rack], [...deck]);
-    this.#dealtDeck = [...deck];
     this.ui.log(`Dealt ${rack.filter((tile) => tile !== null).join(", ")}`);
     this.#refresh();
   }
@@ -6483,6 +6622,7 @@ export class GameController {
   /** Puts `hand` in the dock and `deck` in the chest, as a fresh deal. */
   #takeTiles(hand: Rack, deck: string[]): void {
     this.#deck = deck;
+    this.#dealtDeck = [...deck];
     this.#hand = hand;
     this.#dockUnits.clear();
     this.#dockRevivals.clear();
@@ -6492,10 +6632,13 @@ export class GameController {
   }
 
   /**
-   * Ends the turn: tops the rack back up from the chest, refreshes AP,
+   * Ends the turn: tops the rack back up from the chest - not with the
+   * tiles swapped away this turn, unless nothing else is left (rules'
+   * refillHand) - refreshes AP,
    * takes the side's bodies whose time is up off (#expireBodies), tops
    * the side's units back up to full charges (rules' refillCharges - a
-   * Barbed Crystal grows its thorns back), takes the turn's Shaolin combo
+   * Barbed Crystal grows its thorns back), has its snipers crouch
+   * (#crouch), takes the turn's Shaolin combo
    * debuffs off (rules' dropEndOfTurnBuffs) and drops the undo history (a
    * finished turn can't be taken back).
    *
@@ -6511,12 +6654,15 @@ export class GameController {
       this.#hand,
       TILE_RACK_SLOT_COUNT,
       this.#rng,
+      returnedTiles(this.#dealtDeck, this.#deck),
     );
     this.#deck = filled.deck;
+    this.#dealtDeck = [...filled.deck];
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
     this.#expireBodies();
     refillCharges(this.game, this.game.activePlayer);
+    this.#crouch();
     dropEndOfTurnBuffs(this.game);
     // A new turn starts a new list of actions.
     noteAction(this.game, null);
@@ -6619,6 +6765,7 @@ export class GameController {
     this.ui.log(
       `${swapped} goes into the door. AP: ${this.game.ap} (replaced when the turn ends)`,
     );
+    this.#finishAction();
     this.#refresh();
     return true;
   }
@@ -6714,6 +6861,8 @@ export class GameController {
     // Seen afresh, the original's unanimated rebuild: the wisps just circle.
     this.#countedAuras.clear();
     this.#tierSwaps.clear();
+    this.#crouches.clear();
+    this.#actionDoneMs = 0;
     this.#fadingBodies.length = 0;
     this.#teleports.clear();
     this.#smokePuffs.length = 0;
@@ -6968,6 +7117,8 @@ export class GameController {
     // Affordable: a tile is only readied (or dragged) with the AP to deploy
     // it, and every other action drops the readied tile.
     const cost = this.#deployCost(typeName);
+    /** How long a unit's entrance takes; an item sets #actionEndsMs itself. */
+    let entranceSeconds = 0;
 
     const info = this.#powerups.get(typeName);
     if (info?.deployTarget === "unit") {
@@ -7056,19 +7207,21 @@ export class GameController {
       // Its record is done as its entrance is: the clip alongside the pop
       // (0x449c45), then the "done" call.
       const puppet = this.#unitPuppet(unit);
+      entranceSeconds = Math.max(
+        puppet ? clipDuration(puppet, entrance) : 0,
+        DEPLOY_POP_SECONDS,
+      );
       this.#sendTrains(
         before,
         { actorId: unit.id, kind: "other", targetId: null, events: [] },
-        Math.max(
-          puppet ? clipDuration(puppet, entrance) : 0,
-          DEPLOY_POP_SECONDS,
-        ),
+        entranceSeconds,
       );
     }
 
     this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers();
+    this.#finishAction(entranceSeconds);
   }
 
   /** Snapshots for undo, removes hand slot `handIndex`, and spends `cost` AP - the bookkeeping every #deploy() branch shares regardless of what the item actually does - deploying its tile onto `x`,`y`. */
@@ -7205,6 +7358,8 @@ export class GameController {
         aoeDamageConservation: info.attack.aoeDamageConservation,
         transferToAllies: info.transferToAllies ?? undefined,
         bonusRange: info.bonusRange,
+        asymmetricTargeting: info.asymmetricTargeting,
+        vaporize: info.vaporize,
         // The token's own slot is free by now, as the original takes the
         // power out of the dock before it casts (0x42c18b).
         respawn: info.respawn
@@ -7218,6 +7373,10 @@ export class GameController {
     const docked = result.respawned
       .filter((r) => r.toDock)
       .map((r) => this.#unitById(r.unitId)!);
+    // Bodies the blast stomps (a Vaporize power's), looked up before the
+    // stomps take them off the board.
+    const vaporized = result.stomped.map((id) => this.#unitById(id)!);
+    const raging = this.#ragingIds();
     const died = applyAreaCastResult(this.game, result);
     for (const unit of docked) this.#dockRespawned(unit);
     // The Pulverizer's other half: a direct hit on a unit destroys the gear
@@ -7267,6 +7426,26 @@ export class GameController {
       healFlyoutDelayOf: (unitId) => delayOf(unitId) + HEAL_NUMBER_LAG_SECONDS,
     });
     this.#holdAuras(buffsBefore, delayOf);
+    // Each body the blast stomped goes as the hit lands on its square: the
+    // cast visuals give a record ending in state 10 its Death clip, then
+    // the stomp burst, at the record's delay (FUN_0042d720: anim 0x15 at
+    // 0x4304ab, FUN_00434d60 at 0x4304d6), as a stomp by a unit does.
+    for (const body of vaporized) {
+      this.#stomp(
+        [body],
+        body.x,
+        body.y,
+        castHitDelay(typeName, x, body.x),
+        null,
+        0,
+      );
+    }
+    // A Tribe body stomped enrages its side as it goes.
+    this.#showBloodrage(
+      raging,
+      castHitDelay(typeName, x, x),
+      CAST_ACTION_SECONDS,
+    );
     for (const unitId of healed) {
       this.#spawnHealCrosses(
         this.#unitById(unitId)!,
@@ -7274,7 +7453,10 @@ export class GameController {
       );
     }
     this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_CAST_SECONDS);
-    void this.#spawnCastEffect(info.deployEffect, x, y);
+    // Player 1's dragon comes from the right, as its line does: the visuals
+    // flip the effect on the same two checks (0x4308ca-0x4308dc).
+    const flipped = info.asymmetricTargeting && this.game.activePlayer === 1;
+    void this.#spawnCastEffect(info.deployEffect, x, y, flipped ? -1 : 1);
     if (typeName === TYPHOON) {
       // At the tile's centre, the spot the spawner asks the board for (its
       // vtable 0x38, the unit position call), with its art hung its own
@@ -7446,8 +7628,18 @@ export class GameController {
     deployEffectPath: string | null,
     x: number,
     y: number,
+    facing: 1 | -1,
   ): Promise<void> {
-    await this.#loadAndPushCastEffect(deployEffectPath, x, y);
+    await this.#loadAndPushCastEffect(
+      deployEffectPath,
+      x,
+      y,
+      0,
+      "front",
+      false,
+      1,
+      { facing },
+    );
     this.#refresh();
   }
 
@@ -7525,9 +7717,145 @@ export class GameController {
     }
   }
 
-  /** The original's puppet level (FUN_0044f650): the wraith's consumes, plus one while the unit is enraged (carriesBloodrage) - see #unitPuppet. */
+  /** The original's puppet level (FUN_0044f650): the wraith's consumes, plus one while the unit is enraged (carriesBloodrage) and one while it's crouched (#crouched) - see #unitPuppet. */
   #puppetLevel(unit: Unit): number {
-    return unit.soulsConsumed + (carriesBloodrage(unit) ? 1 : 0);
+    return (
+      unit.soulsConsumed +
+      (carriesBloodrage(unit) ? 1 : 0) +
+      (this.#crouched(unit) ? 1 : 0)
+    );
+  }
+
+  /** Whether `unit` carries a buff with `<UpgradesPuppet/>`, the TF2 sniper's crouch - the only one the game puts on a unit. */
+  #crouched(unit: Unit): boolean {
+    return unit.buffs.some(
+      (b) => this.#powerups.get(b.spec.name)?.upgradesPuppet,
+    );
+  }
+
+  /**
+   * What every action does last, once it's been worked out. It's done
+   * `seconds` from now, or at #actionEndsMs for one that sets it.
+   *
+   * A sniper it made stand up - by its own shot or move, or a hit - keeps
+   * its crouched look until then (FUN_0042ab20, as the action finishes; see
+   * #pushHistory, which held it), or until its own flinch or shove is over
+   * if that takes longer - another blow's too, if one comes before then -
+   * and gets up from there (#changeLook). The original cuts a flinch still
+   * going as the action finishes.
+   *
+   * And if it spent the last AP, the player's snipers crouch as it's done,
+   * without waiting for the turn to be sent: the original's executor gives
+   * them the buff as part of the action itself (FUN_004570c0, 0x42cc42), so
+   * undoing it takes it back. Not once it has won or lost the challenge:
+   * the celebration starts then.
+   */
+  #finishAction(seconds = 0): void {
+    this.#actionDoneMs = Math.max(
+      this.#animMs + seconds * 1000,
+      this.#actionEndsMs ?? 0,
+    );
+    for (const [unitId, swap] of this.#tierSwaps) {
+      if (swap.atMs === Infinity) swap.atMs = this.#actionDoneMs;
+      const clip = this.#animState.get(unitId);
+      if (swap.from && clip && clip.name !== "Move") {
+        const seconds = Math.max(
+          clipDuration(swap.from, clip.name),
+          clip.shoveSeconds ?? 0,
+        );
+        swap.atMs = Math.max(swap.atMs, clip.startMs + seconds * 1000);
+      }
+    }
+    if (this.game.ap <= 0 && !this.game.gameOver) this.#crouch();
+  }
+
+  /** The acting player's snipers crouch (rules' attachTurnEndBuffs), each kneeling once the last action is done (#kneel). */
+  #crouch(): void {
+    for (const unit of attachTurnEndBuffs(this.game, this.game.activePlayer)) {
+      this.ui.log(`${unit.typeName} crouches.`);
+      this.#kneel(unit);
+    }
+  }
+
+  /**
+   * Shows `unit` go down into the crouch it's just been given, as the
+   * original's Equip case does for a buff: its `<EquipAnim>`, Ability, on
+   * the standing puppet, held on its last frame - the buff's
+   * `<BlendAnimFromEquip>` is empty, so nothing follows the clip
+   * (FUN_0043fae0 at 0x43fb55) - until the equip is done,
+   * EQUIP_ACTION_SECONDS on, and its look changes to the crouched one
+   * (FUN_0042ab20). Both cross-fade (#changeLook).
+   */
+  #kneel(unit: Unit): void {
+    const from = this.#animatedPuppets.get(unit.typeName);
+    if (!from) return;
+    const kneelMs = Math.max(this.#animMs, this.#actionDoneMs);
+    this.#crouches.set(unit.id, {
+      kneelMs,
+      downMs: kneelMs + EQUIP_ACTION_SECONDS * 1000,
+      from,
+      kneeling: false,
+    });
+  }
+
+  /**
+   * Starts the cross-fades of a sniper changing its look, as each comes
+   * due: standing up, starting to kneel, and down. All are the 0.15s
+   * (0x519e40) of CLIP_BLEND_SECONDS, at 0x42abaf and 0x43fb5a.
+   *
+   * Standing up plays the crouch's `<UnequipAnim>`, Ability2, on the
+   * standing puppet: taking the buff off notes it on the unit's record
+   * (0x44c6a5), and the action's finish plays it (0x42abf7 ->
+   * FUN_00440010), but not on a unit that's knocked out. Nor here on one
+   * that's kneeling again at once, or whose game has just ended, which goes
+   * straight to its celebration. Nothing follows it in the original, which leaves the sniper on
+   * its last frame; it goes back to rest here, or to its selected loop.
+   */
+  #changeLook(unit: Unit): void {
+    const swap = this.#tierSwaps.get(unit.id);
+    if (swap?.from && this.#animMs >= swap.atMs) {
+      this.#tierSwaps.delete(unit.id);
+      this.#fadeFrom(unit, swap.from, swap.atMs);
+      if (!unit.knockedOut && !this.game.gameOver && !this.#crouched(unit)) {
+        this.#animState.set(unit.id, {
+          name: "Ability2",
+          startMs: swap.atMs,
+          // Dropped at once if it isn't selected (#currentAnim).
+          then: "IdleActive",
+          blend: true,
+          playsOn: true,
+        });
+      }
+    }
+    const crouch = this.#crouches.get(unit.id);
+    if (!crouch) return;
+    if (!crouch.kneeling && this.#animMs >= crouch.kneelMs) {
+      crouch.kneeling = true;
+      // One standing up as it starts to kneel again is fading already.
+      if (this.#clipFades.get(unit.id)?.startMs !== crouch.kneelMs) {
+        this.#fadeFrom(unit, crouch.from, crouch.kneelMs);
+      }
+    }
+    if (this.#animMs >= crouch.downMs) {
+      this.#fadeFrom(unit, crouch.from, crouch.downMs);
+      this.#crouches.delete(unit.id);
+    }
+  }
+
+  /**
+   * Cross-fades `unit` from what it showed on `puppet` just before `atMs`.
+   * One in the middle of a clip (a flinch), which both its puppets have,
+   * plays on: it's mixed with itself.
+   */
+  #fadeFrom(unit: Unit, puppet: AnimatedPuppet, atMs: number): void {
+    const before = this.#currentAnim(unit, puppet, atMs - 1);
+    this.#clipFades.set(unit.id, {
+      name: before.name,
+      t: before.localT,
+      loop: before.loop,
+      startMs: atMs,
+      puppet,
+    });
   }
 
   /** The units enraged right now, taken before an action for #showBloodrage. */
@@ -7613,10 +7941,10 @@ export class GameController {
       isTeleporterSquare(this.game, x, y);
     unit.x = x;
     unit.y = y;
-    // What it carried for this move is used up (see rules' applyMoveVerbose);
-    // its aura goes once it's there (#holdAuras below).
+    // What its move uses up is gone (see rules' applyMoveVerbose); its aura
+    // goes once it's there (#holdAuras below).
     this.#narrateBuffs(
-      consumeBuffs(unit, "onMove").map((buffName): GameEvent => ({
+      consumeMoveBuffs(unit).map((buffName): GameEvent => ({
         type: "buffConsumed",
         unitId: unit.id,
         buffName,
@@ -7692,6 +8020,7 @@ export class GameController {
     // picking it up again.
     this.#deselect();
     this.engine.checkSectionTriggers();
+    this.#finishAction(doneSeconds);
   }
 
   /**
@@ -7702,14 +8031,15 @@ export class GameController {
    * out (DEATH_FADE_SECONDS). A stomp that earned an action point gets
    * TF2's burst and the gem on the wheel (see AP_STOMP_EFFECT,
    * #showApRegen). `actionPrice` is what the action cost, already taken
-   * off the AP.
+   * off the AP. `stomper` is null for a cast's stomps (the inferno's
+   * Vaporize), whose stomper is the power itself, which earns no point.
    */
   #stomp(
     bodies: Unit[],
     x: number,
     y: number,
     delaySeconds: number,
-    stomper: Unit,
+    stomper: Unit | null,
     actionPrice: number,
   ): void {
     if (bodies.length === 0) return;
@@ -7719,7 +8049,7 @@ export class GameController {
       this.#playAnim(unit, "Death", undefined, delaySeconds);
       this.ui.log(`${unit.typeName} is stomped!`);
     }
-    const earnsAp = apForStomp([bodies[0]!], stomper) > 0;
+    const earnsAp = !!stomper && apForStomp([bodies[0]!], stomper) > 0;
     const owner = bodies[0]!.player === this.#me ? this.#civ : this.#enemyCiv;
     void this.#loadAndPushCastEffect(
       earnsAp
@@ -8040,8 +8370,8 @@ export class GameController {
         text: bannerText(
           lookupString(bannerNameKey(attacker.typeName, alt), ""),
         ),
-        x: attacker.x,
-        y: attacker.y,
+        over: { x: attacker.x, y: attacker.y },
+        seconds: BIG_ATTACK_BANNER_SECONDS,
         startMs: this.#animMs,
       });
     }
@@ -8264,6 +8594,7 @@ export class GameController {
 
     this.#deselect();
     this.engine.checkSectionTriggers();
+    this.#finishAction();
   }
 
   /**
@@ -8443,6 +8774,7 @@ export class GameController {
 
     this.#deselect();
     this.engine.checkSectionTriggers();
+    this.#finishAction();
   }
 
   /**
@@ -8511,6 +8843,8 @@ export class GameController {
 
     this.#deselect();
     this.engine.checkSectionTriggers();
+    // Once both are on their new tiles.
+    this.#finishAction(timeline.ally.arrive);
   }
 
   /**
@@ -9528,14 +9862,19 @@ export class GameController {
    * `<Upgrade>` puppet for its tier - upgrade `n - 1` at tier `n`
    * (FUN_00434af0), the tier being #puppetLevel: the wraith's DE-Wraith2..4
    * after one, two and three consumes, a Tribe unit's BloodRage look while
-   * it's enraged. A tier just changed can wait a while (#tierSwaps). The
-   * tiers share every clip and tag, so timing lookups agree whichever one
+   * it's enraged, a TF2 sniper's crouched one. A tier just changed can
+   * wait a while (#tierSwaps, #crouches). The tiers share every clip and tag, so timing lookups agree whichever one
    * answers.
    */
   #unitPuppet(unit: Unit): AnimatedPuppet | undefined {
     const swap = this.#tierSwaps.get(unit.id);
+    const crouch = this.#crouches.get(unit.id);
     const tier =
-      swap && this.#animMs < swap.atMs ? swap.tier : this.#puppetLevel(unit);
+      swap && this.#animMs < swap.atMs
+        ? swap.tier
+        : crouch && this.#animMs < crouch.downMs
+          ? 0
+          : this.#puppetLevel(unit);
     const upgrades = this.#upgradePuppets.get(unit.typeName) ?? [];
     return (
       upgrades[Math.min(tier, upgrades.length) - 1] ??
@@ -9645,6 +9984,23 @@ export class GameController {
     // the healer's own attacks too, but no shipped healer has a
     // RepeatedAttackBonus.
     if (!attack) noteAction(this.game, null);
+    // A unit told to act before its last action, or its crouch, has played
+    // out skips the rest of it.
+    if ("from" in action) {
+      const actor = unitAt(this.game, action.from[0], action.from[1])!;
+      this.#crouches.delete(actor.id);
+      if (this.#tierSwaps.get(actor.id)?.from) this.#tierSwaps.delete(actor.id);
+    }
+    // A crouched sniper keeps its look through the action, even one that
+    // makes it stand - see #finishAction.
+    for (const unit of this.game.units) {
+      if (!this.#crouched(unit)) continue;
+      this.#tierSwaps.set(unit.id, {
+        tier: this.#puppetLevel(unit),
+        atMs: Infinity,
+        from: this.#unitPuppet(unit),
+      });
+    }
   }
 
   #refresh(): void {

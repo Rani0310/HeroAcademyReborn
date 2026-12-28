@@ -22,7 +22,7 @@ import {
   type SignInResult,
 } from "../account.js";
 import { LIVE_ACCOUNTS_SERVER, LOCAL_ACCOUNTS_SERVER } from "../config.js";
-import { breakStorage, clearStorage, mockFetch } from "./test-utils.js";
+import { breakStorage, clearStorage, cutOff, mockFetch } from "./test-utils.js";
 
 const SERVER = "https://auth.example.com";
 const RETURN = "https://play.example.com/signed-in.html";
@@ -599,6 +599,7 @@ test("accessToken: an unreachable or failing server keeps the tokens for another
     () => Promise.reject(new TypeError("Failed to fetch")),
     () => new Response("down", { status: 503 }),
     () => new Response("oops", { status: 500 }),
+    cutOff,
   ]) {
     clearStorage();
     rememberTokens(SIGNED_IN);
@@ -610,6 +611,35 @@ test("accessToken: an unreachable or failing server keeps the tokens for another
     });
     deepEqual(rememberedTokens(), SIGNED_IN);
   }
+  clearStorage();
+});
+
+test("accessToken: a renewal that never ends is given up on after 2 minutes, keeping the tokens for another try", async () => {
+  const limit = new AbortController();
+  const limits: number[] = [];
+  mock.method(AbortSignal, "timeout", (ms: number) => {
+    limits.push(ms);
+    return limit.signal;
+  });
+  clearStorage();
+  rememberTokens(SIGNED_IN);
+  const lost = renewals(
+    () =>
+      new Promise((_, reject) =>
+        limit.signal.addEventListener("abort", () =>
+          reject(limit.signal.reason),
+        ),
+      ),
+    RENEWED,
+  );
+  lost.setTime(SIGNED_IN.expiresAt);
+  const renewing = accessToken(lost.deps);
+  equal(lost.requests[0]!.init.signal, limit.signal);
+  deepEqual(limits, [120_000]);
+  limit.abort();
+  deepEqual(await renewing, { ok: false, reason: "unreachable" });
+  deepEqual(rememberedTokens(), SIGNED_IN);
+  deepEqual(await accessToken(lost.deps), { ok: true, token: "at-2" });
   clearStorage();
 });
 

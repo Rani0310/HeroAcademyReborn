@@ -1,6 +1,10 @@
 import { after, before, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { openDatabase, type Database } from "../database.js";
+import {
+  openDatabase,
+  TRANSACTION_IDLE_LIMIT,
+  type Database,
+} from "../database.js";
 import {
   eventually,
   startTestDatabase,
@@ -72,6 +76,20 @@ describe("openDatabase", () => {
     assert.deepEqual(rows, []);
   });
 
+  it("has the database end a transaction left idle for 10 seconds, and only a transaction", async () => {
+    // PGlite doesn't end one itself; this pins that it's asked for.
+    const asked = "SHOW idle_in_transaction_session_timeout";
+    assert.equal(TRANSACTION_IDLE_LIMIT, "10s");
+    const within = await db.transaction((tx) => tx.query(asked));
+    assert.deepEqual(within.rows, [
+      { idle_in_transaction_session_timeout: "10s" },
+    ]);
+    const after = await db.query(asked);
+    assert.deepEqual(after.rows, [
+      { idle_in_transaction_session_timeout: "0" },
+    ]);
+  });
+
   it("hands each transaction's connection back, even after a failure", async () => {
     // pg's pool holds 10 connections: if a failed transaction kept its
     // connection, the 11th would wait forever.
@@ -97,6 +115,27 @@ describe("a database connection", () => {
     await eventually(() => server.connections() === 0);
     await assert.rejects(db.query("SELECT 1"));
     await server.stop();
+  });
+
+  it("that drops between a transaction's queries is logged, not fatal: the transaction fails, with what went wrong first", async () => {
+    const logged = mock.method(console, "error", () => {});
+    const server = await startTestDatabase();
+    const db = openDatabase(server.url);
+    await assert.rejects(
+      db.transaction(async (tx) => {
+        await tx.query("SELECT 1");
+        await server.stop();
+        await eventually(() => logged.mock.callCount() > 0);
+        throw new Error("what went wrong first");
+      }),
+      /what went wrong first/,
+    );
+    assert.match(
+      String(logged.mock.calls[0].arguments[0]),
+      /Lost a transaction's connection/,
+    );
+    await db.close();
+    logged.mock.restore();
   });
 
   it("that drops while idle is logged, not fatal", async () => {

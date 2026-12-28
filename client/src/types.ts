@@ -82,6 +82,8 @@ export interface PowerupInfo {
   heal: { amount: number; reviveFraction: number } | null;
   /** `<ConsumeType>Use</ConsumeType>`: used up the moment it's applied, never left on the unit (the potion, the charge). */
   consumedOnUse: boolean;
+  /** `<BuffInfo><UpgradesPuppet/>`: a unit carrying it is drawn with the next of its type's `<Upgrade>` puppets (the TF2 sniper's crouch) - see game-controller.ts's #puppetLevel. */
+  upgradesPuppet: boolean;
   /** `<AttackInfo DestroyInventoryClass="...">`: the `itemClass` of gear a hit on a unit destroys (the Pulverizer's "Gear: Armor"), or null. */
   destroysGearClass: string | null;
   /** `<TransferToAllies>`: the share of its blast's damage a power hands to the caster's side (Soul Harvest), or null. */
@@ -95,12 +97,16 @@ export interface PowerupInfo {
   deployCost: number;
   /** `<CanRevive RespawnRevive="">`: a power that sends the caster's units in its blast back to the dock (rules' AreaCastSpec.respawn) - the TF2 respawn token. */
   respawn: boolean;
+  /** `<Vaporize/>`: a power whose blast stomps every body lying in it (rules' AreaCastSpec.vaporize) - the Council's inferno, "destroys knocked-out units". */
+  vaporize: boolean;
   /** The `<BuffInfo>` to equip onto the target unit - gear/buff only, null for a "power". */
   buff: BuffSpec | null;
   power: number;
   aoeRadius: number;
   /** `<BonusRange>`: the box of squares a power's blast reaches on top of `aoeRadius`, as offsets from the square aimed at (see rules' UnitStats.bonusRange) - the dragon's `XMin="-3" XMax="0"`, the three squares before it. All 0 for every other power. */
   bonusRange: BonusRange;
+  /** `<AsymmetricTargeting/>`: cast by player 1, its `bonusRange` and its `<DeployEffect>` are turned round left to right (rules' AreaCastSpec.asymmetricTargeting) - the dragon, which comes from its caster's side. */
+  asymmetricTargeting: boolean;
   damageType: string;
   attack: AttackSpec;
   /** `<EquipAnim>` - the AnimName the target unit plays when this equips onto it, or null. */

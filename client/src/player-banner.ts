@@ -42,16 +42,22 @@ export function fadeTo(fade: Fade, to: number, nowMs: number): Fade {
 }
 
 /**
- * A side's victory pool as a fraction: its units' HP over their max HP
+ * A side's victory pool, added up: the HP its crystals have left
+ * (FUN_004882e0) and the max HP of every one it started with, those off
+ * the board included (FUN_00488330). Both 0 for a side with none.
+ */
+export interface VictoryPool {
+  hp: number;
+  maxHp: number;
+}
+
+/**
+ * A side's victory pool as a fraction: its HP over its max HP
  * (FUN_00429e70). With no pool that's 0 / 0, NaN, as in the original -
  * whose `clampf` then draws the bar full.
  */
-export function poolFraction(
-  pool: readonly { hp: number; maxHp: number }[],
-): number {
-  const hp = pool.reduce((sum, u) => sum + u.hp, 0);
-  const maxHp = pool.reduce((sum, u) => sum + u.maxHp, 0);
-  return hp / maxHp;
+export function poolFraction(pool: VictoryPool): number {
+  return pool.hp / pool.maxHp;
 }
 
 /**
@@ -61,12 +67,11 @@ export function poolFraction(
  * Otherwise how many units the side still has (see unitCount).
  */
 export function bannerNumber(
-  pool: readonly { hp: number; maxHp: number }[],
+  pool: VictoryPool,
   useVictoryHealthPool: boolean,
   units: number,
 ): string {
-  const maxHp = pool.reduce((sum, u) => sum + u.maxHp, 0);
-  if (!useVictoryHealthPool || maxHp <= 0) return String(units);
+  if (!useVictoryHealthPool || pool.maxHp <= 0) return String(units);
   const fraction = poolFraction(pool);
   const percent = Math.trunc(fraction * 100 + 0.5);
   return `${fraction > 0 && percent === 0 ? 1 : percent}%`;

@@ -220,6 +220,12 @@ export const MIGRATIONS: readonly string[] = [
   `ALTER TABLE games DROP CONSTRAINT games_outcome_check,
      ADD CONSTRAINT games_outcome_check
        CHECK (outcome IN ('declined', 'won', 'timed-out', 'cancelled'));`,
+  // 17: a player still to open a game that was won on their opponent's
+  // turn, to see it end (games.ts's takeTurn), as the original's player
+  // records said (notify_own_status_change, iOS 0x2ed5a2); cleared once
+  // they've opened it (seenEnding). Games that ended before this have no
+  // one still to see them.
+  `ALTER TABLE game_players ADD COLUMN notify boolean NOT NULL DEFAULT false;`,
   // 17: what each player has picked on the game's Customize screen, a row
   // once they've picked anything: so far their uniform colours out of
   // PlayerColors.xml, the one they wear at home (in seat 0) and the one

@@ -69,6 +69,7 @@ export async function loadDatabase(
       type: childText(entityEl, "Type") ?? "unit",
       cls: childText(entityEl, "Class") ?? "",
       portrait: childText(entityEl, "Portrait") ?? "",
+      largePortrait: childText(entityEl, "LargePortrait") ?? "",
       hitpoints: childInt(entityEl, "Hitpoints", 0),
       defense: childInt(entityEl, "Defense", 0),
       resist: childInt(entityEl, "Resist", 0),
@@ -103,6 +104,11 @@ export async function loadDatabase(
         childText(entityEl, "DeployToEntityState") === "KnockedOut",
       deploysOnBoard: childText(entityEl, "DeployInfo") === "GameBoard",
       canBeDeployedTo: hasChild(entityEl, "CanBeDeployedTo"),
+      untargettableAtRangeIfAlive:
+        entityEl.querySelector(
+          ':scope > BuffInfo > Effect[type="untargettableAtRangeIfAlive"]',
+        ) !== null,
+      canTargetStealthedUnits: hasChild(entityEl, "CanTargetStealthedUnits"),
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
@@ -125,6 +131,7 @@ export async function loadDatabase(
       canDualWield: hasChild(entityEl, "CanDualWield"),
       ongoing: parseOngoing(entityEl),
       comboCapable: hasChild(entityEl, "ComboCapable"),
+      autoAttach: parseAutoAttach(entityEl, buffs),
     });
   }
   for (const entityEl of children(doc.documentElement, "entity")) {
@@ -163,6 +170,17 @@ function parseBonusRange(entityEl: Element): BonusRange {
     box.yMin = -box.yMax | 0;
   }
   return box;
+}
+
+/** The buff an `<AutoAttach attachProto="...">` gives its unit at its own turn's end (see rules' UnitStats.autoAttach), or null without one. */
+function parseAutoAttach(
+  entityEl: Element,
+  buffs: Map<string, BuffSpec>,
+): BuffSpec | null {
+  const el = entityEl.querySelector(
+    ':scope > AutoAttach[endOfMyTurn="true"][attachProto]',
+  );
+  return el ? (buffs.get(el.getAttribute("attachProto")!) ?? null) : null;
 }
 
 /**
@@ -250,6 +268,7 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     onePerCasterPerUnit: info ? hasChild(info, "OnePerCasterPerUnit") : false,
     onePerCaster: info ? hasChild(info, "OnePerCaster") : false,
     diesWithCaster: info ? hasChild(info, "DiesWithCaster") : false,
+    overrideEquippable: hasChild(entityEl, "OverrideEquippableFlag"),
   };
 }
 
@@ -278,6 +297,7 @@ const STAT_BY_TARGET: Record<string, BuffStatKey> = {
   MaxHitpoints: "maxHitpoints",
   MoveRange: "moveRange",
   Spikes: "spikes",
+  UnmodifiedPower: "unmodifiedPower",
 };
 
 function parseBuffEffects(infoEl: Element): BuffEffect[] {
@@ -333,6 +353,8 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
       return "onAttack";
     case "Move":
       return "onMove";
+    case "ActionOrMoveOrDamage":
+      return "onActionMoveOrDamage";
     default:
       return "never";
   }
@@ -619,6 +641,7 @@ export async function loadPowerups(
         hasChild(entityEl, "ReplaceEquip") || hasChild(entityEl, "MultiEquip"),
       heal: parseItemHeal(entityEl),
       consumedOnUse: !!info && childText(info, "ConsumeType") === "Use",
+      upgradesPuppet: !!info && hasChild(info, "UpgradesPuppet"),
       destroysGearClass:
         entityEl
           .querySelector(":scope > AttackInfo")
@@ -629,6 +652,7 @@ export async function loadPowerups(
         entityEl
           .querySelector(":scope > CanRevive")
           ?.hasAttribute("RespawnRevive") ?? false,
+      vaporize: hasChild(entityEl, "Vaporize"),
       // The very one loadBuffs made of this entity: a buff is the same
       // object wherever it came from (a unit's attack, the dock), so a
       // saved board's buffs, kept by name, are looked up as themselves.
@@ -636,6 +660,7 @@ export async function loadPowerups(
       power: childInt(entityEl, "Power", 0),
       aoeRadius: childInt(entityEl, "AOERadius", 0),
       bonusRange: parseBonusRange(entityEl),
+      asymmetricTargeting: hasChild(entityEl, "AsymmetricTargeting"),
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       equipAnim: childText(entityEl, "EquipAnim"),
@@ -895,6 +920,9 @@ export async function loadSettings(url: string): Promise<GameSettings> {
     // The original's bool parser (0x41d1c0) takes "true" and "false" and
     // leaves anything else at the default, which is on (0x4a87e9).
     useVictoryHealthPool: childText(root, "useVictoryHealthPool") !== "false",
+    // The units forced into an opening rack; the original's default for a
+    // missing tag is 3 too (0x4a87f6).
+    initialUnitWeighting: childInt(root, "initialUnitWeighting", 3),
   };
 }
 

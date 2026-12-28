@@ -31,6 +31,7 @@ import {
 
 const IMPALER_DEATH = "sound/DE-Impaler_Death.mp3";
 const VOIDMONK_DEATH = "sound/DE-VoidMonk_Death.mp3";
+const STOMP = "sound/KO_Player_Stomp.mp3";
 const FALLS: AnimName[] = ["KnockedOut", "KnockedOutIdle"];
 const SINGED: AnimName[] = ["DamagedMagic", "IdleWeak"];
 const PLAYERS = ["archer@4,2"];
@@ -40,7 +41,9 @@ const PLAYERS = ["archer@4,2"];
  * around `tile` that isn't the player's - 280 to a void monk, through its
  * Resist. They're all hit on the same frame, so the damage set plays once
  * (its minTimeBetweenPlays); then a punch for each knockout, and each
- * fallen unit's own death sound.
+ * fallen unit's own death sound. A body an earlier one left in its 3x3
+ * is `vaporized` (the inferno's <Vaporize/>): off the board, with the
+ * stomp's thud as the hit lands.
  */
 function inferno(
   ap: number,
@@ -49,16 +52,21 @@ function inferno(
   clips: Step["clips"],
   deaths: string[],
   flyouts: string[],
+  vaporized: string[] = [],
 ): Step {
   return {
     ...step(ap, {
-      units,
+      units: {
+        ...units,
+        ...Object.fromEntries(vaporized.map((u) => [u, { removed: true }])),
+      },
       clips,
       sounds: [
         INFERNO_PICKED_UP,
         INFERNO_CAST,
         DAMAGE,
         ...deaths.map(() => KO_PUNCH),
+        ...vaporized.map(() => STOMP),
         ...deaths,
       ],
       flyouts,
@@ -186,7 +194,10 @@ const MIDDLE_FIRST = inferno(
   ],
 );
 
-/** At 4,3 after infernos at 2,2 and 4,2: the four the second singed fall. */
+/**
+ * At 4,3 after infernos at 2,2 and 4,2: the four the second singed fall,
+ * and the void monk's body it left at 3,2 is vaporized.
+ */
 const AT_4_3 = inferno(
   2,
   [4, 8],
@@ -209,6 +220,7 @@ const AT_4_3 = inferno(
     "50 over impaler@5,2",
     "120 over voidmonk@5,3",
   ],
+  ["voidmonk@3,2"],
 );
 
 /**
@@ -275,29 +287,38 @@ function eastBurns(ap: number, koCount: [number, number]): Step {
 
 /**
  * The last inferno, at 7,3 or 8,3, after one at 5,3 took impaler@6,3 and
- * the arrow left the void monk on 280: both in the blast fall.
+ * the arrow left the void monk on 280: both in the blast fall. At 7,3 the
+ * impaler's body at 6,3 is in it too, and `vaporized`.
  */
-const EAST_LAST_TWO = winning(
-  inferno(
-    0,
-    [9, 11],
-    {
-      "voidmonk@7,2": { hp: [280, 0], knockedOut: true },
-      "impaler@8,4": { hp: [200, 0], knockedOut: true },
-    },
-    { "voidmonk@7,2": FALLS, "impaler@8,4": FALLS },
-    [IMPALER_DEATH, VOIDMONK_DEATH],
-    ["280 over voidmonk@7,2", "200 over impaler@8,4"],
-  ),
-  PLAYERS,
-);
+function eastLastTwo(vaporized: string[]): Step {
+  return winning(
+    inferno(
+      0,
+      [9, 11],
+      {
+        "voidmonk@7,2": { hp: [280, 0], knockedOut: true },
+        "impaler@8,4": { hp: [200, 0], knockedOut: true },
+      },
+      { "voidmonk@7,2": FALLS, "impaler@8,4": FALLS },
+      [IMPALER_DEATH, VOIDMONK_DEATH],
+      ["280 over voidmonk@7,2", "200 over impaler@8,4"],
+      vaporized,
+    ),
+    PLAYERS,
+  );
+}
 
 /**
  * However the board was won: one inferno is left on the dock, unused, and
- * the archer cheers over all eleven, the `falling` ones still going down
- * when it starts (see downed()); the card goes on to Switcheroo (085).
+ * the archer cheers over all eleven but the `vaporized`, the `falling` ones
+ * still going down when it starts (see downed()); the card goes on to
+ * Switcheroo (085).
  */
-async function endsInWin(board: Board, falling: string[] = []): Promise<void> {
+async function endsInWin(
+  board: Board,
+  vaporized: string[],
+  falling: string[] = [],
+): Promise<void> {
   deepEqual(board.game.rack, [null, null, null, null, "inferno", null]);
   await endsInVictory(
     board,
@@ -317,7 +338,7 @@ async function endsInWin(board: Board, falling: string[] = []): Promise<void> {
           "impaler@6,3",
           "voidmonk@7,2",
           "impaler@8,4",
-        ],
+        ].filter((u) => !vaporized.includes(u)),
         falling,
       ),
     },
@@ -396,7 +417,7 @@ describe("challenge084 Firestorm", () => {
         await board.act("archer@4,2 attacks voidmonk@7,2"),
         winning(arrow(0, [10, 11], [320, 0]), PLAYERS),
       );
-      await endsInWin(board, ["voidmonk@7,2"]);
+      await endsInWin(board, ["voidmonk@3,2"], ["voidmonk@7,2"]);
     }));
 
   // Every other way to win the search found (see the top of expected.ts).
@@ -437,7 +458,7 @@ describe("challenge084 Firestorm", () => {
             PLAYERS,
           ),
         );
-        await endsInWin(board);
+        await endsInWin(board, ["voidmonk@3,2"]);
       }));
 
     it("the third inferno at 5,3, taking impaler@6,3 too, then the arrow and an inferno at 7,3", () =>
@@ -450,8 +471,11 @@ describe("challenge084 Firestorm", () => {
           await board.act("archer@4,2 attacks voidmonk@7,2"),
           arrow(1, [9, 9], [600, 280]),
         );
-        deepEqual(await board.act("inferno at 7,3"), EAST_LAST_TWO);
-        await endsInWin(board);
+        deepEqual(
+          await board.act("inferno at 7,3"),
+          eastLastTwo(["impaler@6,3"]),
+        );
+        await endsInWin(board, ["impaler@6,3"]);
       }));
 
     it("the same, the last inferno at 8,3: the void monk and impaler@8,4 are still both in the blast", () =>
@@ -464,8 +488,9 @@ describe("challenge084 Firestorm", () => {
           await board.act("archer@4,2 attacks voidmonk@7,2"),
           arrow(1, [9, 9], [600, 280]),
         );
-        deepEqual(await board.act("inferno at 8,3"), EAST_LAST_TWO);
-        await endsInWin(board);
+        // 8,3's 3x3 stops short of impaler@6,3's body.
+        deepEqual(await board.act("inferno at 8,3"), eastLastTwo([]));
+        await endsInWin(board, []);
       }));
 
     it("the inferno at 2,2 last: the middle and east burn first, and the arrow finishes the void monk on the way", () =>
@@ -535,11 +560,13 @@ describe("challenge084 Firestorm", () => {
                 "200 over voidmonk@2,3",
                 "50 over impaler@3,1",
               ],
+              // The void monk the inferno at 4,3 left at 3,2.
+              ["voidmonk@3,2"],
             ),
             PLAYERS,
           ),
         );
-        await endsInWin(board);
+        await endsInWin(board, ["voidmonk@3,2"]);
       }));
 
     it("the inferno at 2,2 last, after one at 5,3: the inferno at 7,3 only has the void monk and impaler@8,4 left", () =>
@@ -559,6 +586,8 @@ describe("challenge084 Firestorm", () => {
             { "voidmonk@7,2": SINGED, "impaler@8,4": FALLS },
             [IMPALER_DEATH],
             ["280 over voidmonk@7,2", "200 over impaler@8,4"],
+            // The impaler the inferno at 5,3 left at 6,3.
+            ["impaler@6,3"],
           ),
         );
         deepEqual(
@@ -595,7 +624,7 @@ describe("challenge084 Firestorm", () => {
             PLAYERS,
           ),
         );
-        await endsInWin(board);
+        await endsInWin(board, ["impaler@6,3"]);
       }));
   });
 });

@@ -31,6 +31,7 @@ afterEach(() => restore?.());
 const DB = `<database>
   <entity name="knight">
     <Type>unit</Type><Class>melee</Class><Portrait>UI/Avatars/Knight_v1.jpg</Portrait>
+    <LargePortrait>UI/HUM-RaceStats_Knight-hd.png</LargePortrait>
     <Hitpoints>240</Hitpoints><Defense>20</Defense><Resist>10</Resist><Power>200</Power>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
     <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><MaxCharge>3</MaxCharge><DeployCost>0</DeployCost><DamageType>magical</DamageType><ActionCost>2</ActionCost>
@@ -159,6 +160,7 @@ const DB = `<database>
       <MoveType>Direct</MoveType>
       <Speed>200.0</Speed>
     </ProjectileInfoBig>
+    <CanTargetStealthedUnits/>
   </entity>
 
   <entity name="chainlike">
@@ -196,7 +198,7 @@ const DB = `<database>
   <entity name="b_dmg"><Type>buff</Type><BuffInfo><ConsumeType>Damaged</ConsumeType></BuffInfo></entity>
   <entity name="b_dmgp"><Type>buff</Type><BuffInfo><ConsumeType>DamagedPhysical</ConsumeType></BuffInfo></entity>
   <entity name="bloodrageBuff"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType><ConsumesAllOthers/></BuffInfo></entity>
-  <entity name="comboDebuff"><Type>buff</Type><BuffInfo><Effect type="Combo"/><ConsumeType>EndOfTurn</ConsumeType><OnePerCasterPerUnit/></BuffInfo></entity>
+  <entity name="comboDebuff"><Type>buff</Type><BuffInfo><Effect type="Combo"/><ConsumeType>EndOfTurn</ConsumeType><OnePerCasterPerUnit/></BuffInfo><OverrideEquippableFlag/></entity>
   <entity name="armorlike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect></BuffInfo></entity>
   <entity name="monklike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">0.75</Effect><OnePerCaster/></BuffInfo></entity>
   <entity name="shieldlike"><Type>buff</Type><BuffInfo><Effect type="barrier">1</Effect><ConsumeType>Triggered</ConsumeType><OnePerCaster/><DiesWithCaster/></BuffInfo></entity>
@@ -224,6 +226,7 @@ const DB = `<database>
     <DeployInfo>GameBoard</DeployInfo>
     <DeployEffect>Effects/FX-Inferno</DeployEffect>
     <AttackInfo knockback="2"><AttachProto>poison</AttachProto></AttackInfo>
+    <Vaporize/>
   </entity>
 
   <entity name="dragonlike">
@@ -233,6 +236,7 @@ const DB = `<database>
     <AOERadius>0</AOERadius>
     <BonusRange XMin="-3" XMax="0" Y="0"/>
     <DeployInfo>GameBoard</DeployInfo>
+    <AsymmetricTargeting/>
   </entity>
 
   <entity name="shatter">
@@ -310,6 +314,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    overrideEquippable: false,
   });
   deepEqual(buffs.get("poison"), {
     name: "poison",
@@ -329,6 +334,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    overrideEquippable: false,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -341,6 +347,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    overrideEquippable: false,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -378,6 +385,10 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
   // <DiesWithCaster/>: the engineer's shield, and only where it's written.
   equal(buffs.get("shieldlike")!.diesWithCaster, true);
   equal(buffs.get("monklike")!.diesWithCaster, false);
+  // <OverrideEquippableFlag/>, outside the <BuffInfo>: the combo debuff can
+  // go on a crystal, the Monk's can't.
+  equal(buffs.get("comboDebuff")!.overrideEquippable, true);
+  equal(buffs.get("monklike")!.overrideEquippable, false);
   // Gear's max HP: armor's MaxHitpoints x1.1.
   deepEqual(buffs.get("armorlike")!.effects, [
     { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 1.1 },
@@ -447,6 +458,40 @@ test("loadDatabase: a <BonusRange> box - XMin/XMax/YMin/YMax, then X and Y as -n
   equal(db.get("plain")!.vaporize, false);
 });
 
+test("the TF2 sniper's crouch: <AutoAttach> gives its unit the buff itself, at its own turn's end only, and <UpgradesPuppet/> marks the buff that changes its look", async () => {
+  restore = mockFetch({
+    "db.xml": `<database>
+      <entity name="snipe"><Type>buff</Type><BuffInfo>
+        <Effect type="modifyStat" target="UnmodifiedPower" relativity="absolute">250</Effect>
+        <UpgradesPuppet/><ConsumeType>ActionOrMoveOrDamage</ConsumeType>
+      </BuffInfo></entity>
+      <entity name="plainbuff"><Type>buff</Type><BuffInfo/></entity>
+      <entity name="spell"><Type>power</Type></entity>
+      <entity name="sniper"><AutoAttach attachProto="snipe" endOfMyTurn="true" endOfOpponentTurn="false"/></entity>
+      <entity name="theirs"><AutoAttach attachProto="snipe" endOfMyTurn="false" endOfOpponentTurn="true"/></entity>
+      <entity name="lost"><AutoAttach attachProto="nothing" endOfMyTurn="true"/></entity>
+      <entity name="plain"/>
+    </database>`,
+  });
+  const buffs = await loadBuffs("db.xml");
+  const snipe = buffs.get("snipe")!;
+  deepEqual(snipe.effects, [
+    { kind: "modifyStat", stat: "unmodifiedPower", mode: "add", value: 250 },
+  ]);
+  equal(snipe.consume, "onActionMoveOrDamage");
+
+  const db = await loadDatabase("db.xml", buffs);
+  equal(db.get("sniper")!.autoAttach, snipe);
+  equal(db.get("theirs")!.autoAttach, null);
+  equal(db.get("lost")!.autoAttach, null);
+  equal(db.get("plain")!.autoAttach, null);
+
+  const powerups = await loadPowerups("db.xml", buffs);
+  equal(powerups.get("snipe")!.upgradesPuppet, true);
+  equal(powerups.get("plainbuff")!.upgradesPuppet, false);
+  equal(powerups.get("spell")!.upgradesPuppet, false);
+});
+
 test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks", async () => {
   restore = mockFetch({ "db.xml": DB });
   const buffs = await loadBuffs("db.xml");
@@ -456,6 +501,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(knight.type, "unit");
   equal(knight.cls, "melee");
   equal(knight.portrait, "UI/Avatars/Knight_v1.jpg");
+  equal(knight.largePortrait, "UI/HUM-RaceStats_Knight-hd.png");
   equal(knight.hitpoints, 240);
   equal(knight.minRange, 2);
   equal(knight.premiumBonus, 1.2);
@@ -601,15 +647,21 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       onePerCasterPerUnit: false,
       onePerCaster: false,
       diesWithCaster: false,
+      overrideEquippable: false,
     },
     range: 1,
   });
   equal(db.get("spylike")!.aura!.range, 0);
+  // The cloak in a unit's own <BuffInfo>, and the pyro's tag to see past
+  // it.
+  equal(db.get("spylike")!.untargettableAtRangeIfAlive, true);
+  equal(db.get("pyrolike")!.canTargetStealthedUnits, true);
 
   const bare = db.get("bare")!;
   equal(bare.type, "unit"); // <Type> missing -> fallback
   equal(bare.cls, ""); // <Class> missing -> fallback
   equal(bare.portrait, ""); // <Portrait> missing -> none
+  equal(bare.largePortrait, ""); // <LargePortrait> missing -> none
   equal(bare.damageType, "physical"); // <DamageType> missing -> fallback
   equal(bare.minRange, 1); // childInt fallback
   equal(bare.premiumBonus, 1); // <PremiumBonus> missing -> x1
@@ -649,6 +701,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("wraithlike")!.deploysOntoBodies, true);
   equal(bare.deploysOnBoard, false);
   equal(bare.canBeDeployedTo, false);
+  equal(bare.untargettableAtRangeIfAlive, false);
+  equal(bare.canTargetStealthedUnits, false);
   equal(db.get("phantomlike")!.canBeDeployedTo, true);
   equal(db.get("wraithlike")!.deploysOnBoard, false);
   equal(db.get("bamboolike")!.deploysOnBoard, true);
@@ -729,6 +783,9 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   const dragon = powerups.get("dragonlike")!;
   deepEqual(dragon.bonusRange, { xMin: -3, xMax: 0, yMin: 0, yMax: 0 });
   equal(dragon.attack.aoeDamageConservation, 0.75);
+  // It comes from its caster's side; no other power does.
+  equal(dragon.asymmetricTargeting, true);
+  equal(powerups.get("harvestlike")!.asymmetricTargeting, false);
 
   const shatter = powerups.get("shatter")!;
   equal(shatter.kind, "power");
@@ -781,6 +838,11 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   );
   deepEqual([inferno.deployCost, inferno.respawn], [1, false]);
   equal(powerups.get("harvestlike")!.respawn, false);
+  // <Vaporize/>: the inferno's blast stomps the bodies in it; the dragon's doesn't.
+  deepEqual(
+    [inferno.vaporize, powerups.get("dragonlike")!.vaporize],
+    [true, false],
+  );
   const stackable = powerups.get("stackable")!;
   equal(stackable.deployTargetState, "any");
   equal(stackable.equipsOverExisting, true);
@@ -813,6 +875,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    overrideEquippable: false,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some
@@ -854,6 +917,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
       <premiumTile type="Power"><amount>100</amount></premiumTile>
       <premiumTile type="Speed"><amount>2</amount></premiumTile>
       <useVictoryHealthPool>false</useVictoryHealthPool>
+      <initialUnitWeighting>2</initialUnitWeighting>
     </settings>`,
   });
   deepEqual(await loadSettings("s.xml"), {
@@ -864,6 +928,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
     knockoutDeathThreshold: 2,
     premiumTileAmounts: { power: 100, speed: 2 },
     useVictoryHealthPool: false,
+    initialUnitWeighting: 2,
   });
 });
 
@@ -878,6 +943,8 @@ test("loadSettings: falls back to defaults when the file is bare", async () => {
     premiumTileAmounts: {},
     // The original's default for a missing tag (0x4a87e9).
     useVictoryHealthPool: true,
+    // The original's default for a missing tag (0x4a87f6).
+    initialUnitWeighting: 3,
   });
 });
 

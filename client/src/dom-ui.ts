@@ -49,6 +49,42 @@ export const SUBMIT_MESSAGE_SIZE = 72;
 export const SUBMIT_MESSAGE_MIN_SIZE = 32;
 const SUBMIT_MESSAGE_FONT = `${SUBMIT_MESSAGE_SIZE}px "Blambot Heavy"`;
 
+/** One of the in-game menu's buttons - see DomUI's showGameMenu. */
+export interface GameMenuButton {
+  label: string;
+  /** Its press, handed a way to change its label (Sound's, as it turns sound on or off). */
+  press(relabel: (label: string) => void): void;
+}
+
+/** A player's reinforcements list, as the board asks for it - see DomUI's showReinforcements. */
+export interface ReinforcementsList {
+  title: string;
+  /** Each tile's picture, in order, and what it's of. */
+  tiles: { src: string; name: string }[];
+  /** Whether the pictures face the other way: the right-hand side's do. */
+  mirrored: boolean;
+  /** Its X's press. */
+  close(): void;
+}
+
+/** How long the reinforcements list stays, told to go: its shrink and fade are done by then (0x4a5260's CCDelayTime). */
+export const REINFORCEMENTS_CLOSE_MS = 200;
+/** Its title at full size, and the smallest it shrinks to, in -hd pixels: 16 and 12 points (0x4a4b55, 0x4a4b3f). */
+export const REINFORCEMENTS_TITLE_SIZE = 32;
+export const REINFORCEMENTS_TITLE_MIN_SIZE = 24;
+/** The font's ascent and descent, as fractions of its size: BlambotFXProLightBB's own. */
+const REINFORCEMENTS_FONT_ASCENT = 0.75;
+const REINFORCEMENTS_FONT_DESCENT = 0.25;
+const REINFORCEMENTS_TITLE_FONT = `${REINFORCEMENTS_TITLE_SIZE}px "BlambotFXProLightBB"`;
+
+/** How long the in-game menu takes to fade in, and out: the original's 0.15s CCFadeIn and CCFadeOut (iOS 0x194fe8, 0x195bc2). */
+export const GAME_MENU_FADE_MS = 150;
+/** Its labels at full size, in -hd pixels: 26 points (0x1953ee). */
+export const GAME_MENU_LABEL_SIZE = 52;
+/** The smallest they shrink to: 10 points (0x19543a). */
+export const GAME_MENU_LABEL_MIN_SIZE = 20;
+const GAME_MENU_LABEL_FONT = `${GAME_MENU_LABEL_SIZE}px "Blambot Heavy"`;
+
 /**
  * The DOM-backed implementation of {@link PuzzleUI}.
  *
@@ -65,6 +101,8 @@ export class DomUI implements PuzzleUI {
   /** The row of buttons a finished challenge offers - see showEndingChoices. */
   endingChoices: HTMLElement;
   readonly #root: ParentNode;
+  /** The in-game menu's fade out, while Close's is under way. */
+  #gameMenuClosing: ReturnType<typeof setTimeout> | undefined;
 
   /**
    * @param root what the board's interface is in: the app's board screen,
@@ -156,6 +194,100 @@ export class DomUI implements PuzzleUI {
   }
 
   /**
+   * Shows the board's in-game menu (index.html's #game-menu, which only
+   * the app's board screen has): a button for each of `buttons`, in
+   * order, each label shrinking to fit its box as the original's does,
+   * from 26 points down to 10, measured once the font is in. A press runs
+   * the button's own `press`; the menu stays up until closeGameMenu. It
+   * fades in as it opens (index.html), as the original's does.
+   *
+   * @returns whether there was a menu to show: a dev rig's page has none
+   */
+  showGameMenu(buttons: GameMenuButton[]): boolean {
+    const menu = this.#root.querySelector<HTMLElement>("#game-menu");
+    if (!menu) return false;
+    const template = mustGetElement(
+      "game-menu-button-template",
+      this.#root,
+    ) as HTMLTemplateElement;
+    // Opened again while Close's fade is still going: that fade's over.
+    clearTimeout(this.#gameMenuClosing);
+    menu.querySelector(".game-menu-buttons")!.replaceChildren(
+      ...buttons.map((entry) => {
+        const button = template.content.firstElementChild!.cloneNode(
+          true,
+        ) as HTMLButtonElement;
+        const box = button.querySelector<HTMLElement>(".game-menu-label")!;
+        const text = button.querySelector<HTMLElement>(".game-menu-text")!;
+        const relabel = (label: string) => {
+          text.textContent = label;
+          fitGameMenuLabel(box, text);
+        };
+        relabel(entry.label);
+        button.addEventListener("click", () => entry.press(relabel));
+        return button;
+      }),
+    );
+    menu.classList.remove("closing");
+    menu.classList.add("visible");
+    return true;
+  }
+
+  /**
+   * Takes the in-game menu away: faded out over GAME_MENU_FADE_MS, as the
+   * original's Close takes it (0x195bb8: a CCFadeOut, then it's removed),
+   * or at once, as its Rematch does (0x1fdc64 before anything else).
+   * Only once showGameMenu has put it up.
+   */
+  closeGameMenu(fade: boolean): void {
+    const menu = mustGetElement("game-menu", this.#root);
+    clearTimeout(this.#gameMenuClosing);
+    const hide = () => menu.classList.remove("visible", "closing");
+    if (!fade) {
+      hide();
+      return;
+    }
+    menu.classList.add("closing");
+    this.#gameMenuClosing = setTimeout(hide, GAME_MENU_FADE_MS);
+  }
+
+  /**
+   * Shows a player's reinforcements list (index.html's #reinforcements,
+   * which only the app's board screen has): the title, shrinking to fit
+   * its box, a picture for each tile, and an X, whose press is `close`'s.
+   * It takes every press on the board while it's up.
+   */
+  showReinforcements(list: ReinforcementsList): void {
+    const box = mustGetElement("reinforcements", this.#root);
+    const title = box.querySelector<HTMLElement>(".reinforcements-title")!;
+    const text = title.querySelector<HTMLElement>("span")!;
+    text.textContent = list.title;
+    box.querySelector(".reinforcements-tiles")!.replaceChildren(
+      ...list.tiles.map(({ src, name }) => {
+        const picture = document.createElement("img");
+        picture.src = src;
+        picture.alt = name;
+        return picture;
+      }),
+    );
+    box.classList.toggle("mirrored", list.mirrored);
+    box.querySelector<HTMLElement>(".reinforcements-close")!.onclick = () =>
+      list.close();
+    box.classList.add("visible");
+    fitReinforcementsTitle(title, text);
+  }
+
+  /** Takes the reinforcements list away: shrinking and fading, then gone after REINFORCEMENTS_CLOSE_MS. */
+  hideReinforcements(): void {
+    const box = mustGetElement("reinforcements", this.#root);
+    box.classList.add("closing");
+    setTimeout(
+      () => box.classList.remove("visible", "closing"),
+      REINFORCEMENTS_CLOSE_MS,
+    );
+  }
+
+  /**
    * Shows one of the puzzle script's notes over the board - see
    * DialogOptions for the two shapes the shipped puzzles use. The board
    * underneath is never dimmed and never blocked: these are coaching
@@ -206,4 +338,53 @@ export class DomUI implements PuzzleUI {
 function bubbleClass(background: string | null): string {
   if (!background) return "";
   return `bubble-${background.replace(/\.[^.]*$/, "")}`;
+}
+
+/**
+ * Shrinks an in-game menu label (`text`) to fit its box, as the original's
+ * label shrinks (its CCLabelTTF given 26 points and a 10-point floor):
+ * full size again first, then, once the font is in, by as much as its
+ * width overruns the box's, never below GAME_MENU_LABEL_MIN_SIZE.
+ */
+function fitGameMenuLabel(box: HTMLElement, text: HTMLElement): void {
+  text.style.removeProperty("--label-size");
+  void document.fonts.load(GAME_MENU_LABEL_FONT).then(() => {
+    const scale =
+      box.getBoundingClientRect().width / text.getBoundingClientRect().width;
+    if (scale < 1) {
+      text.style.setProperty(
+        "--label-size",
+        String(
+          Math.max(GAME_MENU_LABEL_SIZE * scale, GAME_MENU_LABEL_MIN_SIZE),
+        ),
+      );
+    }
+  });
+}
+
+/**
+ * Sizes the reinforcements list's title (`text`) to its box, once the font
+ * is in, by the iOS build's label fit (see unit-bio.ts's fitBioFontSize):
+ * down from full size a pixel at a time, never below
+ * REINFORCEMENTS_TITLE_MIN_SIZE, until its lines - wrapped to the box's
+ * width by the page - are no taller than it. A line's height is the font's
+ * ascent and descent, each rounded up. The box is measured rather than
+ * its size assumed, for how large the board's shown.
+ */
+function fitReinforcementsTitle(title: HTMLElement, text: HTMLElement): void {
+  void document.fonts.load(REINFORCEMENTS_TITLE_FONT).then(() => {
+    const room = title.offsetHeight;
+    for (
+      let size = REINFORCEMENTS_TITLE_SIZE;
+      size >= REINFORCEMENTS_TITLE_MIN_SIZE;
+      size--
+    ) {
+      const line =
+        Math.ceil(size * REINFORCEMENTS_FONT_ASCENT) +
+        Math.ceil(size * REINFORCEMENTS_FONT_DESCENT);
+      title.style.setProperty("--title-size", String(size));
+      title.style.setProperty("--title-line", String(line));
+      if (text.offsetHeight <= room) return;
+    }
+  });
 }

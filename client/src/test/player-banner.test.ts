@@ -52,18 +52,13 @@ test("fadeTo: a new fade starts from wherever the last one had got to, and keeps
 });
 
 test("poolFraction: the pool's HP over its max HP, and NaN with no pool at all", () => {
-  equal(
-    poolFraction([
-      { hp: 500, maxHp: 1000 },
-      { hp: 1000, maxHp: 1000 },
-    ]),
-    0.75,
-  );
-  ok(Number.isNaN(poolFraction([])));
+  equal(poolFraction({ hp: 1500, maxHp: 2000 }), 0.75);
+  equal(poolFraction({ hp: 0, maxHp: 2000 }), 0);
+  ok(Number.isNaN(poolFraction({ hp: 0, maxHp: 0 })));
 });
 
 test("bannerNumber: the pool as a percentage, rounded half up", () => {
-  const pool = (hp: number) => [{ hp, maxHp: 1000 }];
+  const pool = (hp: number) => ({ hp, maxHp: 1000 });
   equal(bannerNumber(pool(1000), true, 7), "100%");
   equal(bannerNumber(pool(750), true, 7), "75%");
   equal(bannerNumber(pool(125), true, 7), "13%");
@@ -72,13 +67,12 @@ test("bannerNumber: the pool as a percentage, rounded half up", () => {
 });
 
 test("bannerNumber: anything left in the pool shows at least 1%", () => {
-  equal(bannerNumber([{ hp: 4, maxHp: 1000 }], true, 7), "1%");
+  equal(bannerNumber({ hp: 4, maxHp: 1000 }, true, 7), "1%");
 });
 
 test("bannerNumber: no pool, or the pool switched off, shows the unit count", () => {
-  equal(bannerNumber([], true, 7), "7");
-  equal(bannerNumber([{ hp: 0, maxHp: 0 }], true, 3), "3");
-  equal(bannerNumber([{ hp: 500, maxHp: 1000 }], false, 4), "4");
+  equal(bannerNumber({ hp: 0, maxHp: 0 }, true, 3), "3");
+  equal(bannerNumber({ hp: 500, maxHp: 1000 }, false, 4), "4");
 });
 
 test("unitCount: the player's standing heroes on the board, plus every hero tile held", () => {

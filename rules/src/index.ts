@@ -38,7 +38,9 @@ export {
   effectiveStat,
   barrierCharges,
   consumeBuffs,
+  consumeMoveBuffs,
   dropEndOfTurnBuffs,
+  attachTurnEndBuffs,
   attachBuff,
   equipGear,
   assaultSquareCount,
@@ -105,7 +107,9 @@ export {
 } from "./soul-leech.js";
 export type { Rng, DeckDraw, Rack } from "./deck.js";
 export {
+  OPENING_RACK_SKIPPED,
   buildDeck,
+  dealOpeningRack,
   drawTile,
   makeRng,
   refillHand,

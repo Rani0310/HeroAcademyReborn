@@ -32,9 +32,17 @@ import type {
   LastTurn,
 } from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
+import type { GameMenuButton } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
-import { loadSoundSets, playSound, preloadSounds } from "./sound.js";
+import { reinforcements } from "./reinforcements.js";
+import {
+  loadSoundSets,
+  playSound,
+  preloadSounds,
+  setSoundOn,
+  soundOn,
+} from "./sound.js";
 import { resolveEnding } from "./ending.js";
 import type { EndingChoice } from "./ending.js";
 import { lookupString } from "./strings.js";
@@ -85,11 +93,31 @@ export const SUBMIT_SOUNDS = {
  * Generic_Push_Button.mp3 (0x47bc7f, 0x47aa47).
  */
 export const PUSH_BUTTON_SOUND = "sound/Generic_Push_Button.mp3";
+/**
+ * The reinforcements list's sounds: the player card's button that opens
+ * it, and its own X (0x488f2c, 0x4a4a60).
+ */
+export const REINFORCEMENTS_SOUNDS = {
+  open: "sound/UI_Game_UI_Select_Generic.mp3",
+  close: "sound/UI_PlayerCard_Dismiss.mp3",
+};
+/** How long an avatar is held before its player's reinforcements list opens: the same button class as the wheel's, and the same 0.6s (0x429338; iOS 0xfb1da). */
+export const AVATAR_LONG_PRESS_MS = 600;
 /** What the buttons along the top with nothing behind them yet say. */
-export const HUD_NOT_BUILT: Record<Exclude<HudButton, "back">, string> = {
-  settings: "In-game settings aren't built yet.",
+export const HUD_NOT_BUILT: Record<
+  Exclude<HudButton, "back" | "settings">,
+  string
+> = {
   help: "Help isn't built yet.",
   chat: "Chat isn't built yet.",
+};
+/** What the in-game menu's buttons with nothing behind them yet say - see startGame's openGameMenu. */
+export const GAME_MENU_NOT_BUILT = {
+  replay: "Replay isn't built yet.",
+  resign: "Resigning isn't built yet.",
+  delete: "Deleting a game isn't built yet.",
+  training: "Training isn't built yet.",
+  partialUndo: "Partial Undo isn't built yet.",
 };
 /** A PointerEvent's `buttons` bit for the right mouse button. */
 const RIGHT_BUTTON = 2;
@@ -183,8 +211,8 @@ export interface RunningGame {
   hidden(): void;
   /**
    * The player's games have changed (one came onto their turn, say): a
-   * board on the opponent's turn with no Next Game up asks again whether
-   * there's one to go to (GameOptions.nextGame).
+   * board on the opponent's turn asks again whether there's a next one to
+   * go to (GameOptions.nextGame), and Next Game goes up or down with it.
    */
   gamesChanged(): void;
 }
@@ -253,6 +281,12 @@ export interface GameOptions {
   turnNumber?: number;
   opponentHolding?: boolean;
   /**
+   * An online game's: the opponent's tiles still to play, rack and deck
+   * together, for the list their avatar opens. The player's own are the
+   * board's.
+   */
+  opponentTiles?: readonly string[];
+  /**
    * An online game's Next Game: asked, whenever the board goes to the
    * opponent's turn (opened on it, or once a turn's sent), whether there's
    * a game of the player's on their own turn to go to - answering with
@@ -309,7 +343,8 @@ export async function startGame(
   Controller: typeof GameController,
   options: GameOptions = {},
 ): Promise<RunningGame> {
-  const { screen, matchBoard } = options;
+  const { screen, matchBoard, opponentTiles = [] } = options;
+  const { rack, deck } = options.tiles ?? { rack: [], deck: [] };
   const root = screen?.element ?? document;
   const ui = new DomUI(root);
   const canvas = mustGetElement("board", root) as HTMLCanvasElement;
@@ -388,7 +423,11 @@ export async function startGame(
       PUSH_BUTTON_SOUND,
       ...Object.values(ENDING_CHOICE_SOUNDS),
       ...(options.submit
-        ? [SUBMIT_PRESS_SOUND, ...Object.values(SUBMIT_SOUNDS)]
+        ? [
+            SUBMIT_PRESS_SOUND,
+            ...Object.values(SUBMIT_SOUNDS),
+            ...Object.values(REINFORCEMENTS_SOUNDS),
+          ]
         : []),
     ]),
     Promise.all(ENDING_CARD_ART.map(loadTexture)),
@@ -465,6 +504,15 @@ export async function startGame(
     done: boolean;
   } | null = null;
 
+  // A press that began on a player's avatar, on an online game's banners:
+  // held AVATAR_LONG_PRESS_MS it opens their reinforcements list, as the
+  // original's does. `done` as for the wheel's.
+  let avatarPress: {
+    side: number;
+    timer: ReturnType<typeof setTimeout>;
+    done: boolean;
+  } | null = null;
+
   // Which of the buttons along the top the press in progress began on, if
   // any. Like any button, it only fires if the pointer is still on it at
   // release, and sliding off cancels it (and un-presses the art).
@@ -485,16 +533,115 @@ export async function startGame(
   /**
    * Asks the app whether there's a game of the player's on their own turn
    * to go to (options.nextGame), and puts Next Game up in Submit's place
-   * if there is.
+   * if there is, or takes it down if there isn't (any more).
    */
   const askForNextGame = () => {
     void options.nextGame?.().then((open) => {
-      if (stopped || !open) return;
-      openNextGame = open;
-      game.setNextGame(true);
+      if (stopped) return;
+      // Kept if there's none now, for a press on it already under way.
+      openNextGame = open ?? openNextGame;
+      game.setNextGame(open !== null);
     });
   };
   const submit = options.submit;
+  // Whether an online game is over: opened finished, or ended by a turn
+  // sent from this board.
+  let matchOver = options.ending !== undefined;
+
+  /**
+   * The Settings button's menu, the original's SettingsLayer (iOS
+   * 0x1947cc, re/README.md "The in-game menu"), made afresh each time it
+   * opens. An online game's starts with Replay - "Replay (Resets
+   * Actions)" once the turn has something to undo - then Resign while the
+   * game's going, or Delete and Rematch once it's over; every board's
+   * then has Training, Sound, Partial Undo and Close. A challenge has no
+   * Replay, Resign, Delete or Rematch, the user's choice (2026-12-22):
+   * the original's own test, wanting an online game, would give it
+   * Delete and Rematch. Each press sounds Generic_Push_Button. Sound,
+   * Rematch and Close work; the rest say they aren't built yet, and
+   * leave the menu up.
+   */
+  const openGameMenu = () => {
+    const entry = (
+      label: string,
+      press: GameMenuButton["press"],
+    ): GameMenuButton => ({ label: lookupString(label, label), press });
+    // Only the app's board screen has the menu, and it has a place for
+    // messages too.
+    const notBuilt = (label: string, message: string) =>
+      entry(label, () => {
+        playSound(PUSH_BUTTON_SOUND);
+        toast!.show(message);
+      });
+    const soundLabel = () => (soundOn() ? "Sound: ON" : "Sound: OFF");
+    const online: GameMenuButton[] = !submit
+      ? []
+      : [
+          notBuilt(
+            game.canUndo() ? "Replay (Resets Actions)" : "Replay",
+            GAME_MENU_NOT_BUILT.replay,
+          ),
+          ...(matchOver
+            ? [
+                notBuilt("Delete", GAME_MENU_NOT_BUILT.delete),
+                // As the original's (0x195661): the menu goes at once,
+                // then the team picker comes up as the board's own
+                // Rematch brings it.
+                entry("Rematch", () => {
+                  playSound(PUSH_BUTTON_SOUND);
+                  ui.closeGameMenu(false);
+                  options.rematch?.();
+                }),
+              ]
+            : [notBuilt("Resign", GAME_MENU_NOT_BUILT.resign)]),
+        ];
+    ui.showGameMenu([
+      ...online,
+      notBuilt("Training", GAME_MENU_NOT_BUILT.training),
+      // The home screen's Settings' Sound, the same setting (sound.ts):
+      // turned over before its press sound (0x1956b4), so turning sound
+      // off is silent and turning it on is heard, then relabelled.
+      entry(soundLabel(), (relabel) => {
+        setSoundOn(!soundOn());
+        playSound(PUSH_BUTTON_SOUND);
+        const label = soundLabel();
+        relabel(lookupString(label, label));
+      }),
+      // The original's is iTactics_PartialUndo, off unless set
+      // (0x1957f4); nothing here sets it yet, as on the home screen's.
+      notBuilt("Partial Undo: OFF", GAME_MENU_NOT_BUILT.partialUndo),
+      entry("Close", () => {
+        playSound(PUSH_BUTTON_SOUND);
+        ui.closeGameMenu(true);
+      }),
+    ]);
+  };
+
+  /**
+   * Opens `side`'s reinforcements list (reinforcements.ts), the original's
+   * ReinforcementsLayer: "Reinforcements: " and their name, over all they
+   * have still to play - the player's own as the board has it now, the
+   * opponent's as the server sent it. Side 1's tiles face the other way.
+   */
+  const openReinforcements = (side: number) => {
+    const mine = side === (options.player ?? 0);
+    const tiles = mine ? [...game.rack, ...game.chest] : opponentTiles;
+    ui.showReinforcements({
+      title: [
+        lookupString("Reinforcements:"),
+        mine ? options.playerName : options.opponentName,
+      ].join(" "),
+      tiles: reinforcements(tiles, database).map(({ typeName, art }) => ({
+        src: PATHS.data(art),
+        name: lookupString(`Entity_${typeName}_DisplayName`, typeName),
+      })),
+      mirrored: side === 1,
+      close: () => {
+        playSound(REINFORCEMENTS_SOUNDS.close);
+        ui.hideReinforcements();
+      },
+    });
+  };
 
   /**
    * Submit's confirmation (the original's submit popup on its base popup,
@@ -526,7 +673,10 @@ export async function startGame(
             else {
               game.turnSent(sent.tiles);
               // A turn that won (or lost) the game: its ending, at once.
-              if (sent.ending) game.endMatch(sent.ending);
+              if (sent.ending) {
+                game.endMatch(sent.ending);
+                matchOver = true;
+              }
               askForNextGame();
             }
           });
@@ -586,6 +736,21 @@ export async function startGame(
         fastForwardPress = true;
         game.setFastForwardPressed(true);
       }
+      return;
+    }
+    // Either player's avatar, on anyone's turn and after the game too.
+    const avatar = game.renderer.pixelToAvatar(x, y);
+    if (avatar !== null) {
+      canvas.setPointerCapture(event.pointerId);
+      const held = {
+        side: avatar,
+        done: false,
+        timer: setTimeout(() => {
+          held.done = true;
+          openReinforcements(avatar);
+        }, AVATAR_LONG_PRESS_MS),
+      };
+      avatarPress = held;
       return;
     }
     if (game.rematchShown && game.renderer.pixelOnRematchButton(x, y)) {
@@ -673,6 +838,10 @@ export async function startGame(
       clearTimeout(wheelPress.timer);
       wheelPress.done = true;
     }
+    if (avatarPress && game.renderer.pixelToAvatar(x, y) !== avatarPress.side) {
+      clearTimeout(avatarPress.timer);
+      avatarPress.done = true;
+    }
     if (!press) return;
     if (
       !press.moved &&
@@ -700,7 +869,8 @@ export async function startGame(
         return;
       }
       playSound(PUSH_BUTTON_SOUND);
-      toast?.show(HUD_NOT_BUILT[button]);
+      if (button === "settings") openGameMenu();
+      else toast?.show(HUD_NOT_BUILT[button]);
       return;
     }
     if (submitPress) {
@@ -740,6 +910,22 @@ export async function startGame(
       options.rematch?.();
       return;
     }
+    if (avatarPress) {
+      const { side, timer, done } = avatarPress;
+      avatarPress = null;
+      clearTimeout(timer);
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      // The original's tap opens the player's card, whose Reinforcements
+      // button opens this. There's no card yet, so the tap goes straight
+      // to the list, sounding as that button does.
+      if (!done && event.type === "pointerup") {
+        playSound(REINFORCEMENTS_SOUNDS.open);
+        openReinforcements(side);
+      }
+      return;
+    }
     if (wheelPress) {
       const { timer, done } = wheelPress;
       wheelPress = null;
@@ -773,7 +959,14 @@ export async function startGame(
     ? wireEndingChoices(game, ui, screen, ending)
     : () => {};
 
-  await game.start();
+  await Promise.all([
+    game.start(),
+    // Both players' reinforcements' pictures, so the list opens drawn.
+    ...reinforcements(
+      [...new Set([...rack, ...deck, ...opponentTiles])],
+      database,
+    ).map(({ art }) => loadTexture(art)),
+  ]);
   // A match starts the way the deck test rig does: the team's whole deck
   // into the chest, then the rack filled from it - or, online, with the
   // tiles the server dealt.
@@ -811,9 +1004,7 @@ export async function startGame(
       game.silenceGameOver();
     },
     gamesChanged() {
-      if (game.submitState === "waiting" && !game.nextGameShown) {
-        askForNextGame();
-      }
+      if (game.submitState === "waiting") askForNextGame();
     },
   };
 }

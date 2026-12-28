@@ -21,6 +21,7 @@ import {
   barrierCharges,
   attachBuff,
   crystalDamageBonus,
+  unmodifiedPower,
 } from "./buffs.js";
 import { stompAt, bloodrageFor, apForStomp } from "./stomp.js";
 import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
@@ -330,8 +331,10 @@ export interface AreaCastResult {
  * `origin`: `+distance` moves it directly away from `origin`, `-distance`
  * pulls it toward `origin`. A unit sitting on `origin` has no direction
  * and doesn't move. Walks one tile at a time, stopping before it leaves
- * the board or enters an occupied tile, so the result is always a legal
- * empty tile (possibly the starting one, meaning "couldn't move").
+ * the board or enters an occupied tile - a knocked-out body holds its tile
+ * against a push as a standing unit does (FUN_00452fc0, see re/README.md
+ * "What a push may enter") - so the result is always a legal empty tile
+ * (possibly the starting one, meaning "couldn't move").
  *
  * `origin` is the attacker's tile for an ordinary knockback and the
  * impact tile for a radial one (radialKnockback) - that's the only
@@ -367,8 +370,7 @@ function resolveShove(
   for (let i = 0; i < Math.abs(distance); i++) {
     const next = { x: pos.x + step.x, y: pos.y + step.y };
     if (!inBounds(state.board, next.x, next.y)) break;
-    const blocker = unitAt(state, next.x, next.y);
-    if (blocker && blocker.id !== unit.id) break;
+    if (state.units.some((u) => u.x === next.x && u.y === next.y)) break;
     if (standing && inOtherSidesZone(state, unit, next.x, next.y)) break;
     pos = next;
   }
@@ -807,8 +809,8 @@ function resolveHits(
   events: GameEvent[];
   attached: BuffAttachment[];
   consumed: BuffRemoval[];
-  /** HP actually taken off, summed over every hit - a kill only counts what its target had left. */
-  hpRemoved: number;
+  /** HP a leech feeds on: what the hits actually took off, summed - a kill only counts what its target had left, and a crystal or other `<Inanimate/>` unit counts for nothing. */
+  leechable: number;
   /** What the units' spikes send back at the striker, summed over every hit - see spikesFraction. Only an attack uses it. */
   spikesBack: number;
   /** Whether any hit was a backstab (see isBackstab). */
@@ -840,7 +842,7 @@ function resolveHits(
   // don't get stacked onto the same one in a corner case.
   const shoveClaimed = new Set<string>();
   const hits: Hit[] = [];
-  let hpRemoved = 0;
+  let leechable = 0;
   let spikesBack = 0;
   let backstab = false;
 
@@ -852,11 +854,13 @@ function resolveHits(
     // (FUN_004460d0 at 0x446c5d); the axe thrower's cut-down bonus is
     // added for one that isn't Wounded yet (0x446d20); a Shaolin's combo
     // bonus is added for whichever unit it strikes (0x446d65), counted
-    // on that unit's own combo debuffs, a chain's links too.
+    // on that unit's own combo debuffs, a chain's links too. A crouched
+    // sniper's 250 goes here as well (0x446d51).
     const combo = striker?.stats.comboCapable ? comboCount(striker, unit) : 0;
     const flat =
       (isWounded(unit) ? (execute ? EXECUTE_BONUS : 0) : cutdownBonus) +
-      comboBonus(combo);
+      comboBonus(combo) +
+      (striker ? unmodifiedPower(striker) : 0);
     // A backstab multiplies in with the rest (0x446ea0).
     const stabbed = !!striker && isBackstab(striker, unit);
     if (stabbed) backstab = true;
@@ -889,32 +893,37 @@ function resolveHits(
     );
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -
-    // no damage, no knockback, no on-hit debuff. Not one already gone with
-    // its caster, knocked out by a hit before this one.
+    // no damage, no knockback, no on-hit debuff. That goes for a hit its
+    // unit's Defense/Resist takes all of too: the damage function doesn't
+    // look at what's left before it spends the shield (0x448b9e-0x448bfe;
+    // iOS 0x1145a6-0x1145f4), only at whether the hit had anything in it to start
+    // with (0x448ab1). Not one already gone with its caster, knocked out by
+    // a hit before this one.
     let blockedByBarrier = false;
-    if (damage > 0 && barrierCharges(unit) > 0) {
-      const barrier = unit.buffs.find(
-        (b) =>
-          b.spec.consume === "triggered" &&
-          b.spec.effects.some((e) => e.kind === "barrier") &&
-          !casterDown.some(
-            (r) =>
-              r.unitId === unit.id &&
-              r.buffName === b.spec.name &&
-              r.sourceUnitId === b.sourceUnitId,
-          ),
-      );
-      if (barrier) {
-        damage = 0;
-        blockedByBarrier = true;
-        consumed.push({ unitId: unit.id, buffName: barrier.spec.name });
-        events.push({ type: "blocked", unitId: unit.id });
-        events.push({
-          type: "buffConsumed",
-          unitId: unit.id,
-          buffName: barrier.spec.name,
-        });
-      }
+    const barrier =
+      barrierCharges(unit) > 0
+        ? unit.buffs.find(
+            (b) =>
+              b.spec.consume === "triggered" &&
+              b.spec.effects.some((e) => e.kind === "barrier") &&
+              !casterDown.some(
+                (r) =>
+                  r.unitId === unit.id &&
+                  r.buffName === b.spec.name &&
+                  r.sourceUnitId === b.sourceUnitId,
+              ),
+          )
+        : undefined;
+    if (incoming >= 1 && barrier) {
+      damage = 0;
+      blockedByBarrier = true;
+      consumed.push({ unitId: unit.id, buffName: barrier.spec.name });
+      events.push({ type: "blocked", unitId: unit.id });
+      events.push({
+        type: "buffConsumed",
+        unitId: unit.id,
+        buffName: barrier.spec.name,
+      });
     }
 
     // A hit that does anything goes through the HP pool (FUN_00448a70 at
@@ -927,20 +936,34 @@ function resolveHits(
         ? Math.min(maxHpOf(unit), Math.max(0, hpBefore - damage))
         : hpBefore;
     // The leech takes what the damage function returned (FUN_00448a70),
-    // not what the buffs below take on top.
+    // not what the buffs below take on top - and nothing off a crystal or
+    // any other <Inanimate/> unit (0x447353-0x447371; iOS 0x110a06-0x110a5e).
     const taken = hpBefore - hpAfter;
-    hpRemoved += taken;
+    if (!unit.stats.victoryUnit && !unit.stats.inanimate) leechable += taken;
 
     // Its consume and attach events follow its damage event.
     const buffEvents: GameEvent[] = [];
-    if (hpAfter < hpBefore) {
+    // Behind a barrier there are none (0x446f81). Without one they come
+    // whatever the damage: a hit its unit's Defense/Resist takes all of
+    // still puts its debuffs on - nothing between the damage function and
+    // the AttachProto loop looks at what it did (0x446ef6-0x446f65; iOS
+    // 0x110140-0x110278).
+    if (!barrier) {
       const removedHere: BuffRemoval[] = [];
       const attachedHere: BuffAttachment[] = [];
       // Taking damage burns the target's on-damage buffs
-      // (poisonerDebuff, physicalWeaknessDebuff, beer)...
+      // (poisonerDebuff, physicalWeaknessDebuff, beer, the sniper's crouch:
+      // 0x448e30-0x448e60), and so does a hit
+      // its Defense/Resist takes all of (0x448e4d-0x448e57) - but not one
+      // that had nothing in it to start with (0x448ab1)...
       for (const buff of unit.buffs) {
         const c = buff.spec.consume;
-        if (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical)) {
+        if (
+          incoming >= 1 &&
+          (c === "onDamaged" ||
+            c === "onActionMoveOrDamage" ||
+            (c === "onDamagedPhysical" && isPhysical))
+        ) {
           removedHere.push({ unitId: unit.id, buffName: buff.spec.name });
           buffEvents.push({
             type: "buffConsumed",
@@ -959,13 +982,21 @@ function resolveHits(
           : [];
       for (const buffSpec of attaches) {
         const sourceUnitId = attachSourceId ?? unit.id;
-        // A second combo debuff from the same caster doesn't go on
-        // (OnePerCasterPerUnit, FUN_0044b8d0).
+        // The original's slot check (FUN_0044b8d0) refuses a second buff of
+        // a type the unit still wears once this hit's damage has burned
+        // what it burns: the annihilator's magic blast leaves its own
+        // physicalWeaknessDebuff on, so another adds nothing. Only the
+        // combo debuff (MultiEquip) goes on beside another, and then not
+        // one from the same caster (OnePerCasterPerUnit). A refusal skips
+        // all below too, so a Monk hitting a unit that wears a Monk's
+        // debuff, his own or another's, only does damage: his own stays
+        // where it is, even on a unit this knocks out.
         if (
-          buffSpec.onePerCasterPerUnit &&
-          unit.buffs.some(
+          buffsAfter(unit.buffs, removedHere, []).some(
             (b) =>
-              b.spec.name === buffSpec.name && b.sourceUnitId === sourceUnitId,
+              b.spec.name === buffSpec.name &&
+              (!buffSpec.onePerCasterPerUnit ||
+                b.sourceUnitId === sourceUnitId),
           )
         ) {
           continue;
@@ -973,7 +1004,7 @@ function resolveHits(
         // A <OnePerCaster/> one (the Monk's debuff) first takes its
         // caster's last one off whoever wears it, so a caster has one out
         // at a time (FUN_0044cc70 at 0x44cd37, the board's FUN_00478a10 ->
-        // FUN_0044c7b0).
+        // FUN_0044c7b0). That's never this unit: one on it was refused above.
         if (buffSpec.onePerCaster) {
           for (const other of state.units) {
             if (
@@ -983,13 +1014,11 @@ function resolveHits(
                   b.sourceUnitId === sourceUnitId,
               )
             ) {
-              const removal = {
+              consumed.push({
                 unitId: other.id,
                 buffName: buffSpec.name,
                 sourceUnitId,
-              };
-              if (other.id === unit.id) removedHere.push(removal);
-              else consumed.push(removal);
+              });
               buffEvents.push({
                 type: "buffConsumed",
                 unitId: other.id,
@@ -1001,9 +1030,13 @@ function resolveHits(
         // A hit that knocks its unit out puts nothing on it: the equip
         // routine refuses a body for anything without <CanRevive>
         // (FUN_0044b7d0 at 0x44b8a6-0x44b8b5, type +0x198 & 4), and no
-        // attack's AttachProto has it. OnePerCaster's removal above comes
-        // first (FUN_0044cc70 at 0x44cd37), so it still happens.
+        // attack's AttachProto has it. It refuses a NotEquippable unit (a
+        // crystal, the phantom, the bamboo) too, for anything without
+        // <OverrideEquippableFlag/> (0x44b818-0x44b82b): the Monk's, the
+        // Poisoner's and the Priestess's debuffs. OnePerCaster's removal
+        // above comes first (FUN_0044cc70 at 0x44cd37), so it still happens.
         if (hpAfter <= 0) continue;
+        if (unit.stats.notEquippable && !buffSpec.overrideEquippable) continue;
         attachedHere.push({ unitId: unit.id, spec: buffSpec, sourceUnitId });
         buffEvents.push({
           type: "buffAttached",
@@ -1063,12 +1096,13 @@ function resolveHits(
         hpBefore,
         hpAfter,
       });
-      events.push(...buffEvents);
     }
+    events.push(...buffEvents);
 
     // Knockback applies whether or not the hit was lethal - a killed unit
     // slides to the new tile as it falls (the client rides the KnockedOut
-    // clip over the same from/to). Only a hit that took HP shoves: the
+    // clip over the same from/to). Only a hit whose damage took HP shoves
+    // (not the Monk's debuff bringing HP down to the new max): the
     // resolver calls the applier only then (FUN_004460d0, `local_cc > 0`
     // before 0x4473a4), so one a barrier ate, or too weak to hurt, moves
     // nobody. A <NotKnockbackable/> unit (a crystal) never moves.
@@ -1089,7 +1123,7 @@ function resolveHits(
         manhattanDistance(striker, unit) <= 1
       );
     const autoShove = !!striker && unit.stats.autoKnockback && !knockedOut;
-    if ((ownShove || autoShove) && damage > 0 && !unit.stats.notKnockbackable) {
+    if ((ownShove || autoShove) && taken > 0 && !unit.stats.notKnockbackable) {
       // An AutoKnockback unit on a radial blast's impact square has no way
       // out from there, so it goes away from the striker (FUN_00450a60).
       const origin =
@@ -1156,7 +1190,7 @@ function resolveHits(
     hits.push(hit);
   }
 
-  return { hits, events, attached, consumed, hpRemoved, spikesBack, backstab };
+  return { hits, events, attached, consumed, leechable, spikesBack, backstab };
 }
 
 /**
@@ -1170,8 +1204,8 @@ function resolveHits(
  * same order chainArc's ties follow), each landing before the next, so the
  * first to a square takes it; a unit beside him has nowhere to go. A
  * `<NotKnockbackable/>` unit (a crystal) never moves, and one the hits
- * killed outright is gone. Standing units block, as for any shove, and a
- * unit still standing stops before the other side's deploy zone (see
+ * killed outright is gone. Units block, standing or knocked out, as for
+ * any shove, and a unit still standing stops before the other side's deploy zone (see
  * inOtherSidesZone); a body doesn't. It
  * reads the board as his hits left it: an `<AutoKnockback/>` unit his blow
  * knocked back a square is gathered, and pulled, from there.
@@ -1189,13 +1223,15 @@ function magnetPull(
     hits.flatMap((h) => (h.knockbackTo ? [[h.unitId, h.knockbackTo]] : [])),
   );
   const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
-  const blocked = (x: number, y: number, mover: Unit) =>
-    state.units.some((u) => {
-      if (u === mover || u.knockedOut || knockedOut.has(u.id)) return false;
+  const onBoard = state.units.filter(
+    (u) => !(knockedOut.has(u.id) && u.stats.diesOnKnockOut),
+  );
+  const blocked = (x: number, y: number) =>
+    onBoard.some((u) => {
       const at = posOf(u);
       return at.x === x && at.y === y;
     });
-  const caught = state.units
+  const caught = onBoard
     .filter(
       (u) =>
         u.player !== attacker.player &&
@@ -1211,7 +1247,6 @@ function magnetPull(
   const toward = Math.sign(spec.knockback);
   for (const unit of caught) {
     if (unit.stats.notKnockbackable) continue;
-    if (knockedOut.has(unit.id) && unit.stats.diesOnKnockOut) continue;
     const from = posOf(unit);
     const standing = !unit.knockedOut && !knockedOut.has(unit.id);
     const step = {
@@ -1222,7 +1257,7 @@ function magnetPull(
     for (let i = 0; i < Math.abs(spec.knockback); i++) {
       const next = { x: pos.x + step.x, y: pos.y + step.y };
       if (!inBounds(state.board, next.x, next.y)) break;
-      if (blocked(next.x, next.y, unit)) break;
+      if (blocked(next.x, next.y)) break;
       if (standing && inOtherSidesZone(state, unit, next.x, next.y)) break;
       pos = next;
     }
@@ -1313,7 +1348,7 @@ export function resolveAttack(
     events: hitEvents,
     attached,
     consumed,
-    hpRemoved,
+    leechable,
     spikesBack,
     backstab,
   } = resolveHits(
@@ -1350,9 +1385,16 @@ export function resolveAttack(
     ? { from: { x: attacker.x, y: attacker.y }, to: landing }
     : null;
   // A MagnetRange attacker then draws in every enemy around him - unless
-  // he lunged (0x44758b).
+  // he lunged (0x44758b). A body his attack stomped is off the board by
+  // then, so it's neither pulled nor in the way.
   const pulled =
-    spec.magnetRange > 0 && !landing ? magnetPull(view, striker, hits) : [];
+    spec.magnetRange > 0 && !landing
+      ? magnetPull(
+          { ...view, units: view.units.filter((u) => !stomped.includes(u.id)) },
+          striker,
+          hits,
+        )
+      : [];
   // Stomping a body of the other side's sets off its Bloodrage before
   // anything is hit (FUN_0044f810, called at 0x4465fa for the aimed-at body
   // and from FUN_00448960 for a lunge's landing).
@@ -1391,13 +1433,21 @@ export function resolveAttack(
   // Its ConsumeType Attack ones - the combo potion - go with any attack,
   // whatever it hit: the same burn's second argument, which only the
   // resolver sets (1 at 0x447b14; a heal and an ally ability pass 0),
-  // takes ConsumeType 13 (0x44e971-0x44e97a).
-  for (const b of attacker.buffs.filter((b) => b.spec.consume === "onAttack")) {
+  // takes ConsumeType 13 (0x44e971-0x44e97a). The sniper's crouch goes
+  // whatever the burn is for.
+  for (const b of attacker.buffs.filter(
+    (b) =>
+      b.spec.consume === "onAttack" ||
+      b.spec.consume === "onActionMoveOrDamage",
+  )) {
     const removal = { unitId: attacker.id, buffName: b.spec.name };
     consumed.push(removal);
     events.push({ type: "buffConsumed", ...removal });
   }
-  for (const removal of consumedAlongside(state, consumed)) {
+  for (const removal of [
+    ...pushedOut(state, pulled, consumed),
+    ...consumedAlongside(state, consumed),
+  ]) {
     consumed.push(removal);
     events.push({ type: "buffConsumed", ...removal });
   }
@@ -1415,7 +1465,7 @@ export function resolveAttack(
     // takes the same amount on top.
     gained = soulsGained(attacker, aimedAtBody.length);
     // Off the HP the hits actually took, truncated (0044768f).
-    net += Math.trunc(hpRemoved * spec.leechPct) + gained * SOUL_LEECH_MAX_HP;
+    net += Math.trunc(leechable * spec.leechPct) + gained * SOUL_LEECH_MAX_HP;
   }
   if (net > 0) {
     // Then onto a multiple of 5 like any HP change, up to the max HP the
@@ -1497,6 +1547,34 @@ export function powerActionBuffs(unit: Unit): BuffRemoval[] {
 }
 
 /**
+ * The buffs a push spends on the units it moves, one removal each, leaving
+ * out those `removals` already takes: the sniper's crouch goes with being
+ * moved as much as with moving (FUN_0044e9b0 with 1, called at 0x450d25 for
+ * a unit that ended on another square). An attack's own shove only moves a
+ * unit it hurt, which has spent it already, so this is for the pushes that
+ * move a unit unhurt, behind a shield: a cast's sweep and the chieftain's
+ * pull.
+ */
+function pushedOut(
+  state: GameState,
+  pushed: readonly { unitId: number }[],
+  removals: readonly BuffRemoval[],
+): BuffRemoval[] {
+  return pushed.flatMap(({ unitId }) =>
+    state.units
+      .find((u) => u.id === unitId)!
+      .buffs.filter(
+        (b) =>
+          b.spec.consume === "onActionMoveOrDamage" &&
+          !removals.some(
+            (r) => r.unitId === unitId && r.buffName === b.spec.name,
+          ),
+      )
+      .map((b) => ({ unitId, buffName: b.spec.name })),
+  );
+}
+
+/**
  * The buffs that go along with `removals` because of `<ConsumesAllOthers/>`
  * (see BuffSpec.consumesAllOthers): the original's buff-removal routine,
  * once it has taken one off (0x44c77f), removes every other instance of
@@ -1571,16 +1649,13 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
  *   and from within it back toward the unit's own side (player 0's is the
  *   left) - or away from the board edge when the cast is on one
  *   (0x4361e1-0x43620d).
- * - Up to `distance` squares, one at a time, stopping before the edge or a
- *   standing unit (FUN_00450b20). A `<NotKnockbackable/>` unit (a crystal)
+ * - Up to `distance` squares, one at a time, stopping before the edge or
+ *   another unit, standing or knocked out (FUN_00450b20). A `<NotKnockbackable/>` unit (a crystal)
  *   never moves; one the cast killed outright or stomped (`gone`) is off
  *   the board, so it neither moves nor blocks (the sweep skips a unit no
  *   longer on the board), and a unit it knocked out is a body, which is
  *   pushed. A unit still standing also stops before the other side's
- *   deploy zone (see inOtherSidesZone); a body doesn't. That a body
- *   doesn't block
- *   follows the remake's rule for an attack's shove (unitAt); the
- *   original's move check (vtable 0x8c) isn't traced.
+ *   deploy zone (see inOtherSidesZone); a body doesn't.
  *
  * Every unit the cast landed on is pushed, whatever a shield did with its
  * hit: the executor lists each one after its damage (0x42c6fc). So is a
@@ -1597,9 +1672,9 @@ function sweepAside(
 ): Map<number, GridPos> {
   const moved = new Map<number, GridPos>();
   const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
-  const blocked = (x: number, y: number, mover: Unit) =>
+  const blocked = (x: number, y: number) =>
     state.units.some((u) => {
-      if (u === mover || u.knockedOut || down.has(u.id)) return false;
+      if (gone.has(u.id)) return false;
       const at = posOf(u);
       return at.x === x && at.y === y;
     });
@@ -1625,7 +1700,7 @@ function sweepAside(
     for (let i = 0; i < distance; i++) {
       const next = { x: pos.x + step, y: pos.y };
       if (!inBounds(state.board, next.x, next.y)) break;
-      if (blocked(next.x, next.y, unit)) break;
+      if (blocked(next.x, next.y)) break;
       if (standing && inOtherSidesZone(state, unit, next.x, next.y)) break;
       pos = next;
     }
@@ -1764,6 +1839,7 @@ export function resolveAreaCast(
     });
   }
   const gone = new Set([
+    ...bodies.map((u) => u.id),
     ...autoStomped.map((u) => u.id),
     ...knockedOut.filter((u) => u.stats.diesOnKnockOut).map((u) => u.id),
   ]);
@@ -1772,7 +1848,7 @@ export function resolveAreaCast(
   // sweepAside's walk already gives, taking no step for 0 or below. The
   // bodies lying in the blast go with the units it hit.
   const pushedBodies: AreaCastResult["pushedBodies"] = [];
-  for (const [unitId, to] of sweepAside(
+  const swept = sweepAside(
     state,
     impact,
     [
@@ -1782,7 +1858,8 @@ export function resolveAreaCast(
     down,
     cast.knockback,
     gone,
-  )) {
+  );
+  for (const [unitId, to] of swept) {
     const unit = state.units.find((u) => u.id === unitId)!;
     const hit = hits.find((h) => h.unitId === unitId);
     if (hit) hit.knockbackTo = to;
@@ -1793,6 +1870,11 @@ export function resolveAreaCast(
       from: { x: unit.x, y: unit.y },
       to,
     });
+  }
+  const moved = [...swept.keys()].map((unitId) => ({ unitId }));
+  for (const removal of pushedOut(state, moved, consumed)) {
+    consumed.push(removal);
+    events.push({ type: "buffConsumed", ...removal });
   }
   const transfers = cast.transferToAllies
     ? transferToAllies(state, cast.casterPlayer, hits, cast.transferToAllies)
@@ -1996,19 +2078,15 @@ function applyHits(
   return died;
 }
 
-/** `buffs` once `removals` are taken off (as dropBuffs takes them) and `attachments` put on, in that order - what a hit unit wears after it. */
+/** `buffs` once `removals` are taken off (one of that name for each, whoever put it there: what the hit's damage uses up) and `attachments` put on, in that order - what a hit unit wears after it. */
 function buffsAfter(
   buffs: readonly ActiveBuff[],
   removals: readonly BuffRemoval[],
   attachments: readonly BuffAttachment[],
 ): ActiveBuff[] {
   const after = buffs.slice();
-  for (const { buffName, sourceUnitId } of removals) {
-    const i = after.findIndex(
-      (b) =>
-        b.spec.name === buffName &&
-        (sourceUnitId === undefined || b.sourceUnitId === sourceUnitId),
-    );
+  for (const { buffName } of removals) {
+    const i = after.findIndex((b) => b.spec.name === buffName);
     if (i !== -1) after.splice(i, 1);
   }
   for (const { spec, sourceUnitId } of attachments) {

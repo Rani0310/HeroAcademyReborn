@@ -893,18 +893,18 @@ export interface HealCrossDraw {
 }
 
 /**
- * A big attack's name over its attacker - the original's own
- * BigNotify.fnt label (see big-attack-banner.ts), already sampled for this
- * frame by game-controller.ts. `x`/`y` are the attacker's board tile;
- * `dropPoints` is how far below its position the label is centred, in
- * cocos points. `page` is the font's page already tinted (BANNER_TINT).
+ * A big attack's name over its attacker, or a replayed swap's "Swapped an
+ * item!" - the original's own BigNotify.fnt label (see
+ * big-attack-banner.ts), already sampled for this frame by
+ * game-controller.ts. `over` is the attacker's board tile, or null for the
+ * middle of the screen; `dropPoints` is how far below that the label is
+ * centred, in cocos points. `page` is the font's page already tinted (BANNER_TINT).
  */
 export interface BannerDraw {
   text: string;
   font: BitmapFont;
   page: CanvasImageSource;
-  x: number;
-  y: number;
+  over: GridPos | null;
   dropPoints: number;
   alpha: number;
 }
@@ -1178,7 +1178,7 @@ export interface RenderState {
   healCrosses: HealCrossDraw[];
   /** HealingCross.png, the plus sign `healCrosses` draw - null if it failed to load, in which case none are drawn. */
   healCrossImage: HTMLImageElement | null;
-  /** Big attacks' names showing this frame - see game-controller.ts's #banners. Empty when none are. */
+  /** Big attacks' names, and a replayed swap's label, showing this frame - see game-controller.ts's #banners. Empty when none are. */
   banners: BannerDraw[];
   /** The academy door beside the dock - null if its art failed to load (nothing is drawn then, no stand-in). */
   door: DoorDraw | null;
@@ -1249,6 +1249,8 @@ export class Renderer {
   #fastForwardImage: HTMLImageElement | null = null;
   /** The top buttons last drawn, cached by #drawHudButtons each frame so pixelToHudButton() can hit-test them. */
   #hudButtons: HudButtonDraw[] = [];
+  /** Each side's avatar's size as last drawn (null for none), cached by #drawPlayerBanners each frame so pixelToAvatar() can hit-test them. */
+  #avatarSizes: ({ w: number; h: number } | null)[] = [];
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -2024,6 +2026,7 @@ export class Renderer {
    */
   #drawPlayerBanners(state: RenderState): void {
     const banners = state.playerBanner;
+    this.#avatarSizes = [];
     if (!banners) return;
     const { ctx } = this;
     const mid = DESIGN_SCREEN_WIDTH / 2;
@@ -2057,11 +2060,13 @@ export class Renderer {
     // The avatars, outside the names: the right one mirrored, so that the
     // two face each other.
     banners.sides.forEach((side, i) => {
+      this.#avatarSizes[i] = null;
       if (!side.avatar) return;
       const { picture, tint } = side.avatar;
       const at = BANNER_AVATAR_POINTS[i]!;
       const w = picture.naturalWidth * BANNER_AVATAR_SCALE;
       const h = picture.naturalHeight * BANNER_AVATAR_SCALE;
+      this.#avatarSizes[i] = { w, h };
       ctx.save();
       ctx.translate(mid + px(at.x), px(at.y));
       if (i === 1) ctx.scale(-1, 1);
@@ -2220,6 +2225,27 @@ export class Renderer {
       );
       ctx.restore();
     }
+  }
+
+  /**
+   * Whose avatar on the banners a canvas-pixel point (same space as
+   * pixelToTile's args) is on - side 0's on the left, 1's on the right -
+   * or null for neither. The whole picture takes the press, as the
+   * original's button does (CCRectContainsPoint, 0x4292b0).
+   */
+  pixelToAvatar(pixelX: number, pixelY: number): number | null {
+    const u = this.#designScale();
+    const side = this.#avatarSizes.findIndex((size, i) => {
+      if (!size) return false;
+      const at = BANNER_AVATAR_POINTS[i]!;
+      const x = DESIGN_SCREEN_WIDTH / 2 + at.x * HD_PX_PER_POINT;
+      const y = at.y * HD_PX_PER_POINT;
+      return (
+        Math.abs(pixelX / u - x) <= size.w / 2 &&
+        Math.abs(pixelY / u - y) <= size.h / 2
+      );
+    });
+    return side < 0 ? null : side;
   }
 
   /**
@@ -2643,9 +2669,10 @@ export class Renderer {
   }
 
   /**
-   * A big attack's name (see BannerDraw), over everything on the board like
+   * A big attack's name, or a swap's label (see BannerDraw), over everything on the board like
    * the damage numbers - the original adds it to the same layer, at z 1000.
-   * Centred on the attacker's position, `dropPoints` below it, as a
+   * Centred on the attacker's position - a swap's on the middle of the
+   * screen, at the screen's scale - `dropPoints` below it, as a
    * CCLabelBMFont's default (0.5, 0.5) anchor centres it, at the font's own
    * size (no setScale, unlike the numbers' 0.6), then kept
    * BANNER_MARGIN_POINTS inside the screen the way FUN_00483570 clamps it.
@@ -2653,8 +2680,17 @@ export class Renderer {
   #drawBanners(state: RenderState): void {
     const { ctx } = this;
     for (const b of state.banners) {
-      const pxPerUnit = this.#localTileSize(b.x, b.y) / PUPPET_UNITS_PER_TILE;
-      const center = this.#unitPoint({ x: b.x, y: b.y }, -b.dropPoints);
+      const pxPerUnit = b.over
+        ? this.#localTileSize(b.over.x, b.over.y) / PUPPET_UNITS_PER_TILE
+        : this.#designScale();
+      const center = b.over
+        ? this.#unitPoint(b.over, -b.dropPoints)
+        : {
+            x: ctx.canvas.width / 2,
+            y:
+              ctx.canvas.height / 2 +
+              b.dropPoints * HD_PX_PER_POINT * pxPerUnit,
+          };
       const width = measureBitmapText(b.font, b.text) * pxPerUnit;
       const height = b.font.lineHeight * pxPerUnit;
       const margin = BANNER_MARGIN_POINTS * HD_PX_PER_POINT * pxPerUnit;

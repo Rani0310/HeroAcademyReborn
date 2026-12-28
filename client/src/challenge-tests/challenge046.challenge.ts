@@ -139,10 +139,10 @@ function sweep(square: string): Step {
 }
 
 /**
- * The typhoon once the rest are down: the engineer sweeps over the bazooka's
- * body - bodies don't block - to 4,3, and the bodies of the bazooka and the
- * grenadier slide two squares left with it, lying still (the cast pushes a
- * body it doesn't stomp, re/README.md "The typhoon: a cast's push, and its
+ * The typhoon once the rest are down: the bodies of the bazooka and the
+ * grenadier slide two squares left, lying still, farthest from the cast
+ * first, and the engineer follows them to 4,3 - a body blocks a push, but
+ * they're clear of its way by then (the cast pushes a body it doesn't stomp, re/README.md "The typhoon: a cast's push, and its
  * sweep").
  */
 const SWEEPS_ENGINEER: Step = acted(1, 3, 0, {

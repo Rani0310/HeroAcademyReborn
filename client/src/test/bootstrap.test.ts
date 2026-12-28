@@ -1,7 +1,12 @@
 import { test, before, after, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 
-import { HUD_NOT_BUILT, startGame } from "../bootstrap.js";
+import {
+  GAME_MENU_NOT_BUILT,
+  HUD_NOT_BUILT,
+  PUSH_BUTTON_SOUND,
+  startGame,
+} from "../bootstrap.js";
 import type { GameOptions, RunningGame, TurnSent } from "../bootstrap.js";
 import type { GameController } from "../game-controller.js";
 import type { DomUI } from "../dom-ui.js";
@@ -9,6 +14,8 @@ import type { PuzzleData } from "../types.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "../ap-wheel.js";
 import { PATHS } from "../config.js";
 import { TOAST_MS } from "../toast.js";
+import { GAME_MENU_FADE_MS } from "../dom-ui.js";
+import { soundOn } from "../sound.js";
 import { contextFor } from "./test-setup.js";
 import { mockFetch, setBody, setSearch } from "./test-utils.js";
 
@@ -28,11 +35,24 @@ const RIG_PAGE = `
     <button class="submit-confirm-cancel"></button>
   </div>`;
 
-/** The app's board screen, shaped like index.html's #board-template: the same, with a place for messages. */
+/** The app's board screen, shaped like index.html's #board-template: the same, with the Settings button's menu, the reinforcements list and a place for messages. */
 function boardScreen(): HTMLElement {
   const element = document.createElement("div");
   element.className = "screen board-screen";
-  element.innerHTML = `${RIG_PAGE}<div class="toast"></div>`;
+  element.innerHTML = `${RIG_PAGE}
+    <div id="game-menu">
+      <div class="game-menu-fade"></div>
+      <div class="game-menu-buttons"></div>
+    </div>
+    <div id="reinforcements">
+      <div class="reinforcements-title"><span></span></div>
+      <div class="reinforcements-tiles"></div>
+      <button class="reinforcements-close"></button>
+    </div>
+    <div class="toast"></div>
+    <template id="game-menu-button-template">
+      <button><span class="game-menu-label"><span class="game-menu-text"></span></span></button>
+    </template>`;
   return element;
 }
 
@@ -46,6 +66,9 @@ function boardScreen(): HTMLElement {
 const FILES: Record<string, string | { body: string }> = {
   [PATHS.database]: `<database>
     <entity name="crystal"><AnchorPoint x="0.5" y="0.22"/></entity>
+    <entity name="knight"><LargePortrait>UI/Knight-hd.png</LargePortrait></entity>
+    <entity name="archer"><LargePortrait>UI/Archer-hd.png</LargePortrait></entity>
+    <entity name="orc"><LargePortrait>UI/Orc-hd.png</LargePortrait></entity>
   </database>`,
   [PATHS.settings]: "<settings/>",
   [PATHS.civs]: "<civs/>",
@@ -61,6 +84,12 @@ const FILES: Record<string, string | { body: string }> = {
       `"Cancel" = "Cancel";`,
       `"You have unspent action points!" = "You have unspent action points!";`,
       `"Continue" = "Continue";`,
+      `"Reinforcements:" = "Reinforcements (table):";`,
+      `"Entity_knight_DisplayName" = "Knight (table)";`,
+      // Two of the Settings menu's labels as the string table words them
+      // here, to show the menu asks it.
+      `"Training" = "Training (table)";`,
+      `"Sound: OFF" = "Sound: OFF (table)";`,
     ].join("\n"),
   },
   [PATHS.challengeCategories]: `<category name="Challenges">
@@ -121,7 +150,8 @@ class FakeAudioContext {
  * Stands in for GameController: records how it was built and everything
  * bootstrap.ts asks of it. Its renderer puts the back button in the top
  * left corner of the canvas, the other top buttons in the top right one
- * (100 pixels each), the action-point wheel bottom right, the
+ * (100 pixels each), the players' avatars between them, the
+ * action-point wheel bottom right, the
  * dock's slots along the bottom left (100 pixels each), and every other
  * point on a 100-pixel tile.
  */
@@ -160,6 +190,11 @@ class FakeController {
         Math.floor((x - 660) / 100)
       ];
     },
+    pixelToAvatar: (x: number, y: number) => {
+      if (y >= 100) return null;
+      if (x >= 300 && x < 400) return 0;
+      return x >= 500 && x < 600 ? 1 : null;
+    },
     pixelOnApWheel: (x: number, y: number) => x >= 800 && y >= 600,
     pixelOnSubmitButton: (x: number, y: number) =>
       x >= 600 && x < 800 && y >= 600,
@@ -194,6 +229,9 @@ class FakeController {
   /** Whether Submit's lit - a test greys it. */
   submitEnabled = true;
   game = { ap: 2 };
+  /** What the player holds, and what's behind their door - set by a test. */
+  rack: (string | null)[] = [];
+  chest: string[] = [];
   /** The turns ended to send, and the racks taken back after. */
   readonly sent: string[] = [];
   setSubmitPressed(pressed: boolean) {
@@ -207,6 +245,11 @@ class FakeController {
   }
   setNextGamePressed(pressed: boolean) {
     this.calls.push(`next game ${pressed ? "pressed" : "released"}`);
+  }
+  /** Whether the turn has something to undo - set by a test. */
+  undoable = false;
+  canUndo() {
+    return this.undoable;
   }
   /** Whether Rematch is up - set by a test. */
   rematchShown = false;
@@ -1071,8 +1114,8 @@ test("on the player's own turn, a next game is asked about once their turn's sen
   }
 });
 
-test("told the player's games have changed, a board on the opponent's turn with no Next Game up asks again whether there's one; not with Next Game up, nor on the player's own turn", async () => {
-  const answers: ((() => void) | null)[] = [null, () => {}];
+test("told the player's games have changed, a board on the opponent's turn asks again whether there's a next one, and Next Game goes up or down with the answer; not on the player's own turn", async () => {
+  const answers: ((() => void) | null)[] = [null, () => {}, null];
   let asks = 0;
   const { running, game } = await started({
     matchBoard: 1,
@@ -1093,9 +1136,11 @@ test("told the player's games have changed, a board on the opponent's turn with 
   await settle();
   equal(asks, 2);
   equal(game.nextGameShown, true);
+  // It's gone since: Next Game goes down again.
   running.gamesChanged();
   await settle();
-  equal(asks, 2, "Next Game's up already");
+  equal(asks, 3);
+  equal(game.nextGameShown, false);
   running.stop();
 
   let mine = 0;
@@ -1410,12 +1455,11 @@ test("a puzzle's board is told it's a challenge, and a match's that it isn't", a
 
 /** Where the stand-in renderer has each. */
 const UNBUILT = [
-  ["settings", 700, "In-game settings aren't built yet."],
   ["help", 800, "Help isn't built yet."],
   ["chat", 900, "Chat isn't built yet."],
 ] as const;
 
-test("settings, help and chat: each presses, and on release sounds and says it isn't built yet - the board stays", async () => {
+test("help and chat: each presses, and on release sounds and says it isn't built yet - the board stays", async () => {
   let leaves = 0;
   const element = boardScreen();
   const { running, game, input } = await started({
@@ -1443,7 +1487,7 @@ test("settings, help and chat: each presses, and on release sounds and says it i
   running.stop();
 });
 
-test("settings, help and chat: sliding off onto the next one, or a cancelled press, does nothing", async () => {
+test("help and chat: sliding off onto the next one, or a cancelled press, does nothing", async () => {
   const element = boardScreen();
   const { running, game, input } = await started({
     puzzleId: "challenge100",
@@ -1466,7 +1510,7 @@ test("settings, help and chat: sliding off onto the next one, or a cancelled pre
   running.stop();
 });
 
-test("settings, help and chat: they answer while a turn plays back, as Back does", async () => {
+test("help and chat: they answer while a turn plays back, as Back does", async () => {
   const element = boardScreen();
   const { running, game, input } = await started({
     puzzleId: "challenge100",
@@ -1493,7 +1537,7 @@ test("a board that stops takes its message's pending fade with it", async () => 
   ok(element.querySelector(".toast")!.classList.contains("visible"));
 });
 
-test("on a dev rig, whose page has no place for messages, the unbuilt buttons still press", async () => {
+test("on a dev rig, whose page has no place for messages and no Settings menu, Settings and Help still press", async () => {
   const { running, game, input } = await started({ puzzleId: "challenge100" });
   // An error in a listener is the window's to hear about, not the press's.
   const errors: string[] = [];
@@ -1502,12 +1546,470 @@ test("on a dev rig, whose page has no place for messages, the unbuilt buttons st
     errors.push(event.message);
   };
   window.addEventListener("error", heard);
+  played.length = 0;
   input.down(700, 50);
   input.up(700, 50);
+  input.down(800, 50);
+  input.up(800, 50);
   window.removeEventListener("error", heard);
   deepEqual(errors, []);
-  deepEqual(game.calls, ["settings pressed", "button released"]);
+  deepEqual(game.calls, [
+    "settings pressed",
+    "button released",
+    "help pressed",
+    "button released",
+  ]);
+  deepEqual(played, [
+    "HeroAcademySteam/data/sound/Generic_Push_Button.mp3",
+    "HeroAcademySteam/data/sound/Generic_Push_Button.mp3",
+  ]);
   running.stop();
+});
+
+// --- The Settings button's menu -----------------------------------------
+
+/** Every press in the menu: Generic_Push_Button, as served. */
+const PUSH = `HeroAcademySteam/data/${PUSH_BUTTON_SOUND}`;
+
+/**
+ * A board on the app's screen, `options` its game, with its Settings menu
+ * to look at: whether it's up (or fading out), its labels, and a press of
+ * the button with a label.
+ */
+async function withMenu(options: GameOptions) {
+  const element = boardScreen();
+  const b = await started({
+    ...options,
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+  });
+  const menu = element.querySelector<HTMLElement>("#game-menu")!;
+  const buttons = () => [...menu.querySelectorAll("button")];
+  return {
+    ...b,
+    element,
+    toast: () => element.querySelector(".toast")!,
+    open: () => {
+      b.input.down(700, 50);
+      b.input.up(700, 50);
+    },
+    shown: () => menu.classList.contains("visible"),
+    closing: () => menu.classList.contains("closing"),
+    labels: () => buttons().map((button) => button.textContent!.trim()),
+    press: (label: string) =>
+      buttons()
+        .find((button) => button.textContent!.trim() === label)!
+        .click(),
+  };
+}
+
+/** An online game, with `over` its other options. */
+const ONLINE: GameOptions = {
+  matchBoard: 1,
+  civName: "orcs",
+  tiles: { rack: ["axe"], deck: [] },
+  submit: async () => "never",
+};
+
+test("Settings opens its menu, sounding as it's let go: a challenge's is Training, Sound, Partial Undo and Close, its labels the string table's", async () => {
+  const restore = withFonts();
+  try {
+    const { running, game, open, shown, labels } = await withMenu({
+      puzzleId: "challenge100",
+    });
+    ok(!shown());
+    open();
+    deepEqual(game.calls, ["settings pressed", "button released"]);
+    deepEqual(played, [PUSH]);
+    ok(shown());
+    deepEqual(labels(), [
+      "Training (table)",
+      "Sound: ON",
+      "Partial Undo: OFF",
+      "Close",
+    ]);
+    deepEqual(game.touches, [], "no touch reaches the board");
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("an online game's menu while it's going: Replay, then Resign - Replay warning that it resets the turn once there's something to undo", async () => {
+  const restore = withFonts();
+  try {
+    const { running, game, open, labels } = await withMenu(ONLINE);
+    open();
+    deepEqual(labels(), [
+      "Replay",
+      "Resign",
+      "Training (table)",
+      "Sound: ON",
+      "Partial Undo: OFF",
+      "Close",
+    ]);
+    // Made afresh each time it opens.
+    game.undoable = true;
+    open();
+    deepEqual(labels().slice(0, 2), ["Replay (Resets Actions)", "Resign"]);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("an online game's menu once it's over - opened finished, or won from this board - has Delete and Rematch in Resign's place", async () => {
+  const restore = withFonts();
+  try {
+    const finished = await withMenu({ ...ONLINE, ending: "defeat" });
+    finished.open();
+    deepEqual(finished.labels(), [
+      "Replay",
+      "Delete",
+      "Rematch",
+      "Training (table)",
+      "Sound: ON",
+      "Partial Undo: OFF",
+      "Close",
+    ]);
+    finished.running.stop();
+
+    // A turn that won it, sent from this board.
+    const won = await withMenu({
+      ...ONLINE,
+      submit: async () => ({
+        tiles: { rack: [], deck: [] },
+        ending: "victory",
+      }),
+    });
+    won.game.winning = true;
+    won.open();
+    deepEqual(won.labels().slice(0, 2), ["Replay", "Resign"]);
+    won.press("Close");
+    won.input.down(700, 650);
+    won.input.up(700, 650);
+    won.element.querySelector<HTMLElement>(".submit-confirm-submit")!.click();
+    await settle();
+    deepEqual(won.game.sent.slice(-1), ["ended in victory"]);
+    won.open();
+    deepEqual(won.labels().slice(0, 3), ["Replay", "Delete", "Rematch"]);
+    won.running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Rematch: sounds, takes the menu away at once, and asks for the rematch - with no rematch to ask for, it only goes", async () => {
+  const restore = withFonts();
+  try {
+    let asked = 0;
+    const board = await withMenu({
+      ...ONLINE,
+      ending: "victory",
+      rematch: () => asked++,
+    });
+    board.open();
+    played.length = 0;
+    board.press("Rematch");
+    deepEqual(played, [PUSH]);
+    ok(!board.shown());
+    ok(!board.closing(), "no fade");
+    equal(asked, 1);
+    board.running.stop();
+
+    const none = await withMenu({ ...ONLINE, ending: "victory" });
+    none.open();
+    none.press("Rematch");
+    ok(!none.shown());
+    none.running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Sound turns the home screen's sound setting over and says so: off silently, on heard", async () => {
+  const restore = withFonts();
+  try {
+    const { running, open, press, labels } = await withMenu({
+      puzzleId: "challenge100",
+    });
+    open();
+    played.length = 0;
+    press("Sound: ON");
+    equal(soundOn(), false);
+    equal(localStorage.getItem("SoundsEnabled"), "false");
+    deepEqual(played, [], "turned off before its sound");
+    deepEqual(labels()[1], "Sound: OFF (table)");
+
+    // Opened again, it reads the setting afresh.
+    open();
+    deepEqual(labels()[1], "Sound: OFF (table)");
+    deepEqual(played, [], "Settings is silent too, with sound off");
+    press("Sound: OFF (table)");
+    equal(soundOn(), true);
+    deepEqual(played, [PUSH], "turned on before its sound");
+    deepEqual(labels()[1], "Sound: ON");
+    running.stop();
+  } finally {
+    localStorage.removeItem("SoundsEnabled");
+    restore();
+  }
+});
+
+test("Replay, Resign, Delete, Training and Partial Undo sound and say they aren't built yet, leaving the menu up", async () => {
+  const restore = withFonts();
+  try {
+    const going = await withMenu(ONLINE);
+    going.open();
+    for (const [label, message] of [
+      ["Replay", GAME_MENU_NOT_BUILT.replay],
+      ["Resign", GAME_MENU_NOT_BUILT.resign],
+      ["Training (table)", GAME_MENU_NOT_BUILT.training],
+      ["Partial Undo: OFF", GAME_MENU_NOT_BUILT.partialUndo],
+    ] as const) {
+      played.length = 0;
+      going.press(label);
+      deepEqual(played, [PUSH], label);
+      equal(going.toast().textContent, message);
+      ok(going.toast().classList.contains("visible"));
+      ok(going.shown(), label);
+    }
+    going.running.stop();
+
+    const over = await withMenu({ ...ONLINE, ending: "defeat" });
+    over.open();
+    over.press("Delete");
+    equal(over.toast().textContent, GAME_MENU_NOT_BUILT.delete);
+    ok(over.shown());
+    over.running.stop();
+    deepEqual(GAME_MENU_NOT_BUILT, {
+      replay: "Replay isn't built yet.",
+      resign: "Resigning isn't built yet.",
+      delete: "Deleting a game isn't built yet.",
+      training: "Training isn't built yet.",
+      partialUndo: "Partial Undo isn't built yet.",
+    });
+  } finally {
+    restore();
+  }
+});
+
+test("Close sounds and fades the menu out over 0.15s, then it's gone; opened again mid-fade, it stays", async () => {
+  const restore = withFonts();
+  try {
+    const { running, open, press, shown, closing } = await withMenu({
+      puzzleId: "challenge100",
+    });
+    mock.timers.enable({ apis: ["setTimeout"] });
+    open();
+    played.length = 0;
+    press("Close");
+    deepEqual(played, [PUSH]);
+    ok(shown() && closing(), "fading");
+    mock.timers.tick(GAME_MENU_FADE_MS - 1);
+    ok(shown());
+    mock.timers.tick(1);
+    ok(!shown() && !closing());
+
+    open();
+    press("Close");
+    open();
+    ok(shown() && !closing());
+    mock.timers.tick(GAME_MENU_FADE_MS);
+    ok(shown(), "the fade that was under way doesn't take it");
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+// --- The reinforcements list ---------------------------------------------
+
+const LIST_OPENS = "HeroAcademySteam/data/sound/UI_Game_UI_Select_Generic.mp3";
+const LIST_CLOSES = "HeroAcademySteam/data/sound/UI_PlayerCard_Dismiss.mp3";
+
+/** An online game's board, Ada's against Bob, and its reinforcements list. */
+async function withList(over: Partial<GameOptions> = {}) {
+  const element = boardScreen();
+  const b = await onlineBoard(async () => "never", {
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+    playerName: "Ada_99",
+    opponentName: "Bob",
+    tiles: { rack: ["knight"], deck: ["archer"] },
+    opponentTiles: ["orc", "orc"],
+    ...over,
+  });
+  b.game.rack = ["knight", null];
+  b.game.chest = ["archer", "knight"];
+  const list = element.querySelector<HTMLElement>("#reinforcements")!;
+  return {
+    ...b,
+    list,
+    open: () => list.classList.contains("visible"),
+    title: () => list.querySelector(".reinforcements-title")!.textContent,
+    pictures: () =>
+      [...list.querySelectorAll("img")].map((img) => [
+        img.getAttribute("src"),
+        img.alt,
+      ]),
+  };
+}
+const MINE = [
+  ["HeroAcademySteam/data/UI/Knight-hd.png", "Knight (table)"],
+  ["HeroAcademySteam/data/UI/Knight-hd.png", "Knight (table)"],
+  ["HeroAcademySteam/data/UI/Archer-hd.png", "archer"],
+];
+const THEIRS = [
+  ["HeroAcademySteam/data/UI/Orc-hd.png", "orc"],
+  ["HeroAcademySteam/data/UI/Orc-hd.png", "orc"],
+];
+
+test("an avatar tapped opens its player's reinforcements with a sound: the player's own rack and door as they are now, the opponent's as the server sent them, side 1's turned round; the X closes it with its own sound", async () => {
+  const restore = withFonts();
+  try {
+    const { running, game, input, list, open, title, pictures } =
+      await withList();
+    played.length = 0;
+    input.down(350, 50);
+    ok(input.captured());
+    ok(!open(), "not until it's let go");
+    input.move(360, 60);
+    input.up(360, 60);
+    ok(!input.captured());
+    ok(open());
+    equal(title(), "Reinforcements (table): Ada_99");
+    deepEqual(pictures(), MINE);
+    ok(!list.classList.contains("mirrored"));
+    deepEqual(played, [LIST_OPENS]);
+
+    list.querySelector<HTMLElement>(".reinforcements-close")!.click();
+    deepEqual(played, [LIST_OPENS, LIST_CLOSES]);
+    ok(list.classList.contains("closing"));
+
+    input.down(550, 50);
+    input.up(550, 50);
+    equal(title(), "Reinforcements (table): Bob");
+    deepEqual(pictures(), THEIRS);
+    ok(list.classList.contains("mirrored"));
+    // The board heard none of it.
+    deepEqual(game.calls, []);
+    deepEqual(game.touches, []);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("from the away side, the player's own avatar is the right one, and the opponent's the left", async () => {
+  const restore = withFonts();
+  try {
+    const { running, input, list, title, pictures } = await withList({
+      player: 1,
+    });
+    input.down(550, 50);
+    input.up(550, 50);
+    equal(title(), "Reinforcements (table): Ada_99");
+    deepEqual(pictures(), MINE);
+    ok(list.classList.contains("mirrored"));
+    input.down(350, 50);
+    input.up(350, 50);
+    equal(title(), "Reinforcements (table): Bob");
+    deepEqual(pictures(), THEIRS);
+    ok(!list.classList.contains("mirrored"));
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("an avatar held 0.6s opens the list with no sound, and its release does nothing more", async () => {
+  const restore = withFonts();
+  try {
+    const { running, input, open, pictures } = await withList();
+    mock.timers.enable({ apis: ["setTimeout"] });
+    played.length = 0;
+    input.down(550, 50);
+    mock.timers.tick(599);
+    ok(!open());
+    mock.timers.tick(1);
+    ok(open());
+    deepEqual(pictures(), THEIRS);
+    input.up(550, 50);
+    ok(!input.captured());
+    deepEqual(played, []);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("an avatar slid off, or its press taken away, opens nothing", async () => {
+  const restore = withFonts();
+  try {
+    const { running, input, open } = await withList();
+    mock.timers.enable({ apis: ["setTimeout"] });
+    played.length = 0;
+    // Off it - even onto the other one, or back again.
+    input.down(350, 50);
+    input.move(550, 50);
+    input.move(350, 50);
+    mock.timers.tick(600);
+    input.up(350, 50);
+    ok(!open());
+    input.down(350, 50);
+    input.loseCapture();
+    input.cancel(350, 50);
+    mock.timers.tick(600);
+    ok(!open());
+    deepEqual(played, []);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("the lists open on the opponent's turn and once the game's over, but not while a turn plays back", async () => {
+  const restore = withFonts();
+  try {
+    for (const over of [
+      { yourTurn: false },
+      { yourTurn: false, ending: "defeat" },
+    ] as const) {
+      const { running, input, open } = await withList(over);
+      input.down(350, 50);
+      input.up(350, 50);
+      ok(open());
+      running.stop();
+    }
+    const { running, game, input, open } = await withList();
+    game.replaying = true;
+    input.down(350, 50);
+    input.up(350, 50);
+    ok(!open());
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("both players' pictures are in before the board is, each once; an opponent with no team yet has an empty list", async () => {
+  const restore = withFonts();
+  try {
+    const { running } = await withList();
+    deepEqual(art.filter((url) => /Knight|Archer|Orc/.test(url)).sort(), [
+      "HeroAcademySteam/data/UI/Archer-hd.png",
+      "HeroAcademySteam/data/UI/Knight-hd.png",
+      "HeroAcademySteam/data/UI/Orc-hd.png",
+    ]);
+    running.stop();
+    const none = await withList({ opponentTiles: undefined });
+    none.input.down(550, 50);
+    none.input.up(550, 50);
+    ok(none.open());
+    deepEqual(none.pictures(), []);
+    none.running.stop();
+  } finally {
+    restore();
+  }
 });
 
 // --- The action-point wheel ---------------------------------------------

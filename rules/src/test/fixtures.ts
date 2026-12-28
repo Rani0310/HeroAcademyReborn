@@ -29,6 +29,7 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    overrideEquippable: false,
     ...over,
   };
 }
@@ -97,6 +98,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     type: "unit",
     cls: "",
     portrait: "",
+    largePortrait: "",
     hitpoints: 1000,
     defense: 0,
     resist: 0,
@@ -124,6 +126,8 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     deploysOntoBodies: false,
     deploysOnBoard: false,
     canBeDeployedTo: false,
+    untargettableAtRangeIfAlive: false,
+    canTargetStealthedUnits: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
@@ -140,6 +144,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     canDualWield: false,
     ongoing: null,
     comboCapable: false,
+    autoAttach: null,
     ...rest,
     attack: {
       knockback: 0,
@@ -186,6 +191,7 @@ export function gameSettings(over: Partial<GameSettings> = {}): GameSettings {
     knockoutDeathThreshold: 1,
     premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
     useVictoryHealthPool: true,
+    initialUnitWeighting: 3,
     ...over,
   };
 }
@@ -216,3 +222,12 @@ export function gameState(
     ...over,
   };
 }
+
+/** The TF2 sniper's crouch, `tf2a-snipeBuff`. */
+export const snipeBuff = buffSpec({
+  name: "tf2a-snipeBuff",
+  effects: [
+    { kind: "modifyStat", stat: "unmodifiedPower", mode: "add", value: 250 },
+  ],
+  consume: "onActionMoveOrDamage",
+});

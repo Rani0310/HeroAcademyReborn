@@ -50,6 +50,7 @@ import type {
 } from "../types.js";
 import { clearStorage, mockFetch, mockImages } from "./test-utils.js";
 import { loadStrings } from "../strings.js";
+import { setSoundOn } from "../sound.js";
 import { loadPlayerColors } from "../player-colors.js";
 import type { UnitBioContent } from "../unit-bio.js";
 import { lowWarningOpacity } from "../player-banner.js";
@@ -65,6 +66,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     type: "unit",
     cls: "",
     portrait: "",
+    largePortrait: "",
     hitpoints: 1000,
     defense: 0,
     resist: 0,
@@ -92,6 +94,8 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     deploysOntoBodies: false,
     deploysOnBoard: false,
     canBeDeployedTo: false,
+    untargettableAtRangeIfAlive: false,
+    canTargetStealthedUnits: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
@@ -108,6 +112,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     canDualWield: false,
     ongoing: null,
     comboCapable: false,
+    autoAttach: null,
     attack: {
       knockback: 0,
       leechPct: 0,
@@ -152,6 +157,7 @@ const buff = (name: string): BuffSpec => ({
   onePerCasterPerUnit: false,
   onePerCaster: false,
   diesWithCaster: false,
+  overrideEquippable: false,
 });
 /** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
 const UBER: BuffSpec = {
@@ -167,6 +173,7 @@ const COMBO: BuffSpec = {
   effects: [{ kind: "combo" }],
   consume: "endOfTurn",
   onePerCasterPerUnit: true,
+  overrideEquippable: true,
 };
 
 /** The Shaolin Monk's debuff: max HP x0.75, its caster's one out at a time. */
@@ -178,6 +185,7 @@ const MONK_DEBUFF: BuffSpec = {
   ],
   onePerCaster: true,
   diesWithCaster: false,
+  overrideEquippable: false,
 };
 
 /** The Engineer's shield: a barrier, spent on the next hit. */
@@ -206,6 +214,15 @@ const RAGE: BuffSpec = {
   ],
   consume: "onPowerAction",
   consumesAllOthers: true,
+};
+
+/** The TF2 sniper's crouch: 250 more on each hit of its next attack, gone with that, a move or a hit. */
+const SNIPE: BuffSpec = {
+  ...buff("snipe"),
+  effects: [
+    { kind: "modifyStat", stat: "unmodifiedPower", mode: "add", value: 250 },
+  ],
+  consume: "onActionMoveOrDamage",
 };
 
 /** The phantom a necromancer raises: 100 HP, and gone for good when knocked out. */
@@ -500,6 +517,11 @@ const DATABASE = new Map<string, UnitStats>([
       name: "rowsniper",
       bonusRange: { xMin: -7, xMax: 7, yMin: 0, yMax: 0 },
     }),
+  ],
+  // The TF2 sniper's crouch, on a unit that reaches three tiles.
+  [
+    "marksman",
+    stats({ name: "marksman", power: 100, maxRange: 3, autoAttach: SNIPE }),
   ],
   // The volley's two shots, fired two tiles.
   ["volleyer", stats({ name: "volleyer", maxRange: 2 })],
@@ -860,14 +882,17 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     equipsOverExisting: false,
     heal: null,
     consumedOnUse: false,
+    upgradesPuppet: false,
     destroysGearClass: null,
     transferToAllies: null,
     deployCost: 1,
     respawn: false,
+    vaporize: false,
     buff: null,
     power: 0,
     aoeRadius: 0,
     bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+    asymmetricTargeting: false,
     damageType: "physical",
     // A cast's blast falls off by its conservation, which the AttackInfo
     // constructor starts at 1 - the full hit - as the loader does.
@@ -956,6 +981,8 @@ const POWERUPS = new Map<string, PowerupInfo>([
   // The warrior's Bloodrage (see DATABASE): every buff is an entity too.
   ["bloodrageBuff", item({ kind: "buff", buff: RAGE })],
   ["shield", item({ kind: "buff", buff: SHIELDS })],
+  // The marksman's crouch (see DATABASE).
+  ["snipe", item({ kind: "buff", buff: SNIPE, upgradesPuppet: true })],
   [
     "risingCharm",
     item({
@@ -1042,6 +1069,7 @@ const POWERUPS = new Map<string, PowerupInfo>([
       respawn: true,
     }),
   ],
+  // Like database.xml's, its blast stomps the bodies in it (<Vaporize/>).
   [
     "inferno",
     item({
@@ -1052,10 +1080,11 @@ const POWERUPS = new Map<string, PowerupInfo>([
       aoeRadius: 1,
       damageType: "magic",
       deploySound: "sound/Inferno.mp3",
+      vaporize: true,
     }),
   ],
   // database.xml's dragon: 600 at the square aimed at and the three before
-  // it, falling off by 0.75 a square.
+  // it, falling off by 0.75 a square, turned round for player 1.
   [
     "dragon",
     item({
@@ -1065,7 +1094,9 @@ const POWERUPS = new Map<string, PowerupInfo>([
       power: 600,
       damageType: "magic",
       bonusRange: { xMin: -3, xMax: 0, yMin: 0, yMax: 0 },
+      asymmetricTargeting: true,
       attack: { ...stats().attack, aoeDamageConservation: 0.75 },
+      deployEffect: "fx/dragon",
     }),
   ],
   // Triples its wearer's power: enough for a big attack.
@@ -1305,6 +1336,7 @@ function settings(over: Partial<GameSettings> = {}): GameSettings {
     knockoutDeathThreshold: 1,
     premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
     useVictoryHealthPool: true,
+    initialUnitWeighting: 3,
     ...over,
   };
 }
@@ -1697,6 +1729,36 @@ const FADER_CLIPS: Record<string, string> = {
   IdleActive: slide(0.5, 200, 250, 10),
   Ability: slide(0.3, 400, 430, 60),
 };
+/**
+ * The marksman's puppet, standing or crouched, each of its clips holding its
+ * body somewhere else (MARKSMAN_CLIPS), so a frame shows which one it's in:
+ * the two looks differ in their idle and their Attack, as the TF2 sniper's
+ * do, and kneel, walk and flinch the same.
+ */
+const marksmanXml = (look: "Stand" | "Kneel") => `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="snipe/${look}"/>
+  <Anim type="Attack" name="snipe/${look}Attack"><Tag Type="Attack" Time="0.5"/></Anim>
+  <Anim type="Ability" name="snipe/Ability"/>
+  <Anim type="Ability2" name="snipe/Ability2"/>
+  <Anim type="Move" name="snipe/Move"/>
+  <Anim type="Damaged" name="snipe/Damaged"/>
+  <Anim type="IdleActive" name="snipe/IdleActive"/>
+</Puppet>`;
+const MARKSMAN_CLIPS: Record<string, string> = {
+  Stand: slide(1, 0, 0, 0),
+  Kneel: slide(1, 100, 100, 0),
+  StandAttack: slide(1, 200, 200, 0),
+  KneelAttack: slide(1, 300, 300, 0),
+  // On its way down.
+  Ability: slide(0.3, 0, 90, 0),
+  // And getting up.
+  Ability2: slide(0.8, 600, 680, 0),
+  Move: slide(0.8, 400, 400, 0),
+  Damaged: slide(0.6, 500, 500, 0),
+  IdleActive: slide(1, 700, 700, 0),
+};
 /** How far right `pose`'s body is: its bone's own translate, the first of its part's. */
 const bodyAt = (pose: PuppetPose | undefined) => {
   const body = (pose ?? []).find((part) =>
@@ -1805,6 +1867,8 @@ const SORCERER_ATTACK_CLIP =
 // Every effect puppet: a 1s Play. The spark also has a sound at 0.1s and
 // spawns an ember from its own root at 0.2s. The flare spawns two: an
 // untied one at 0.1s, and one at 0.2s from a bone its clip doesn't have.
+// The dragon, on the sorcerer's Attack clip for its bones, breathes fire
+// from its hand at 0.2s.
 const fxXml = (name: string) => `<Puppet>
   ${
     name === "spark"
@@ -1829,14 +1893,16 @@ const fxXml = (name: string) => `<Puppet>
   }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
-  <Anim type="Play" name="fx/Play">${
+  <Anim type="Play" name="${name === "dragon" ? "sorc/Attack" : "fx/Play"}">${
     name === "spark"
       ? `<Tag Type="PlaySound" Time="0.1" Filename="sound/Test_Spark.mp3"/>` +
         `<Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneRoot" Filename="fx/ember"/>`
       : name === "flare"
         ? `<Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/loose"/>` +
           `<Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneTip" Filename="fx/tipped"/>`
-        : ""
+        : name === "dragon"
+          ? `<Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneHand" Filename="fx/breath"/>`
+          : ""
   }</Anim>
   <Anim type="Idle" name="fx/Idle"/>
 </Puppet>`;
@@ -1844,6 +1910,7 @@ const UPGRADES = new Map([
   ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
   ["warrior", ["test/warriorRage"]],
   ["mystic", ["test/mysticRage"]],
+  ["marksman", ["test/marksmanCrouched"]],
 ]);
 /**
  * A Tribe unit's puppet, in its calm look or its BloodRage upgrade's angry
@@ -2417,6 +2484,12 @@ beforeEach(() => {
       if (url.endsWith("/test/iconstill.Puppet")) {
         return TEST_PUPPET_XML.replace('name="test/Idle"', 'name="x/Still"');
       }
+      if (url.endsWith("/test/marksman.Puppet")) return marksmanXml("Stand");
+      if (url.endsWith("/test/marksmanCrouched.Puppet")) {
+        return marksmanXml("Kneel");
+      }
+      const snipe = /\/snipe\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (snipe) return MARKSMAN_CLIPS[snipe];
       if (/\/test\/\w+\.Puppet$/.test(url)) return TEST_PUPPET_XML;
       if (url.endsWith("/Effects/VictoryChallenge01.Puppet")) {
         return CELEBRATION_XML;
@@ -2951,6 +3024,7 @@ test("a hit that changes no health shows no health bar", async () => {
       onePerCasterPerUnit: false,
       onePerCaster: false,
       diesWithCaster: false,
+      overrideEquippable: false,
     },
     sourceUnitId: orc.id,
   });
@@ -4432,6 +4506,140 @@ test("the dragon breathes down a line: the square it's dropped on and the three 
   equal(hpAt(4, 3), 1000, "nothing off its line");
 });
 
+test("the away player's dragon comes from their side, the right: its line, its art and its fire are all turned round", async () => {
+  /** \`player\`'s dragon on 4,2: what's left of the row of six it's cast on, and its effects 0.21s in. */
+  const cast = async (player: number) => {
+    const { game, advance } = await board(
+      [
+        placed("knight", 0, 0, player),
+        ...[1, 2, 3, 4, 5, 6].map((x) => placed("orc", x, 2, 1 - player)),
+      ],
+      {},
+      { hand: ["dragon"] },
+      [],
+      PUPPET_ART,
+    );
+    game.game.activePlayer = player;
+    game.handleHandClick(0);
+    game.handleTileClick(4, 2);
+    await settle();
+    advance(210);
+    await settle();
+    return {
+      hp: game.game.units.filter((u) => u.typeName === "orc").map((u) => u.hp),
+      effects: advance(0).castEffects.map((e) => ({
+        at: [e.x, e.y],
+        facing: e.facing,
+        x: e.offsetUnits.x,
+      })),
+    };
+  };
+
+  const home = await cast(0);
+  deepEqual(home.hp, [745, 665, 550, 400, 1000, 1000]);
+  const [homeDragon, homeFire, ...homeRest] = home.effects;
+  deepEqual(homeRest, []);
+  deepEqual([homeDragon!.at, homeDragon!.facing], [[4, 2], 1]);
+  equal(homeFire!.facing, 1);
+  equal(homeFire!.x, 20, "from its hand");
+
+  const away = await cast(1);
+  deepEqual(away.hp, [1000, 1000, 1000, 400, 550, 665]);
+  const [awayDragon, awayFire, ...awayRest] = away.effects;
+  deepEqual(awayRest, []);
+  deepEqual([awayDragon!.at, awayDragon!.facing], [[4, 2], -1]);
+  deepEqual([awayFire!.facing, awayFire!.x], [-1, -20]);
+});
+
+test("the away player's other powers go off unturned", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 0, 0, 1)],
+    {},
+    { hand: ["blast"] },
+  );
+  game.game.activePlayer = 1;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  await settle();
+  deepEqual(
+    advance(0).castEffects.map((e) => e.facing),
+    [1],
+  );
+});
+
+test("the inferno stomps every enemy body in its blast as its hit lands, not the caster's own, and earns no action point back", async () => {
+  const { game, log, frames, advance } = await board(
+    [
+      placed("knight", 0, 0),
+      placed("orc", 3, 2, 1, { knockedOut: true }),
+      placed("orc", 5, 3, 1, { knockedOut: true }),
+      placed("knight", 4, 3, 0, { knockedOut: true }),
+      placed("orc", 6, 2, 1, { knockedOut: true }),
+    ],
+    {},
+    { hand: ["inferno"] },
+  );
+  const [, enemyBody, cornerBody, ownBody, outside] = game.game.units as Unit[];
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  equal(game.game.units.includes(enemyBody!), false, "the enemy's body");
+  equal(game.game.units.includes(cornerBody!), false, "one on a corner");
+  // The cast skips the caster's own side before it looks for a body
+  // (FUN_0042bb40 at 0x42c409-0x42c433, then 0x42c450).
+  ok(game.game.units.includes(ownBody!), "not the caster's own");
+  ok(game.game.units.includes(outside!), "not one outside the blast");
+  equal(game.game.stompCount, 2);
+  equal(game.game.ap, 4, "the cast's 1 off, nothing back");
+  advance(690);
+  equal(heard("sound/KO_Player_Stomp.mp3"), false, "not before the hit");
+  ok(frames.at(-1)!.units.includes(enemyBody!), "still lying there");
+  advance(20); // 0.71s
+  ok(heard("sound/KO_Player_Stomp.mp3"), "the stomp's thud at the hit");
+  equal(log.filter((line) => line.endsWith(" is stomped!")).length, 2);
+  ok(frames.at(-1)!.units.includes(cornerBody!), "fading out");
+});
+
+test("a spell without <Vaporize/> leaves the bodies in its blast lying there", async () => {
+  const { game } = await board(
+    [placed("knight", 0, 0), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["dragon"] },
+  );
+  const body = game.game.units[1]!;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  ok(game.game.units.includes(body));
+  equal(game.game.stompCount, 0);
+});
+
+test("the inferno stomping a fallen Tribe unit sets its teammates raging at the hit, and they play GainBloodRage through", async () => {
+  const { game, frames, advance, clip } = await board(
+    [
+      placed("knight", 0, 0),
+      placed("warrior", 3, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    { hand: ["inferno"] },
+    [],
+    RAGE_ART,
+    ["knight", "warrior"],
+  );
+  const [, body, teammate] = game.game.units as Unit[];
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  deepEqual(ragesOf(teammate!), [body!.id]);
+  advance(690);
+  ok(clip(teammate!) !== "GainBloodRage", "not before the hit");
+  advance(20); // 0.71s
+  equal(clip(teammate!), "GainBloodRage");
+  equal(rageLook(frames.at(-1)!, teammate!), "calm");
+  advance(1230); // 1.94s
+  equal(rageLook(frames.at(-1)!, teammate!), "calm", "through its 1.25s clip");
+  advance(20); // 1.96s
+  equal(rageLook(frames.at(-1)!, teammate!), "angry");
+});
+
 test("a spell's hit lands 0.7s after it's cast, and only then does the bar drop", async () => {
   const { game, frames, unit, advance } = await board(
     STANDARD,
@@ -5040,13 +5248,69 @@ test("a swap costs whatever the settings price it at", async () => {
   equal(game.game.ap, 3);
 });
 
-test("a tile swapped into the door can come back out when the turn ends", async () => {
+test("a tile swapped into the door can come back out when the turn ends, once nothing else is left", async () => {
   const { game } = await board(STANDARD, {}, { hand: SEVEN });
   game.swapHandTile(0);
   game.swapHandTile(1);
-  // The chest now holds armor, then the sword, then the potion.
+  // The chest now holds armor, then the sword, then the potion: the armor
+  // first, as the two swapped tiles are skipped; then nothing else is left.
   deepEqual(game.endTurn(), ["armor", "sword"]);
   deepEqual(game.rack.slice(0, 2), ["armor", "sword"]);
+});
+
+/** A board whose every draw takes the last tile it may. */
+const lastEachTime = { rng: () => 0.99 };
+
+test("the turn's refill skips a tile swapped into the door that turn", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    {},
+    [],
+    lastEachTime,
+  );
+  game.swapHandTile(0);
+  // The chest holds armor, then the sword: the last is the sword, skipped.
+  deepEqual(game.endTurn(), ["armor"]);
+  deepEqual(game.chest, ["sword"]);
+});
+
+test("the skip lasts the one turn: next turn's refill can draw it", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    {},
+    [],
+    lastEachTime,
+  );
+  game.swapHandTile(0);
+  game.endTurn();
+  game.swapHandTile(1);
+  // The chest holds the sword (last turn's swap), then the potion (this
+  // turn's): only the potion is skipped.
+  deepEqual(game.endTurn(), ["sword"]);
+  deepEqual(game.chest, ["potion"]);
+});
+
+test("after an opening hand's deal, the turn's refill skips what was swapped", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    {},
+    [COUNCIL],
+    {},
+    [],
+    lastEachTime,
+  );
+  game.dealOpeningHand();
+  equal(game.chest.length, 1);
+  const [left] = game.chest;
+  game.swapHandTile(0);
+  deepEqual(game.endTurn(), [left]);
 });
 
 test("a swap is refused when the chest is empty: there's nothing to swap with, so nothing is spent", async () => {
@@ -5090,23 +5354,43 @@ const COUNCIL: CivInfo = {
   deck: ["knight", "archer", "sword", "potion", "inferno", "armor", "orc"],
 };
 
-test("dealing an opening hand fills the rack from the civ's whole deck and starts a fresh undo history", async () => {
+test("dealing an opening hand fills the rack from the civ's whole deck, units first, shuffles it, and starts a fresh undo history", async () => {
   const { game, log } = await board(STANDARD, {}, {}, [COUNCIL]);
   game.handleTileClick(2, 2);
   game.handleTileClick(1, 1);
   game.dealOpeningHand();
+  // settings' initialUnitWeighting (3) units - the orc ahead of the gear
+  // listed before it - then any tile: knight, archer, orc, sword, potion,
+  // inferno. Then the shuffle, which with a random source of 0 moves the
+  // first slot's tile to the end.
   deepEqual(game.rack, [
-    "knight",
     "archer",
+    "orc",
     "sword",
     "potion",
     "inferno",
-    "armor",
+    "knight",
   ]);
-  deepEqual(game.chest, ["orc"]);
+  deepEqual(game.chest, ["armor"]);
   equal(game.canUndo(), false);
   equal(game.selectedUnit, null);
-  ok(log.includes("Dealt 6: knight, archer, sword, potion, inferno, armor"));
+  ok(log.includes("Dealt 6: archer, orc, sword, potion, inferno, knight"));
+});
+
+test("the opening hand forces as many units as settings say, and none that aren't in the database", async () => {
+  let { game } = await board(STANDARD, { initialUnitWeighting: 0 }, {}, [
+    COUNCIL,
+  ]);
+  game.dealOpeningHand();
+  deepEqual(game.chest, ["orc"], "no units forced: a plain fill");
+
+  const stranger: CivInfo = { ...COUNCIL, deck: ["sword", "unheardOf"] };
+  ({ game } = await board(STANDARD, {}, {}, [stranger], {}, [], {
+    civName: "humans",
+  }));
+  game.dealOpeningHand();
+  // Dealt sword, unheardOf; shuffled, empty slots too.
+  deepEqual(game.rack, ["unheardOf", null, null, null, null, "sword"]);
 });
 
 test("the away player's own civ is recognised from side 1's units, not the home side's, and deals from its deck", async () => {
@@ -5120,7 +5404,7 @@ test("the away player's own civ is recognised from side 1's units, not the home 
     { player: 1 },
   );
   game.dealOpeningHand();
-  equal(game.rack[0], "warrior");
+  ok(game.rack.includes("warrior"), "the orcs' deck, not the Council's");
 });
 
 test("a board told which civ it's fielding deals from that civ's deck, not the one it would recognise", async () => {
@@ -5159,7 +5443,17 @@ test("with no random source given, the deal is drawn with Math.random", async ()
     rng: undefined,
   });
   game.dealOpeningHand();
-  deepEqual(game.chest, ["knight"], "the last tile left, each time");
+  // The last unit left three times (orc, archer, knight), then the last
+  // tile left (armor, inferno, potion).
+  deepEqual(game.rack, [
+    "orc",
+    "archer",
+    "knight",
+    "armor",
+    "inferno",
+    "potion",
+  ]);
+  deepEqual(game.chest, ["sword"]);
 });
 
 test("tiles dealt somewhere else - an online game's server - go in the dock and the chest as they come, a fresh start with no undo", async () => {
@@ -6035,8 +6329,9 @@ test("a fresh opening hand forgets the units respawned into the old one", async 
   body.maxHp = 1100;
   play(game, 0, 2, 2);
   game.dealOpeningHand();
-  equal(game.rack[0], "knight");
-  play(game, 0, 0, 0);
+  const knight = game.rack.indexOf("knight");
+  ok(knight >= 0);
+  play(game, knight, 0, 0);
   equal(game.game.units.find((u) => u.x === 0 && u.y === 0)!.maxHp, 1000);
 });
 
@@ -6592,6 +6887,27 @@ test("leaving the board stops both loops at once, the ponder loop without its fa
   deepEqual(fadesOf(PONDER), [[1, 1]]);
 });
 
+test("sound turned off mid-board stops both loops, and turned back on starts them again, once", async () => {
+  const { game, advance } = await board();
+  game.handleTileClick(2, 2); // the knight: the ponder loop too
+  try {
+    setSoundOn(false);
+    ok(stopped.some(isFile(FIELD)));
+    ok(stopped.some(isFile(PONDER)));
+    advance(16);
+    equal(timesHeard(FIELD), 1, "nothing while it's off");
+    setSoundOn(true);
+    advance(16);
+    equal(timesHeard(FIELD), 2);
+    equal(timesHeard(PONDER), 2, "its unit still picked");
+    advance(16);
+    equal(timesHeard(FIELD), 2);
+    equal(timesHeard(PONDER), 2);
+  } finally {
+    setSoundOn(true);
+  }
+});
+
 // --- floating damage and heal numbers ---------------------------------------
 
 /** Which font page a floating number is drawn from. */
@@ -6809,6 +7125,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       onePerCasterPerUnit: false,
       onePerCaster: false,
       diesWithCaster: false,
+      overrideEquippable: false,
     },
     sourceUnitId: orc.id,
   });
@@ -10737,7 +11054,7 @@ test("a replayed attack, heal or ally ability finds its target on the square it 
   deepEqual(at(dojo.unit("ninja")), [5, 4], "the ninja swaps in");
 });
 
-test("an action that doesn't fit the board warns and is skipped, and the rest still plays: a swap through the door shows nothing, only spends its AP", async () => {
+test("an action that doesn't fit the board warns and is skipped, and the rest still plays", async () => {
   const turn = await homeTurn((game) => {
     game.handleTileClick(2, 3);
     game.handleTileClick(1, 3);
@@ -10766,11 +11083,57 @@ test("an action that doesn't fit the board warns and is skipped, and the rest st
   );
   advance(0);
   equal(game.game.ap, 4, "the swap's AP, and nothing else");
-  advance(0);
+  advance(900);
   deepEqual(at(unit("archer")), [1, 3], "then the walk");
   equal(game.replaying, true);
   advance(0);
   equal(game.replaying, false);
+});
+
+test("a swap played back says so in the middle of the screen, with the door's sound and not which tile, and the next action waits for it to go", async () => {
+  const turn = await homeTurn((game) => {
+    game.handleTileClick(2, 3);
+    game.handleTileClick(1, 3);
+  });
+  const { game, advance, unit } = await awayBoard(STANDARD, {}, [], BANNER_ART);
+  game.prepareReplay({
+    ...turn,
+    actions: [{ kind: "swap", slot: 0 }, ...turn.actions],
+  });
+  equal(heard("sound/UI_Game_Chest_Tap.mp3"), false);
+  game.startReplay();
+  ok(heard("sound/UI_Game_Chest_Tap.mp3"));
+  const [banner] = advance(0).banners;
+  deepEqual(
+    [banner!.text, banner!.over, banner!.dropPoints, banner!.alpha],
+    ["Swapped an item!", null, 5, 1],
+  );
+  equal(advance(890).banners.length, 1);
+  deepEqual(at(unit("archer")), [2, 3], "the walk hasn't started");
+  deepEqual(advance(20).banners, []);
+  deepEqual(at(unit("archer")), [1, 3]);
+});
+
+test("a swap's label is in the player's language, and skipping the replay takes it down", async () => {
+  await withStrings({ "Swapped an item": "Objekt getauscht" }, async () => {
+    const turn = await homeTurn((game) => {
+      game.handleTileClick(2, 3);
+      game.handleTileClick(1, 3);
+    });
+    const { game, advance } = await awayBoard(STANDARD, {}, [], BANNER_ART);
+    game.prepareReplay({ ...turn, actions: [{ kind: "swap", slot: 0 }] });
+    game.startReplay();
+    equal(advance(0).banners[0]!.text, "Objekt getauscht!");
+    game.skipReplay();
+    deepEqual(advance(0).banners, []);
+  });
+});
+
+test("the player swapping a tile sees no label: they know", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], BANNER_ART);
+  game.dealTiles(["knight", null, null, null, null, null], ["orc"]);
+  equal(game.swapHandTile(0), true);
+  deepEqual(advance(0).banners, []);
 });
 
 /**
@@ -11067,8 +11430,8 @@ test("a big attack names itself over the attacker as it starts, then fades away"
   game.handleTileClick(3, 2);
   const [banner] = frames.at(-1)!.banners;
   deepEqual(
-    [banner!.text, banner!.x, banner!.y],
-    ["<Big Attack>!", 2, 2],
+    [banner!.text, banner!.over],
+    ["<Big Attack>!", { x: 2, y: 2 }],
     "no name for it in the strings, so the stand-in",
   );
   deepEqual([banner!.dropPoints, banner!.alpha], [5, 1]);
@@ -13181,7 +13544,7 @@ test("a typhoon sweeps from row 0 of the column it's cast in, at once", async ()
 });
 
 test("no other power gets the typhoon's sweep", async () => {
-  const b = await board([placed("knight", 0, 0)], {}, { hand: ["dragon"] });
+  const b = await board([placed("knight", 0, 0)], {}, { hand: ["inferno"] });
   b.game.handleHandClick(0);
   b.game.handleTileClick(5, 3);
   await settle();
@@ -14902,6 +15265,73 @@ test("a hit on a crystal moves its side's bar with the damage number: the fill a
   near(done.trail, after);
 });
 
+/** The orcs with two crystals in their pool, the one by the knight a hit from gone: his 300 takes its last 100. */
+const NEARLY_LOST = [
+  ...STANDARD,
+  placed("crystal", 2, 1, 1, { victoryHealthPool: true, healthFraction: 0.1 }),
+  placed("crystal", 7, 4, 1, { victoryHealthPool: true }),
+];
+
+/** The knight destroys the crystal beside him, then steps onto what's left of it, which takes it off the board. */
+function destroyAndStomp(game: GameController) {
+  const crystals = () => game.game.units.filter((u) => u.stats.victoryUnit);
+  const before = crystals().length;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(crystals().length, before, "destroyed, it lies where it stood");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(crystals().length, before - 1, "stepped on, it's gone");
+}
+
+test("a destroyed crystal still counts in its side's bar and number once it's stepped on", async () => {
+  const { game, advance } = await bannerBoard(NEARLY_LOST);
+  const orcs = () => sidesOf(advance(0))[1];
+  near(orcs().fill, 0.55);
+  equal(orcs().number, "55%");
+  destroyAndStomp(game);
+  advance(5000);
+  // 1000 of the 2000 the side started with, not of the 1000 still there.
+  equal(orcs().number, "50%");
+  game.endTurn();
+  near(orcs().fill, 0.5, "a new turn's snap");
+  near(orcs().trail, 0.5);
+});
+
+test("a side's last crystal stepped on leaves its bar empty and at 0%, and undoing it all fills it again", async () => {
+  const { game, advance } = await bannerBoard(NEARLY_LOST.slice(0, -1));
+  const orcs = () => sidesOf(advance(0))[1];
+  destroyAndStomp(game);
+  advance(5000);
+  game.undo();
+  deepEqual([orcs().fill, orcs().number], [0, "0%"], "back on the board");
+  game.undo();
+  near(orcs().fill, 0.1);
+  equal(orcs().number, "10%");
+  destroyAndStomp(game);
+  game.endTurn();
+  const { fill, trail, number } = orcs();
+  deepEqual([fill, trail, number], [0, 0, "0%"]);
+});
+
+test("a saved board that's lost a crystal still counts it in its side's bar and number", async () => {
+  const from = await board(NEARLY_LOST, {}, {}, [], {}, [], {
+    submit: "ready",
+  });
+  destroyAndStomp(from.game);
+  const saved = from.game.endTurnToSend().board as unknown as SavedBoard;
+  const { game, advance } = await bannerBoard(
+    NEARLY_LOST,
+    {},
+    {},
+    { submit: "ready", player: 1 },
+  );
+  game.loadBoard(saved);
+  const orcs = sidesOf(advance(0))[1];
+  near(orcs.fill, 0.5);
+  equal(orcs.number, "50%");
+});
+
 test("a hit on an ordinary unit leaves the bars where they are", async () => {
   const { game, advance } = await bannerBoard();
   game.handleTileClick(2, 2);
@@ -16200,4 +16630,526 @@ test("a loss doesn't stop the right button: only a win locks the board", async (
   b.game.mouseOverUnitBio(px, py, true);
   b.advance(0);
   equal(biosIn(b.advance(200))[0]!.opacity, 1);
+});
+
+// --- the TF2 sniper's crouch --------------------------------------------------
+
+/**
+ * `units` as an online game's turn began with them, for a replay: their ids
+ * go with the turn, as they do in a real game.
+ */
+async function crouchTurn(
+  units: PreplacedUnit[],
+  play: (game: GameController) => void,
+): Promise<LastTurn> {
+  const { game } = await board(units, {}, {}, [], {}, [], { submit: "ready" });
+  const start: SavedBoard = {
+    units: asSent(game.game.units),
+    ap: game.game.ap,
+    koCount: 0,
+    koCountByType: {},
+    stompCount: 0,
+    gameOver: null,
+    victoryPool: [],
+    dockUnits: { 0: [], 1: [] },
+  };
+  play(game);
+  const { board: end, actions } = game.endTurnToSend();
+  return {
+    seat: 0,
+    start,
+    actions: actions as TurnAction[],
+    board: end as unknown as SavedBoard,
+  };
+}
+
+/** A marksman at 2,2, a knight behind it, and an orc three tiles in front, on a turn of `ap` AP; the marksman drawn, and `crouched` from the start if asked. */
+async function snipeBoard({
+  ap = 5,
+  crouched = false,
+  others = [] as PreplacedUnit[],
+  puzzleOver = {} as Partial<PuzzleData>,
+  puppets = ["marksman"],
+  art = {} as Record<string, { w: number; h: number }>,
+  online = false,
+} = {}) {
+  const b = await board(
+    [
+      placed("marksman", 2, 2, 0, { equip: crouched ? ["snipe"] : [] }),
+      placed("knight", 1, 3),
+      placed("orc", 5, 2, 1),
+      ...others,
+    ],
+    { actionPointsPerTurn: ap },
+    puzzleOver,
+    [],
+    { ...PUPPET_ART, ...art },
+    puppets,
+    online ? { submit: "ready" } : {},
+  );
+  const marksman = b.unit("marksman");
+  /** Where its body is `ms` later: see MARKSMAN_CLIPS. */
+  const bodyAfter = (ms: number) =>
+    bodyAt(b.advance(ms).poses.get(marksman.id));
+  const tap = (x: number, y: number) => b.game.handleTileClick(x, y);
+  return { ...b, marksman, bodyAfter, tap };
+}
+
+test("the action that spends the last AP leaves the side's sniper crouched: it kneels once the action is done, stays down, and cross-fades into its crouched look", async () => {
+  const { game, marksman, bodyAfter, tap, log } = await snipeBoard({ ap: 2 });
+  tap(1, 3);
+  tap(1, 4);
+  deepEqual(buffNames(marksman), [], "not with AP left");
+  bodyAfter(1000);
+  tap(2, 2);
+  tap(4, 2);
+  deepEqual(buffNames(marksman), ["snipe"]);
+  ok(log.includes("marksman crouches."));
+  near(bodyAfter(300), 400, "still walking, 0.6s in all");
+  near(bodyAfter(375), (400 + 22.5) / 2, "75ms on, half of the walk's end");
+  near(bodyAfter(225), 90, "down at 0.3s");
+  near(bodyAfter(640), 90, "and held to 0.95s");
+  near(bodyAfter(85), (90 + 100) / 2, "75ms into its crouched idle");
+  near(bodyAfter(100), 100);
+  near(bodyAfter(5000), 100);
+
+  game.undo();
+  deepEqual(buffNames(marksmanOf(game)), [], "undone, it's up again");
+  near(bodyAfter(10), 0);
+  tap(2, 2);
+  tap(4, 2);
+  near(bodyAfter(1100), 90);
+  game.undo();
+  near(bodyAfter(10), 0, "undone while it's kneeling, too");
+});
+const marksmanOf = (game: GameController) =>
+  game.game.units.find((u) => u.typeName === "marksman")!;
+
+test("every other kind of action on the last AP brings the crouch too, as each is done", async () => {
+  /** When the marksman starts to kneel, in ms from `act`, to the 10 below (a done time can land a hair past its ms). */
+  const kneelsAfter = async (
+    act: (b: Awaited<ReturnType<typeof snipeBoard>>) => void,
+    hand: string[] = [],
+    others: PreplacedUnit[] = [],
+  ) => {
+    const b = await snipeBoard({
+      ap: 1,
+      others,
+      puzzleOver: { hand, deployZone: ZONE },
+    });
+    act(b);
+    deepEqual(buffNames(b.marksman), ["snipe"]);
+    b.advance(1);
+    for (let ms = 0; ms < 5000; ms += 10) {
+      if (b.clip(b.marksman) === "Ability") return ms;
+      b.advance(10);
+    }
+    return null;
+  };
+  equal(await kneelsAfter((b) => play(b.game, 0, 0, 0), ["knight"]), 100);
+  equal(await kneelsAfter((b) => play(b.game, 0, 1, 3), ["sword"]), 950);
+  equal(await kneelsAfter((b) => play(b.game, 0, 8, 4), ["inferno"]), 2000);
+  equal(
+    await kneelsAfter(
+      (b) => {
+        b.tap(0, 0);
+        b.tap(0, 1);
+      },
+      [],
+      [
+        placed("medic", 0, 0),
+        placed("knight", 0, 1, 0, { healthFraction: 0.5 }),
+      ],
+    ),
+    70,
+    "a heal, with no art to play",
+  );
+  equal(
+    await kneelsAfter(
+      (b) => {
+        b.tap(0, 0);
+        b.tap(1, 3);
+      },
+      [],
+      [placed("ninja", 0, 0)],
+    ),
+    1170,
+    "a swap, once the ally is back",
+  );
+  equal(
+    await kneelsAfter((b) => {
+      b.game.dealTiles(["knight", null, null, null, null, null], ["archer"]);
+      equal(b.game.swapHandTile(0), true);
+    }),
+    0,
+    "a tile through the door",
+  );
+});
+
+test("a train the last action sends goes first: the sniper kneels once it's gone", async () => {
+  const b = await trainBoard(
+    [placed("knight", 0, 3), placed("marksman", 6, 2)],
+    {},
+    ["TrainHazard", "marksman"],
+  );
+  b.game.game.ap = 1;
+  walkOn(b);
+  b.advance(1790);
+  equal(b.clip(b.unit("marksman")), "IdleFull");
+  b.advance(11); // 0.3s of walk, 1.5s of train
+  equal(b.clip(b.unit("marksman")), "Ability");
+});
+
+test("a crouched sniper shoots kneeling, for 250 more, and stands up as its shot is done", async () => {
+  const { marksman, unit, bodyAfter, tap } = await snipeBoard({
+    crouched: true,
+  });
+  near(bodyAfter(10), 100, "crouched on the board as it's put down");
+  tap(2, 2);
+  tap(5, 2);
+  equal(unit("orc").hp, 1000 - 350);
+  deepEqual(buffNames(marksman), []);
+  near(bodyAfter(500), 300, "its crouched shot");
+  near(bodyAfter(575), 100, "over, and still down");
+  near(bodyAfter(80), (100 + 607.5) / 2, "75ms into getting up, at 1.08s");
+  near(bodyAfter(325), 640, "halfway up");
+  near(bodyAfter(475), (680 + 0) / 2, "75ms after it's up, at 1.88s");
+  near(bodyAfter(100), 0);
+  // The next is its own 100.
+  tap(2, 2);
+  tap(5, 2);
+  equal(unit("orc").hp, 1000 - 450);
+  near(bodyAfter(500), 200, "standing");
+});
+
+test("a shot on the last AP spends the crouch and brings another: the sniper goes down again as it's done", async () => {
+  const { marksman, unit, bodyAfter, tap } = await snipeBoard({
+    ap: 1,
+    crouched: true,
+  });
+  tap(2, 2);
+  tap(5, 2);
+  equal(unit("orc").hp, 1000 - 350);
+  deepEqual(buffNames(marksman), ["snipe"]);
+  near(bodyAfter(500), 300);
+  near(bodyAfter(655), (100 + 22.5) / 2, "75ms into kneeling again");
+  near(bodyAfter(500), 90);
+  near(bodyAfter(450), (90 + 100) / 2, "75ms after it's down, at 2.03s");
+  near(bodyAfter(550), 100);
+});
+
+test("a crouched sniper that walks stands up as it gets there, one that's hit once its flinch and the attack are over, and one left alone doesn't", async () => {
+  const walk = await snipeBoard({ crouched: true });
+  walk.tap(2, 2);
+  walk.tap(4, 2);
+  deepEqual(buffNames(walk.marksman), []);
+  near(walk.bodyAfter(300), 400);
+  near(
+    walk.bodyAfter(375),
+    (400 + 607.5) / 2,
+    "75ms into getting up, after its 0.6s walk",
+  );
+  near(walk.bodyAfter(125), 620);
+  near(walk.bodyAfter(900), 0);
+
+  const hit = await snipeBoard({
+    puppets: ["marksman", "knight"],
+    others: [placed("marksman", 1, 4, 1, { equip: ["snipe"] })],
+  });
+  const theirs = hit.game.game.units.find(
+    (u) => u.typeName === "marksman" && u.player === 1,
+  )!;
+  const theirBody = (ms: number) =>
+    bodyAt(hit.advance(ms).poses.get(theirs.id));
+  hit.tap(2, 2);
+  hit.tap(2, 3);
+  near(theirBody(1000), 100, "nothing to do with it");
+  hit.tap(1, 3);
+  hit.tap(1, 4);
+  deepEqual(buffNames(theirs), []);
+  const looks: number[] = [];
+  for (let ms = 0; ms < 2500; ms += 50) {
+    const at = Math.round(theirBody(50));
+    if (looks.at(-1) !== at) looks.push(at);
+  }
+  deepEqual(looks.slice(0, 2), [100, 500], "crouched until it's hit");
+  ok(
+    looks.some((at) => at > 600 && at <= 680),
+    "it gets up",
+  );
+  equal(looks.at(-1), 0, "and is up at the end");
+});
+
+test("a sniper still flinching as the attack ends gets up once it's over, one hit again before then stays down for that too, and one knocked out doesn't get up", async () => {
+  /** A knight's blow at the orcs' crouched marksman, on `healthFraction` of its HP. */
+  const hit = async (healthFraction: number) => {
+    const b = await snipeBoard({
+      puppets: ["marksman", "knight"],
+      others: [
+        placed("marksman", 1, 4, 1, { equip: ["snipe"], healthFraction }),
+      ],
+    });
+    const theirs = b.game.game.units.find(
+      (u) => u.typeName === "marksman" && u.player === 1,
+    )!;
+    b.tap(1, 3);
+    b.tap(1, 4);
+    return { ...b, theirs };
+  };
+  /** The clips it goes through in `ms`, each with when it starts. */
+  const clipsOf = (b: Awaited<ReturnType<typeof hit>>, ms: number) => {
+    const seen: { name: string; at: number }[] = [];
+    for (let at = 10; at <= ms; at += 10) {
+      b.advance(10);
+      const name = b.clip(b.theirs)!;
+      if (seen.at(-1)?.name !== name) seen.push({ name, at });
+    }
+    return seen;
+  };
+  deepEqual(clipsOf(await hit(1), 3000), [
+    { name: "IdleFull", at: 10 },
+    { name: "Damaged", at: 500 },
+    { name: "Ability2", at: 1100 }, // the attack was done at 1080
+    { name: "Idle", at: 1900 },
+  ]);
+  const felled = await hit(0.05);
+  equal(felled.theirs.knockedOut, true);
+  deepEqual(clipsOf(felled, 3000), [
+    { name: "IdleWeak", at: 10 },
+    { name: "KnockedOutIdle", at: 500 },
+  ]);
+  const twice = await hit(1);
+  twice.advance(900);
+  twice.tap(1, 3);
+  twice.tap(1, 4);
+  near(bodyAt(twice.advance(400).poses.get(twice.theirs.id)), 100, "down");
+  deepEqual(clipsOf(twice, 3000), [
+    { name: "Idle", at: 10 },
+    { name: "Damaged", at: 100 },
+    { name: "Ability2", at: 700 },
+    { name: "IdleWeak", at: 1500 },
+  ]);
+});
+
+test("a sniper getting up goes on doing it while more blows are on their way, until one lands", async () => {
+  /** Struck again at each of `again`, in ms from the first blow, which has it getting up from 1100 to 1900; each blow lands 0.5s on. Its body at each of `at`, and the plays of getting up. */
+  const struck = async (again: number[], at: number[]) => {
+    const b = await snipeBoard({
+      puppets: ["marksman", "knight"],
+      others: [placed("marksman", 1, 4, 1, { equip: ["snipe"] })],
+    });
+    const theirs = b.game.game.units.find(
+      (u) => u.typeName === "marksman" && u.player === 1,
+    )!;
+    const bodies: number[] = [];
+    for (let ms = 0; ms <= at.at(-1)!; ms += 5) {
+      const pose = b.advance(ms === 0 ? 0 : 5).poses.get(theirs.id);
+      if (at.includes(ms)) bodies.push(Math.round(bodyAt(pose) * 100) / 100);
+      if (ms !== 0 && !again.includes(ms)) continue;
+      b.tap(1, 3);
+      b.tap(1, 4);
+    }
+    const rises = b.runs(theirs).filter((r) => r.name === "Ability2").length;
+    return { bodies, rises };
+  };
+  const times = [1175, 1300, 1600];
+  const rising = [(500 + 607.5) / 2, 620, 650];
+  deepEqual(await struck([], times), { bodies: rising, rises: 1 });
+  deepEqual(await struck([1120], [...times, 1650]), {
+    bodies: [...rising, 500],
+    rises: 1,
+  });
+  // The later of the two lands at 1700.
+  deepEqual(await struck([1120, 1200], [...times, 1650, 1750]), {
+    bodies: [...rising, 655, 500],
+    rises: 1,
+  });
+  // Struck during the flinch that ended it: it's standing, not getting up.
+  deepEqual((await struck([1120, 1700], [1800])).bodies, [0]);
+  // Up just before the blow lands at 1950, which ends the fade to rest.
+  deepEqual((await struck([1450], [1925, 1975])).bodies, [
+    Math.round(((680 * 5) / 6) * 100) / 100,
+    500,
+  ]);
+});
+
+test("a blow that shoves a sniper getting up leaves it where it is until it lands", async () => {
+  const b = await snipeBoard({
+    puppets: ["marksman", "brute"],
+    others: [
+      placed("brute", 0, 4),
+      placed("marksman", 1, 4, 1, { equip: ["snipe"] }),
+    ],
+  });
+  const theirs = b.game.game.units.find(
+    (u) => u.typeName === "marksman" && u.player === 1,
+  )!;
+  b.tap(1, 3);
+  b.tap(1, 4);
+  b.advance(800); // the knight has no art, so his blow landed at once
+  equal(b.clip(theirs), "Ability2");
+  b.tap(0, 4);
+  b.tap(1, 4);
+  equal(theirs.x, 2, "in the rules, shoved");
+  const frame = b.advance(100);
+  equal(b.clip(theirs), "Ability2");
+  deepEqual(frame.visualPositions.get(theirs.id), { x: 1, y: 4 });
+});
+
+test("a sniper a big spin draws in gets up once it's there", async () => {
+  const { unit, advance, clip } = await spinAt(
+    [placed("marksman", 6, 0, 1, { equip: ["snipe"] })],
+    ["rage"],
+    ["marksman"],
+  );
+  const marksman = unit("marksman");
+  deepEqual(buffNames(marksman), []);
+  const seen: [string, number][] = [];
+  for (let ms = 10; ms < 3000; ms += 10) {
+    advance(10);
+    if (seen.at(-1)?.[0] !== clip(marksman)) seen.push([clip(marksman)!, ms]);
+  }
+  deepEqual(seen, [
+    ["IdleFull", 10],
+    ["Damaged", 250], // over at 850
+    ["Ability2", 1250],
+    ["IdleFull", 2050],
+  ]);
+});
+
+test("picked up before it's got up, a sniper goes on to its selected loop from there", async () => {
+  const { game, unit, tap, advance, clip, marksman } = await snipeBoard({
+    crouched: true,
+  });
+  tap(2, 2);
+  tap(5, 2);
+  advance(900);
+  tap(2, 2);
+  equal(game.selectedUnit, marksman);
+  advance(300);
+  equal(clip(marksman), "Ability2");
+  advance(800);
+  equal(clip(marksman), "IdleActive");
+  equal(unit("orc").hp, 650);
+});
+
+test("told to act again before its shot is done, the sniper goes on from its standing look", async () => {
+  const { bodyAfter, tap } = await snipeBoard({ crouched: true });
+  tap(2, 2);
+  tap(5, 2);
+  near(bodyAfter(100), 300);
+  tap(2, 2);
+  tap(5, 2);
+  near(bodyAfter(100), 200);
+  near(bodyAfter(3000), 0);
+});
+
+test("ending a turn with AP left has the sniper kneel at once - or once the last action's done - and the board sent has it crouched", async () => {
+  const { game, marksman, bodyAfter, tap } = await snipeBoard({ online: true });
+  tap(1, 3);
+  tap(1, 4);
+  const { board: sent } = game.endTurnToSend();
+  const saved = (sent as unknown as SavedBoard).units;
+  deepEqual(saved.find((u) => u.typeName === "marksman")!.buffs, [
+    { name: "snipe", sourceUnitId: marksman.id },
+  ]);
+  near(bodyAfter(290), 0, "the knight's still walking");
+  near(bodyAfter(310), 90);
+  near(bodyAfter(1000), 100);
+
+  // The deck rig's own end of a turn, and it's up to act right after.
+  const rig = await snipeBoard();
+  rig.game.endTurn();
+  deepEqual(buffNames(rig.marksman), ["snipe"]);
+  near(rig.bodyAfter(400), 90);
+  rig.tap(2, 2);
+  rig.tap(5, 2);
+  near(rig.bodyAfter(100), 300, "shooting crouched already");
+});
+
+test("a free deploy while the sniper kneels lets it carry on", async () => {
+  const { marksman, bodyAfter, tap, game } = await snipeBoard({
+    ap: 1,
+    puzzleOver: { hand: ["scout"], deployZone: ZONE },
+  });
+  tap(1, 3);
+  tap(1, 4);
+  near(bodyAfter(500), 60, "0.2s down");
+  play(game, 0, 0, 0);
+  deepEqual(buffNames(marksman), ["snipe"]);
+  near(bodyAfter(400), 90, "and not started over");
+  near(bodyAfter(1000), 100);
+});
+
+test("a crouched sniper whose shot wins goes straight to its celebration", async () => {
+  const { game, marksman, tap, advance, clip } = await snipeBoard({
+    crouched: true,
+    others: [placed("orc", 4, 2, 1, { healthFraction: 0.1 })],
+    puzzleOver: { script: WIN_ON_KO },
+  });
+  tap(2, 2);
+  tap(4, 2);
+  equal(game.game.gameOver, "victory");
+  const seen = new Set<string>();
+  for (let ms = 0; ms < 3000; ms += 50) {
+    advance(50);
+    seen.add(clip(marksman)!);
+  }
+  deepEqual([...seen], ["Attack", "IdleFull", "Cheer"]);
+});
+
+test("the winning blow on the last AP starts the celebration, and nobody crouches", async () => {
+  const { game, marksman, tap } = await snipeBoard({
+    ap: 1,
+    others: [placed("orc", 2, 3, 1, { healthFraction: 0.1 })],
+    puzzleOver: { script: WIN_ON_KO },
+  });
+  tap(1, 3);
+  tap(2, 3);
+  equal(game.game.gameOver, "victory");
+  deepEqual(buffNames(marksman), []);
+});
+
+test("with no art, the sniper still crouches, and still spends it", async () => {
+  const { marksman, tap, advance, unit } = await snipeBoard({
+    puppets: [],
+    online: true,
+  });
+  marksman.buffs.push({ spec: SNIPE, sourceUnitId: marksman.id });
+  tap(2, 2);
+  tap(5, 2);
+  equal(unit("orc").hp, 650);
+  deepEqual(buffNames(marksman), []);
+  advance(3000);
+});
+
+test("played back, the sniper kneels where the sender's did: as the turn ends if AP was left, or after the action that spent the last, which the replay waits for", async () => {
+  const units = [placed("marksman", 2, 2), ...STANDARD.slice(1)];
+  const walk = (game: GameController, n: number) => {
+    for (let i = 0; i < n; i++) {
+      game.handleTileClick(2, 3 + (i % 2));
+      game.handleTileClick(2, 4 - (i % 2));
+    }
+  };
+  const watch = async (walks: number) => {
+    const turn = await crouchTurn(units, (game) => walk(game, walks));
+    const b = await awayBoard(units, {}, ["marksman"], PUPPET_ART);
+    b.game.prepareReplay(turn);
+    const marksman = b.unit("marksman");
+    b.game.startReplay();
+    let kneltDuring = false;
+    for (let i = 0; i < 200 && b.game.replaying; i++) {
+      b.advance(50);
+      if (b.clip(marksman) === "Ability") kneltDuring = true;
+    }
+    equal(b.game.replaying, false);
+    deepEqual(buffNames(b.unit("marksman")), ["snipe"]);
+    b.advance(400);
+    b.advance(3000);
+    near(bodyAt(b.advance(10).poses.get(marksman.id)), 100);
+    const knelt = b.runs(marksman).filter((r) => r.name === "Ability").length;
+    return { kneltDuring, knelt };
+  };
+  deepEqual(await watch(1), { kneltDuring: false, knelt: 1 });
+  deepEqual(await watch(5), { kneltDuring: true, knelt: 1 });
 });

@@ -6,6 +6,7 @@ import { makeRng, MAX_ACTIVE_GAMES } from "@heroacademy/rules";
 import {
   acceptGame,
   dealOpening,
+  type OpeningData,
   declineGame,
   findGame,
   activeGameCount,
@@ -14,6 +15,7 @@ import {
   gamesVersion,
   listGames,
   openGame,
+  seenEnding,
   startGame,
   sweepGames,
   takeTurn,
@@ -144,6 +146,8 @@ describe("games", () => {
           outcome: null,
           winner: null,
           you: 0,
+          // Nothing to see of a game going.
+          notify: false,
           players: [
             { seat: 0, nickname: "Ada_99", team: "darkelves", color: null },
             { seat: 1, nickname: "Bob-the-Brave", team: null, color: null },
@@ -440,6 +444,7 @@ describe("games", () => {
         outcome: null,
         winner: null,
         you: 0,
+        notify: false,
         players: [adasSeat],
       };
       assert.deepEqual(waiting, game);
@@ -449,6 +454,7 @@ describe("games", () => {
         tiles: TILES,
         board: null,
         opponentHolding: false,
+        opponentTiles: null,
       });
       const before = await gamesVersion(db, ada.id);
 
@@ -778,24 +784,53 @@ describe("games", () => {
 
   describe("dealOpening", () => {
     const DECK = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    /** Six-tile racks, two units forced in, and the units being g and h. */
+    const OPENING: OpeningData = {
+      rackSize: 6,
+      initialUnitWeighting: 2,
+      units: new Set(["g", "h"]),
+    };
 
     it("deals a rack of the size asked from the deck at random, leaving the rest as the deck", () => {
-      const { rack, deck } = dealOpening(DECK, 6, makeRng(7));
+      const { rack, deck } = dealOpening(DECK, OPENING, makeRng(7));
       assert.equal(rack.length, 6);
       assert.equal(deck.length, 2);
       assert.deepEqual([...rack, ...deck].sort(), DECK);
       // Not just the first six: the draws are at random.
-      assert.notDeepEqual(rack, DECK.slice(0, 6));
+      assert.notDeepEqual(rack.slice(2), DECK.slice(0, 4));
       // The same randomness deals the same rack; other randomness, another.
-      assert.deepEqual(dealOpening(DECK, 6, makeRng(7)).rack, rack);
-      assert.notDeepEqual(dealOpening(DECK, 6, makeRng(8)).rack, rack);
+      assert.deepEqual(dealOpening(DECK, OPENING, makeRng(7)).rack, rack);
+      assert.notDeepEqual(dealOpening(DECK, OPENING, makeRng(8)).rack, rack);
+    });
+
+    it("forces the data's units into the rack, then shuffles it", () => {
+      const unitSlots = new Set<number>();
+      for (let seed = 0; seed < 20; seed++) {
+        const { rack } = dealOpening(DECK, OPENING, makeRng(seed));
+        assert.ok(rack.includes("g") && rack.includes("h"), `seed ${seed}`);
+        unitSlots.add(rack.indexOf("g")).add(rack.indexOf("h"));
+      }
+      // Not just the first two slots: the rack is shuffled once dealt.
+      assert.ok([...unitSlots].some((slot) => slot >= 2));
+    });
+
+    it("forces only as many units as the data says: none at all is a plain deal", () => {
+      // Each draw takes the first of the tiles it may: a to f. Then the
+      // shuffle, which with randomness of 0 moves the first slot's tile to
+      // the end.
+      assert.deepEqual(
+        dealOpening(DECK, { ...OPENING, initialUnitWeighting: 0 }, () => 0)
+          .rack,
+        ["b", "c", "d", "e", "f", "a"],
+      );
     });
 
     it("deals what there is of a deck smaller than the rack, leaving the other slots empty", () => {
-      assert.deepEqual(dealOpening(["a"], 3, makeRng(1)), {
-        rack: ["a", null, null],
-        deck: [],
-      });
+      // Shuffled with randomness of 0, as above: the empty slots move too.
+      assert.deepEqual(
+        dealOpening(["a"], { ...OPENING, rackSize: 3 }, () => 0),
+        { rack: [null, null, "a"], deck: [] },
+      );
     });
   });
 
@@ -1038,6 +1073,30 @@ describe("games", () => {
       assert.equal(after.game.turnCount, 0);
       assert.equal(after.board, null);
       assert.deepEqual(after.tiles, BOBS);
+    });
+
+    it("doesn't top the rack back up with the tiles just put back, unless nothing else is left", async () => {
+      const game = await accepted();
+      // Bob put an orc back. The randomness takes the last tile it may:
+      // the orc, if it weren't skipped.
+      const result = await takeTurn(
+        db,
+        bob.id,
+        game.id,
+        {
+          rack: [null, "axe", "orc"],
+          returned: ["orc"],
+          board: BOARD,
+          actions: ACTIONS,
+        },
+        DATA,
+        () => 0.99,
+      );
+      assert.ok(result.ok);
+      assert.deepEqual(result.tiles, {
+        rack: ["typhoon", "axe", "orc"],
+        deck: ["witch", "spear", "meat", "orc"],
+      });
     });
 
     it("refuses tiles put back that the rack didn't hold - each no more often than it held it - changing nothing", async () => {
@@ -1586,6 +1645,238 @@ describe("games", () => {
     });
   });
 
+  it("gives every change to a game its number under one lock, held till it's saved: so numbers are saved in order, and a list told of one can't have missed a lower one", async () => {
+    // PGlite is a single Postgres session, so it can't show one change
+    // saved while another's under way; this pins that the lock's taken by
+    // the query that gives each number, or first thing in its transaction.
+    const BOBS: Tiles = { rack: ["orc", "axe", null], deck: ["witch"] };
+    const locks = (text: string) =>
+      text.includes("(SELECT pg_advisory_xact_lock(8430003)) AS one_change");
+    let numbered = 0;
+    const checked = (queryable: Queryable): Queryable => {
+      const before: string[] = [];
+      return {
+        query: (text, params) => {
+          if (/nextval\('game_changes'\)|INSERT INTO games /.test(text)) {
+            numbered++;
+            assert.ok(locks(text) || locks(before[0] ?? ""), text);
+          }
+          before.push(text);
+          return queryable.query(text, params);
+        },
+      };
+    };
+    const recording: Database = {
+      ...db,
+      query: (text, params) => checked(db).query(text, params),
+      transaction: (work) => db.transaction((tx) => work(checked(tx))),
+    };
+    const once = async <T>(what: string, change: () => Promise<T>) => {
+      numbered = 0;
+      const result = await change();
+      assert.equal(numbered, 1, what);
+      return result;
+    };
+
+    const start = () =>
+      startGame(recording, ada.id, "Bob-the-Brave", "humans", 0, TILES);
+    const game = await once("starting", start);
+    assert.ok(game.ok);
+    const { id } = game.game;
+    await once("accepting", () =>
+      acceptGame(recording, bob.id, id, "orcs", BOBS),
+    );
+    const units = [unit(3, 1, "MediumCrystal", 6, 0)];
+    const won = await once("a turn", () =>
+      takeTurn(
+        recording,
+        bob.id,
+        id,
+        {
+          rack: BOBS.rack,
+          returned: [],
+          board: { units, ap: 0 },
+          actions: [],
+        },
+        DATA,
+        () => 0,
+      ),
+    );
+    assert.ok(won.ok && won.game.complete);
+    await once("seeing it end", () => seenEnding(recording, ada.id, id));
+
+    const invitation = await start();
+    assert.ok(invitation.ok);
+    await once("declining", () =>
+      declineGame(recording, bob.id, invitation.game.id),
+    );
+    // Looks for one waiting, then starts one: a number each, if it's used.
+    const waiting = await findOpponent(recording, ada.id, "humans", 1, TILES);
+    assert.ok(waiting.ok);
+    assert.equal(waiting.status, "queued");
+    await once("joining", () =>
+      findOpponent(recording, bob.id, "orcs", 1, BOBS),
+    );
+    const given = await findOpponent(db, ada.id, "humans", 1, TILES);
+    assert.ok(given.ok);
+    await once("giving up", () => cancelGame(recording, ada.id, given.game.id));
+    await once("timing out", () => sweepGames(recording));
+  });
+
+  describe("seeing how a game ended (notify, seenEnding)", () => {
+    const BOBS: Tiles = {
+      rack: ["orc", "axe", null],
+      deck: ["witch", "spear"],
+    };
+    /** Each side's crystal, Ada's knight and Bob's axe: both sides still in. */
+    const BOTH_IN = [
+      unit(1, 0, "MediumCrystal", 2, 0),
+      unit(3, 1, "MediumCrystal", 6, 0),
+      unit(5, 0, "knight", 3, 2),
+      unit(6, 1, "axe", 5, 2),
+    ];
+    const without = (id: number) => BOTH_IN.filter((one) => one.id !== id);
+
+    /** Ada's game with Bob, which Bob has accepted: his turn first. */
+    async function accepted(): Promise<Game> {
+      const game = await started(ada, "Bob-the-Brave");
+      assert.ok((await acceptGame(db, bob.id, game.id, "orcs", BOBS)).ok);
+      return game;
+    }
+    /** `who` takes their turn in `game`, leaving the board with `units`. */
+    const turn = (who: Account, game: Game, units = BOTH_IN) =>
+      takeTurn(
+        db,
+        who.id,
+        game.id,
+        {
+          rack: who === bob ? BOBS.rack : TILES.rack,
+          returned: [],
+          board: { units, ap: 0 },
+          actions: [],
+        },
+        DATA,
+        () => 0,
+      );
+    /** Whether Ada and Bob each have still to see how `game` ended, as each sees it. */
+    const toSee = async (game: Game) =>
+      Promise.all(
+        [ada, bob].map(
+          async (who) => (await findGame(db, who.id, game.id))!.notify,
+        ),
+      );
+
+    it("leaves the other player to see a turn that wins the game, whoever it's won by - not the one who sent it, who saw it end", async () => {
+      const bobWins = await accepted();
+      const won = await turn(bob, bobWins, without(1));
+      assert.ok(won.ok);
+      assert.equal(won.game.winner, 1);
+      assert.equal(won.game.notify, false, "Bob sent it");
+      assert.deepEqual(await toSee(bobWins), [true, false]);
+      assert.equal(
+        (await listGames(db, ada.id)).find((one) => one.id === bobWins.id)!
+          .notify,
+        true,
+      );
+      assert.equal(
+        (await openGame(db, ada.id, bobWins.id, KEEPS))!.game.notify,
+        true,
+      );
+
+      // Bob's turn leaves his own crystal gone: Ada won, and she's to see it.
+      const bobLoses = await accepted();
+      const lost = await turn(bob, bobLoses, without(3));
+      assert.ok(lost.ok);
+      assert.equal(lost.game.winner, 0);
+      assert.deepEqual(await toSee(bobLoses), [true, false]);
+
+      // And Ada's winning turn leaves Bob to see it.
+      const adaWins = await accepted();
+      assert.ok((await turn(bob, adaWins)).ok);
+      assert.ok((await turn(ada, adaWins, without(3))).ok);
+      assert.deepEqual(await toSee(adaWins), [false, true]);
+    });
+
+    it("leaves nothing to see of a game going, a turn that doesn't win it, one declined or one timed out", async () => {
+      const game = await accepted();
+      assert.deepEqual(await toSee(game), [false, false]);
+      assert.ok((await turn(bob, game)).ok);
+      assert.ok((await turn(ada, game)).ok);
+      assert.deepEqual(await toSee(game), [false, false]);
+
+      const declined = await started(ada, "Bob-the-Brave");
+      assert.ok((await declineGame(db, bob.id, declined.id)).ok);
+      assert.deepEqual(await toSee(declined), [false, false]);
+
+      const timedOut = await accepted();
+      assert.ok((await turn(bob, timedOut)).ok);
+      await db.query(
+        "UPDATE games SET last_turn_at = now() - '8 days'::interval WHERE id = $1",
+        [timedOut.id],
+      );
+      assert.deepEqual(await sweepGames(db), [timedOut.id]);
+      assert.equal((await findGame(db, ada.id, timedOut.id))!.winner, 1);
+      assert.deepEqual(await toSee(timedOut), [false, false]);
+    });
+
+    it("notes once a player's seen it: only them, as often as they say so - a change to the game the first time, for their lists to hear it's moved, and none after", async () => {
+      const game = await accepted();
+      assert.ok((await turn(bob, game, without(1))).ok);
+      const versions = async () =>
+        Promise.all([ada, bob].map((who) => gamesVersion(db, who.id)));
+      const before = await versions();
+
+      assert.deepEqual(await seenEnding(db, ada.id, game.id), { ok: true });
+      assert.deepEqual(await toSee(game), [false, false]);
+      const after = await versions();
+      assert.ok(after[0]! > before[0]!, "Ada's games moved on");
+      assert.deepEqual(await seenEnding(db, ada.id, game.id), { ok: true });
+      assert.deepEqual(await versions(), after);
+
+      // One with nothing to see is fine too, and stays so, with no change.
+      const going = await accepted();
+      const at = await gamesVersion(db, bob.id);
+      assert.deepEqual(await seenEnding(db, bob.id, going.id), { ok: true });
+      assert.deepEqual(await toSee(going), [false, false]);
+      assert.equal(await gamesVersion(db, bob.id), at);
+    });
+
+    it("clears only the player's own: their opponent's still to see theirs", async () => {
+      const game = await accepted();
+      assert.ok((await turn(bob, game, without(1))).ok);
+      // Both left to see it, as nothing else does.
+      await db.query(
+        "UPDATE game_players SET notify = true WHERE game_id = $1",
+        [game.id],
+      );
+      assert.deepEqual(await seenEnding(db, bob.id, game.id), { ok: true });
+      assert.deepEqual(await toSee(game), [true, false]);
+    });
+
+    it("refuses a game that isn't the player's: someone else's, one that isn't a game, or one they cancelled - changing nothing", async () => {
+      const game = await accepted();
+      assert.ok((await turn(bob, game, without(1))).ok);
+      for (const [who, id] of [
+        [cy, game.id],
+        [ada, "no-such-game"],
+      ] as const) {
+        assert.deepEqual(await seenEnding(db, who.id, id), {
+          ok: false,
+          problem: "no-such-game",
+        });
+      }
+      assert.deepEqual(await toSee(game), [true, false]);
+
+      const found = await findOpponent(db, cy.id, "humans", 1, TILES);
+      assert.ok(found.ok);
+      assert.ok((await cancelGame(db, cy.id, found.game.id)).ok);
+      assert.deepEqual(await seenEnding(db, cy.id, found.game.id), {
+        ok: false,
+        problem: "no-such-game",
+      });
+    });
+  });
+
   describe("openGame", () => {
     it("opens a game with the asking player's own tiles: the creator's as dealt, the invited player's none yet", async () => {
       const game = await started(ada, "Bob-the-Brave");
@@ -1596,15 +1887,38 @@ describe("games", () => {
         board: null,
         // Bob has no tiles to hold anything.
         opponentHolding: false,
+        opponentTiles: null,
       });
-      // Bob hasn't picked a team: no tiles, and never Ada's - only that
-      // she holds a unit.
+      // Bob hasn't picked a team: no tiles, and of Ada's, only that she
+      // holds a unit and what she has left altogether.
       assert.deepEqual(await openGame(db, bob.id, game.id, KEEPS), {
         game: { ...game, you: 1 },
         tiles: null,
         board: null,
         opponentHolding: true,
+        opponentTiles: ["archer", "cleric", "knight", "wizard"],
       });
+    });
+
+    it("lists what the opponent has left, rack and deck together and sorted, whichever of them they hold", async () => {
+      const game = await started(ada, "Bob-the-Brave");
+      const bobHas = async (rack: (string | null)[], deck: string[]) => {
+        await db.query(
+          "UPDATE game_players SET rack = $2::jsonb, deck = $3::jsonb WHERE game_id = $1 AND seat = 1",
+          [game.id, JSON.stringify(rack), JSON.stringify(deck)],
+        );
+        return (await openGame(db, ada.id, game.id, KEEPS))!.opponentTiles;
+      };
+      const left = ["axe", "orc", "orc", "witch"];
+      assert.deepEqual(
+        await bobHas(["witch", null, "orc"], ["orc", "axe"]),
+        left,
+      );
+      assert.deepEqual(
+        await bobHas(["orc", "axe", null], ["witch", "orc"]),
+        left,
+      );
+      assert.deepEqual(await bobHas([null, null], []), []);
     });
 
     it("says whether the opponent holds a unit that keeps them in, in their rack or their deck - not an item", async () => {

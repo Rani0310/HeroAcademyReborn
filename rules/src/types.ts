@@ -12,9 +12,13 @@ export type StatKey = "power" | "defense" | "resist";
  * how far it moves (`target="MoveRange"`, effect target 16 - the
  * sandvich's +2; see queries.ts effectiveMoveRange), or how much of a
  * hit it sends back (`target="Spikes"`, effect target 11 - the spike
- * armor's 33; see queries.ts spikesFraction).
+ * armor's 33; see queries.ts spikesFraction), and `unmodifiedPower` is
+ * damage its attacks add on top of their Power (`target="UnmodifiedPower"`,
+ * effect target 17 - the sniper's crouch's 250; see buffs.ts
+ * unmodifiedPower).
  */
-export type BuffStatKey = StatKey | "maxHitpoints" | "moveRange" | "spikes";
+export type BuffStatKey =
+  StatKey | "maxHitpoints" | "moveRange" | "spikes" | "unmodifiedPower";
 
 /**
  * One line of a buff's effect. `modifyStat` bends a base stat (all `add`
@@ -50,6 +54,11 @@ export type BuffEffect =
  *   combo potion; see combat.ts resolveAttack)
  * - `onMove` - after the wearer's next move of its own, not a knockback
  *   (the sandvich; see moves.ts applyMoveVerbose)
+ * - `onActionMoveOrDamage` - after the wearer's next attack, whatever it
+ *   hits, or when it's next moved, by itself or a push, or hurt (the
+ *   sniper's crouch, `ActionOrMoveOrDamage`, 9). The original's heal and
+ *   ally ability spend it too (FUN_0044e890), which the one unit that ever
+ *   carries it can't use
  * - `never` - stays until removed some other way (or the ConsumeType
  *   isn't one the engine handles yet)
  */
@@ -61,6 +70,7 @@ export type BuffConsume =
   | "endOfTurn"
   | "onAttack"
   | "onMove"
+  | "onActionMoveOrDamage"
   | "never";
 
 /**
@@ -98,7 +108,8 @@ export interface BuffSpec {
    * `<OnePerCaster/>` (BuffInfo `+0x20`, parsed at 0x48cd44; monkDebuff,
    * and the shield and spottingBuff items): its caster has one out at a
    * time. An attack's hit that puts one on (the Monk's debuff) takes the
-   * caster's last one off every unit first (FUN_0044cc70 at 0x44cd37), and
+   * caster's last one off every unit first (FUN_0044cc70 at 0x44cd37) -
+   * unless its unit already wears one, which refuses it outright - and
    * so does the heal's attach (0x448073; the dwarf engineer's shield). The
    * knockout routine (0x44fb19) checks it too, but nothing shipped goes on
    * that way; the dock's equip doesn't.
@@ -113,6 +124,13 @@ export interface BuffSpec {
    * stomped or killed off the board without a knockout doesn't take it.
    */
   diesWithCaster: boolean;
+  /**
+   * `<OverrideEquippableFlag/>` (the entity's own tag, not `<BuffInfo>`'s):
+   * an attack can put it on a unit whose type is `notEquippable` - the
+   * combo and Annihilator debuffs can go on a crystal, the Monk's,
+   * Poisoner's and Priestess's can't (FUN_0044b7d0 at 0x44b818-0x44b82b).
+   */
+  overrideEquippable: boolean;
 }
 
 /**
@@ -533,6 +551,8 @@ export interface UnitStats {
   cls: string;
   /** `<Portrait>`: the art on the type's bio card, "" for none. EntityTypeInfo `+0xb4`. */
   portrait: string;
+  /** `<LargePortrait>`: the type's picture in the reinforcements list, "" for none. EntityTypeInfo `+0xd0`. */
+  largePortrait: string;
   hitpoints: number;
   /**
    * Percent of physical damage blocked (20 = 20%) - Dragonscale's `+20`
@@ -643,6 +663,19 @@ export interface UnitStats {
    */
   canBeDeployedTo: boolean;
   /**
+   * An `<Effect type="untargettableAtRangeIfAlive"/>` in the unit's own
+   * `<BuffInfo>` (effect type 9, `0x48c46f`) - the TF2 spy's cloak: while
+   * it stands, no attack can aim at it from more than one square away
+   * (Manhattan), unless the attacker `canTargetStealthedUnits` - see
+   * queries.ts computeAttackTargets.
+   */
+  untargettableAtRangeIfAlive: boolean;
+  /**
+   * `<CanTargetStealthedUnits/>` (type flag `+0x19d & 0x4`, `0x490157`):
+   * its attacks see through `untargettableAtRangeIfAlive` - the TF2 pyro.
+   */
+  canTargetStealthedUnits: boolean;
+  /**
    * `<RaiseDead>` (the necromancer): it can aim its attack at a
    * knocked-out body, ally or enemy, and raise a unit for its own side
    * where the body lay - see combat.ts's resolveAttack and re/README.md
@@ -670,7 +703,7 @@ export interface UnitStats {
   notSelectable: boolean;
   /** `<SelectableOnlyOnTileRack/>` (type flag `+0x198` bit 5, `0x4901fa`): a touch picks it up in the rack, but not on the board (`FUN_004433d0`). The bamboo. */
   selectableOnlyOnTileRack: boolean;
-  /** `<NotEquippable/>`: gear and buffs from the dock can't go on it - the crystals, the phantom, the TF2 buildings, the bamboo. */
+  /** `<NotEquippable/>`: gear and buffs can't go on it, from the dock or an attack's hit, unless they have `<OverrideEquippableFlag/>` - the crystals, the phantom, the TF2 buildings, the bamboo. */
   notEquippable: boolean;
   /**
    * A `<BuffInfo Range="n">` on the unit's own entity: an aura its living
@@ -724,6 +757,14 @@ export interface UnitStats {
    * comboCount).
    */
   comboCapable: boolean;
+  /**
+   * `<AutoAttach attachProto="..." endOfMyTurn="true">` (`+0x1e8`/`+0x1ec`,
+   * parsed at 0x49074b; only the TF2 sniper's `tf2a-snipeBuff`): the buff
+   * the unit gives itself as its own side's turn ends - see buffs.ts
+   * attachTurnEndBuffs. Null for every other type. No shipped unit sets
+   * `endOfOpponentTurn`, so that isn't modelled.
+   */
+  autoAttach: BuffSpec | null;
 }
 
 export interface GameSettings {
@@ -747,6 +788,8 @@ export interface GameSettings {
   premiumTileAmounts: Record<string, number>;
   /** `<useVictoryHealthPool>` (`0x5a0958`): a side's crystals are one shared health pool. The shipped file has it on, and so does the original when the tag is missing. */
   useVictoryHealthPool: boolean;
+  /** `<initialUnitWeighting>` (`0x5a098c`): how many units are forced into each player's opening rack (deck.ts's dealOpeningRack). The shipped file has 3, and so does the original when the tag is missing (0x4a87f6). */
+  initialUnitWeighting: number;
 }
 
 /** A grid coordinate - used for board tiles and as a lightweight (x,y) pair elsewhere. */

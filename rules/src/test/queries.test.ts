@@ -470,6 +470,65 @@ test("computeAttackTargets: shoots past an ally in the way (challenge082, Cluste
   equal(ids[0], voidmonk.id);
 });
 
+/** The TF2 spy: `untargettableAtRangeIfAlive`, his cloak. */
+const spy = (x: number, y: number) =>
+  createUnit("spy", unitStats({ untargettableAtRangeIfAlive: true }), 1, x, y);
+
+test("computeAttackTargets: a standing spy can't be aimed at from more than one square away, diagonals counting 2", () => {
+  const shooter = createUnit("s", unitStats({ maxRange: 3 }), 0, 2, 2);
+  const plain = createUnit("plain", unitStats(), 1, 2, 4);
+  const ids = (target: ReturnType<typeof spy>) =>
+    computeAttackTargets(gameState([shooter, plain, target]), shooter).map(
+      (t) => t.id,
+    );
+  // Two away in the column, then diagonally beside him: out of reach for
+  // the cloak, while the plain unit as far away still is a target.
+  const far = spy(4, 2);
+  deepEqual(ids(far), [plain.id]);
+  const diagonal = spy(3, 3);
+  deepEqual(ids(diagonal), [plain.id]);
+  // Right beside him, even a ranged unit can aim at him.
+  const beside = spy(3, 2);
+  deepEqual(ids(beside), [plain.id, beside.id]);
+});
+
+test("computeAttackTargets: a pyro (canTargetStealthedUnits) aims at a spy at range", () => {
+  const pyro = createUnit(
+    "pyro",
+    unitStats({ maxRange: 2, canTargetStealthedUnits: true }),
+    0,
+    2,
+    2,
+  );
+  const target = spy(4, 2);
+  deepEqual(
+    computeAttackTargets(gameState([pyro, target]), pyro).map((t) => t.id),
+    [target.id],
+  );
+});
+
+test("computeAttackTargets: a knocked-out spy's body can be aimed at from range", () => {
+  const wraith = createUnit(
+    "wraith",
+    unitStats({ maxRange: 3, soulLeech: true }),
+    0,
+    2,
+    2,
+  );
+  const body = spy(4, 2);
+  body.knockedOut = true;
+  deepEqual(
+    computeAttackTargets(gameState([wraith, body]), wraith).map((t) => t.id),
+    [body.id],
+  );
+});
+
+test("computeAttackTargets: a chieftain can't lunge at a cloaked spy", () => {
+  const chief = chieftain(1, 2);
+  const target = spy(4, 2);
+  equal(computeAttackTargets(gameState([chief, target]), chief).length, 0);
+});
+
 test("isBigAttack: effective Power at least base Power x the threshold", () => {
   // The TF2 team's 1.6: a Power square (+100) takes a 100-Power scout to 200.
   const scout = createUnit(
