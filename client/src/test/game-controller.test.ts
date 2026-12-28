@@ -875,6 +875,7 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     power: 0,
     aoeRadius: 0,
     bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+    asymmetricTargeting: false,
     damageType: "physical",
     // A cast's blast falls off by its conservation, which the AttackInfo
     // constructor starts at 1 - the full hit - as the loader does.
@@ -1064,7 +1065,7 @@ const POWERUPS = new Map<string, PowerupInfo>([
     }),
   ],
   // database.xml's dragon: 600 at the square aimed at and the three before
-  // it, falling off by 0.75 a square.
+  // it, falling off by 0.75 a square, turned round for player 1.
   [
     "dragon",
     item({
@@ -1074,7 +1075,9 @@ const POWERUPS = new Map<string, PowerupInfo>([
       power: 600,
       damageType: "magic",
       bonusRange: { xMin: -3, xMax: 0, yMin: 0, yMax: 0 },
+      asymmetricTargeting: true,
       attack: { ...stats().attack, aoeDamageConservation: 0.75 },
+      deployEffect: "fx/dragon",
     }),
   ],
   // Triples its wearer's power: enough for a big attack.
@@ -1815,6 +1818,8 @@ const SORCERER_ATTACK_CLIP =
 // Every effect puppet: a 1s Play. The spark also has a sound at 0.1s and
 // spawns an ember from its own root at 0.2s. The flare spawns two: an
 // untied one at 0.1s, and one at 0.2s from a bone its clip doesn't have.
+// The dragon, on the sorcerer's Attack clip for its bones, breathes fire
+// from its hand at 0.2s.
 const fxXml = (name: string) => `<Puppet>
   ${
     name === "spark"
@@ -1839,14 +1844,16 @@ const fxXml = (name: string) => `<Puppet>
   }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
-  <Anim type="Play" name="fx/Play">${
+  <Anim type="Play" name="${name === "dragon" ? "sorc/Attack" : "fx/Play"}">${
     name === "spark"
       ? `<Tag Type="PlaySound" Time="0.1" Filename="sound/Test_Spark.mp3"/>` +
         `<Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneRoot" Filename="fx/ember"/>`
       : name === "flare"
         ? `<Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/loose"/>` +
           `<Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneTip" Filename="fx/tipped"/>`
-        : ""
+        : name === "dragon"
+          ? `<Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneHand" Filename="fx/breath"/>`
+          : ""
   }</Anim>
   <Anim type="Idle" name="fx/Idle"/>
 </Puppet>`;
@@ -4440,6 +4447,67 @@ test("the dragon breathes down a line: the square it's dropped on and the three 
     [745, 665, 550, 400, 1000],
   );
   equal(hpAt(4, 3), 1000, "nothing off its line");
+});
+
+test("the away player's dragon comes from their side, the right: its line, its art and its fire are all turned round", async () => {
+  /** \`player\`'s dragon on 4,2: what's left of the row of six it's cast on, and its effects 0.21s in. */
+  const cast = async (player: number) => {
+    const { game, advance } = await board(
+      [
+        placed("knight", 0, 0, player),
+        ...[1, 2, 3, 4, 5, 6].map((x) => placed("orc", x, 2, 1 - player)),
+      ],
+      {},
+      { hand: ["dragon"] },
+      [],
+      PUPPET_ART,
+    );
+    game.game.activePlayer = player;
+    game.handleHandClick(0);
+    game.handleTileClick(4, 2);
+    await settle();
+    advance(210);
+    await settle();
+    return {
+      hp: game.game.units.filter((u) => u.typeName === "orc").map((u) => u.hp),
+      effects: advance(0).castEffects.map((e) => ({
+        at: [e.x, e.y],
+        facing: e.facing,
+        x: e.offsetUnits.x,
+      })),
+    };
+  };
+
+  const home = await cast(0);
+  deepEqual(home.hp, [745, 665, 550, 400, 1000, 1000]);
+  const [homeDragon, homeFire, ...homeRest] = home.effects;
+  deepEqual(homeRest, []);
+  deepEqual([homeDragon!.at, homeDragon!.facing], [[4, 2], 1]);
+  equal(homeFire!.facing, 1);
+  equal(homeFire!.x, 20, "from its hand");
+
+  const away = await cast(1);
+  deepEqual(away.hp, [1000, 1000, 1000, 400, 550, 665]);
+  const [awayDragon, awayFire, ...awayRest] = away.effects;
+  deepEqual(awayRest, []);
+  deepEqual([awayDragon!.at, awayDragon!.facing], [[4, 2], -1]);
+  deepEqual([awayFire!.facing, awayFire!.x], [-1, -20]);
+});
+
+test("the away player's other powers go off unturned", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 0, 0, 1)],
+    {},
+    { hand: ["blast"] },
+  );
+  game.game.activePlayer = 1;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  await settle();
+  deepEqual(
+    advance(0).castEffects.map((e) => e.facing),
+    [1],
+  );
 });
 
 test("the inferno stomps every enemy body in its blast as its hit lands, not the caster's own, and earns no action point back", async () => {
@@ -13419,7 +13487,7 @@ test("a typhoon sweeps from row 0 of the column it's cast in, at once", async ()
 });
 
 test("no other power gets the typhoon's sweep", async () => {
-  const b = await board([placed("knight", 0, 0)], {}, { hand: ["dragon"] });
+  const b = await board([placed("knight", 0, 0)], {}, { hand: ["inferno"] });
   b.game.handleHandClick(0);
   b.game.handleTileClick(5, 3);
   await settle();

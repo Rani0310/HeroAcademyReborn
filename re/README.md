@@ -5141,9 +5141,13 @@ the CastPower case (`FUN_0042bb40` case 8):
   player (`+0x2c`) 1, the corners become `(-XMax, YMin)` and
   `(-XMin, YMax)` (`0x42c216`-`0x42c266`). So player 0's dragon covers the
   square aimed at and the three to its left; player 1's, the three to its
-  right. The flag's one other reader, `0x4308ca` in the cast visuals, sets
-  a flag for the same case before the deploy effect is made, which is
-  likely its mirroring.
+  right.
+- **Its art too** (confirmed 2026-12-27). The flag's one other reader, the
+  cast visuals, makes the same two checks (`0x4308ca`-`0x4308dc`) and hands
+  the result to `FUN_0043c6d0` as its fifth argument (`0x43095c`), which
+  calls setFlipX with it on the effect's node (vtable `0x3c`,
+  `0x43c791`-`0x43c79c`). The dragon's breath is spawned as that node's
+  child, so it's mirrored with it. Player 1's dragon comes from the right.
 - **The share** (`FUN_0044e760`, called at `0x42c53e` with the unit's
   square and the square aimed at). 1.0 on the square itself. Otherwise,
   for a type without `whirlwind` (`+0x75`), it's the conservation (`+0x4c`)
@@ -5159,10 +5163,10 @@ Ported in `rules/src/combat.ts` (`AreaCastSpec.aoeDamageConservation`,
 `client/src/data-loader.ts` (`PowerupInfo.bonusRange`) into the
 GameController's `#castPower`. The remake used to give a dock power no
 box, so the dragon hit only the square it was dropped on. The timing was
-already ported (see "When" above). Not ported in the client: anything for
-a player-1 caster, since only player 0 casts there. Once one can, the
-client has to read `<AsymmetricTargeting/>` and pass it, and mirror the
-effect.
+already ported (see "When" above). Player 1's side of it came on 2026-12-27
+(`PowerupInfo.asymmetricTargeting`), after online games let the away player
+cast: until then their dragon came from the left and hit the squares to the
+left.
 
 On Dragon Breath (challenge125) this wins with all five AP: the dragon on
 6,2 (priestess and impaler down, the necromancer at 5,2 on 350), the dragon

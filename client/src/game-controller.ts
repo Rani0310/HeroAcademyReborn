@@ -7245,6 +7245,7 @@ export class GameController {
         aoeDamageConservation: info.attack.aoeDamageConservation,
         transferToAllies: info.transferToAllies ?? undefined,
         bonusRange: info.bonusRange,
+        asymmetricTargeting: info.asymmetricTargeting,
         vaporize: info.vaporize,
         // The token's own slot is free by now, as the original takes the
         // power out of the dock before it casts (0x42c18b).
@@ -7339,7 +7340,10 @@ export class GameController {
       );
     }
     this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_CAST_SECONDS);
-    void this.#spawnCastEffect(info.deployEffect, x, y);
+    // Player 1's dragon comes from the right, as its line does: the visuals
+    // flip the effect on the same two checks (0x4308ca-0x4308dc).
+    const flipped = info.asymmetricTargeting && this.game.activePlayer === 1;
+    void this.#spawnCastEffect(info.deployEffect, x, y, flipped ? -1 : 1);
     if (typeName === TYPHOON) {
       // At the tile's centre, the spot the spawner asks the board for (its
       // vtable 0x38, the unit position call), with its art hung its own
@@ -7511,8 +7515,18 @@ export class GameController {
     deployEffectPath: string | null,
     x: number,
     y: number,
+    facing: 1 | -1,
   ): Promise<void> {
-    await this.#loadAndPushCastEffect(deployEffectPath, x, y);
+    await this.#loadAndPushCastEffect(
+      deployEffectPath,
+      x,
+      y,
+      0,
+      "front",
+      false,
+      1,
+      { facing },
+    );
     this.#refresh();
   }
 
