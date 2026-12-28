@@ -111,13 +111,13 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png",
     # The Customize screens (index.html's .customize-* rules and
     # client/src/customize.ts): the shop exterior the section
-    # menu sits on and its button art, then the color-selector interior,
+    # menu sits on and its buttons' glow (they're the home screen's
+    # Button-178-MainMenu, above), then the color-selector interior,
     # its swatch frame + tintable fill, the box grouping the unlockable
     # four, the radio sockets under each swatch, and the panel's own
     # heading chrome (shirt glyph, "bought" stamp, rule).
     "HeroAcademySteam/data/UI/GiftShopScreen.jpg",
-    "HeroAcademySteam/data/UI/Button-290-hd.png",
-    "HeroAcademySteam/data/UI/Button-290-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Button-178-MainMenuGlow-hd.png",
     "HeroAcademySteam/data/UI/Avatar-ColorSelector-hd.jpg",
     "HeroAcademySteam/data/UI/ColorSwatch-hd.png",
     "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",

@@ -32,8 +32,11 @@ import { toaster } from "./toast.js";
 
 const ASSET_ROOT = "HeroAcademySteam/data/UI";
 
-/** What every press on these screens plays, back included, as the Customize page always has. */
+/** What the presses on these screens play, back included, as the Customize page always has. */
 const SELECT_SOUND = "sound/UI_Front_End_Select.mp3";
+
+/** What news plays instead: the original's newsButtonPressed (re/README.md "iOS challenge-list press sounds"). */
+const NEWS_SOUND = "sound/Generic_Push_Button.mp3";
 
 /**
  * The frame-and-fill pair a swatch is drawn from. Only the fill is loaded
@@ -156,11 +159,10 @@ export function createCustomizeScreen(
     pressSound(SELECT_SOUND);
     actions.back();
   });
-  const help = (message: string) =>
-    find(".customize-help").addEventListener("click", () => {
-      pressSound(SELECT_SOUND);
-      toast.show(message);
-    });
+  find(".customize-news").addEventListener("click", () => {
+    pressSound(NEWS_SOUND);
+    toast.show("News isn't built yet.");
+  });
 
   if (level.section === null) {
     title.textContent = lookupString("Customize");
@@ -180,14 +182,12 @@ export function createCustomizeScreen(
       });
       list.append(button);
     }
-    help("Uniform Color sets what your units wear on the board.");
     return screen;
   }
 
   // The Uniform Colors screen has art of its own behind it.
   element.classList.add("customize-colors");
   title.textContent = "Uniform Colors";
-  help("Pick a color for each side; your units wear it on the board.");
 
   // The player's avatar (index.html draws it), in their primary colour,
   // their home pick (renderRow).

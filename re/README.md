@@ -6188,6 +6188,31 @@ newsButtonPressed]` plays `sound/Generic_Push_Button.mp3` (`0x2b8dc8`).
 - For comparison, `-[MainMenuButton setup]` stores
   `sound/UI_Front_End_Select.mp3` (`0x2aacce`), the home menu's press.
 
+### iOS Customize screen (confirmed 2026-12-27)
+
+`StoreViewController`, from its nib and `viewDidLoad` (`0x2c58e1`), in the
+same binary.
+
+- **Buttons.** `StoreViewController.nib` has four `MainMenuButton`s,
+  178x43 points in its 480x320 view, centred at x 387 and y 155.5, 197.5,
+  239.5 and 281.5. Their autoresizing mask is 9 (flexible left and top),
+  which holds them to the bottom right corner; `viewDidLoad` only calls
+  `hackyIpadScale:`, so on the iPad each is 32 points right and 64 down,
+  then doubled: 356x86 at x 660, y 396, 480, 564 and 648.
+- **Which.** 1.4.7's are Heroic Teams, Super Challenges, Avatars and Uniform
+  Color. The launch trailer's (0:48) are Heroic Teams, Avatars, Uniform
+  Color and Taunts, in the same four places; the remake has the trailer's.
+- **`MainMenuButton`.** `setup` (`0x2aa88d`): `Button-178-MainMenu-hd.png`;
+  a white title in the font 28 points high, scaled up on the iPad, shrunk
+  to fit if it's too long, with a black shadow of (1, 1) scaled the same
+  way; title insets 10 left and right and 4 below. The top inset is read
+  at run time and wasn't traced: the remake centres the title, as the
+  trailer shows it. `Button-178-MainMenuGlow-hd.png` is a view over the
+  whole button, title included, shown only while it's pressed.
+- **The bar.** A plain `NavBar` with `HeaderBar-hd.png` as its art, titled
+  "Customize": back, and the News button every `NavBar` makes. Uniform
+  Colors (`TeamColorViewController`) has a `NavBar` too.
+
 ### iOS board music (confirmed 2026-10-16)
 
 The board's two loops, from the same binary and method as "iOS screen

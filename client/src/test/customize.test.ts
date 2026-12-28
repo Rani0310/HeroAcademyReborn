@@ -16,6 +16,7 @@ const STRINGS_URL = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
 const COLORS_URL = "HeroAcademySteam/data/PlayerColors.xml";
 const SWATCH_URL = "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png";
 const SELECT_SOUND = "sound/UI_Front_End_Select.mp3";
+const NEWS_SOUND = "sound/Generic_Push_Button.mp3";
 
 // Trimmed to three a side - enough to keep the "first one is free, the rest
 // are boxed" split the screen draws.
@@ -48,7 +49,7 @@ const TEMPLATE = `
     <div class="screen customize-screen">
       <div class="customize-topbar">
         <button class="customize-icon customize-back"></button>
-        <button class="customize-icon customize-help"></button>
+        <button class="customize-icon customize-news"></button>
         <div class="customize-title"></div>
       </div>
       <div class="customize-sections" hidden></div>
@@ -228,22 +229,19 @@ test("the sections: Uniform Color says what the app says about opening it - a si
   ok(find(".toast").classList.contains("visible"));
 });
 
-test("the sections: back goes back, help explains what the screen does, each with the press sound", () => {
+test("the sections: back goes back, and news isn't built yet, each with its press sound", () => {
   const { played, backs, find } = screenFor({ section: null });
   find(".customize-back").click();
   equal(backs(), 1);
-  find(".customize-help").click();
-  equal(
-    find(".toast").textContent,
-    "Uniform Color sets what your units wear on the board.",
-  );
-  deepEqual(played, [SELECT_SOUND, SELECT_SOUND]);
+  find(".customize-news").click();
+  equal(find(".toast").textContent, "News isn't built yet.");
+  deepEqual(played, [SELECT_SOUND, NEWS_SOUND]);
 });
 
 test("dispose stops a toast's pending fade", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, find } = screenFor({ section: null });
-  find(".customize-help").click();
+  find(".customize-news").click();
   screen.dispose!();
   mock.timers.runAll();
   ok(find(".toast").classList.contains("visible"));
@@ -387,16 +385,13 @@ test("colors: a pick the server won't keep says why, and both rows go back to th
   );
 });
 
-test("colors: back goes back, help explains the screen, each with the press sound", async () => {
+test("colors: back goes back, and news isn't built yet, each with its press sound", async () => {
   const { played, backs, find } = await colors();
   find(".customize-back").click();
   equal(backs(), 1);
-  find(".customize-help").click();
-  equal(
-    find(".toast").textContent,
-    "Pick a color for each side; your units wear it on the board.",
-  );
-  deepEqual(played, [SELECT_SOUND, SELECT_SOUND]);
+  find(".customize-news").click();
+  equal(find(".toast").textContent, "News isn't built yet.");
+  deepEqual(played, [SELECT_SOUND, NEWS_SOUND]);
 });
 
 test("colors: a page with no 2D context still draws pickable swatches", async () => {

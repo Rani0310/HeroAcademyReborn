@@ -633,9 +633,8 @@
         text-overflow: ellipsis;
       }
 
-      /* Back and help sit side by side in the bar's top-left corner, the way
-         the original's Customize screens place them: the games screen's back
-         and news, at their size and places - 136x150 -hd art at its own
+      /* Back and news, as on every NavBar of the original's: the games
+         screen's, at their size and places - 136x150 -hd art at its own
          size, where only the plate (x 36 to 100, y 42 to 106 of it) takes a
          press. */
       .customize-icon {
@@ -668,53 +667,62 @@
       .customize-back:active::before {
         background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
       }
-      .customize-help {
+      .customize-news {
         left: calc((-4 + 85) * var(--u));
       }
-      .customize-help::before {
-        background-image: url("HeroAcademySteam/data/UI_HelpButton-hd.png");
+      .customize-news::before {
+        background-image: url("HeroAcademySteam/data/UI_NewsButton-hd.png");
       }
-      .customize-help:active::before {
-        background-image: url("HeroAcademySteam/data/UI_HelpButton_Pressed-hd.png");
+      .customize-news:active::before {
+        background-image: url("HeroAcademySteam/data/UI_NewsButton_Pressed-hd.png");
       }
 
-      /* The sections: stacked down the right of the shop art, which is
-         drawn with its own left half full of shopfront for exactly this.
-         Button-290-hd.png is 580x114, drawn at half that (290x57). */
+      /* The sections, where the original's StoreViewController.nib has its
+         four buttons, down the bottom right: 178x43 points at x 298, the
+         first at y 134 and each 42 below the last, all held to the bottom
+         right corner (autoresizing mask 9), so 32 points further right and
+         64 further down on the iPad's 512x384 - all doubled here
+         (re/README.md "iOS Customize screen"). */
       .customize-sections {
         position: absolute;
         z-index: 1;
-        right: calc(58 * var(--u));
-        top: calc(170 * var(--u));
-        display: flex;
-        flex-direction: column;
-        gap: calc(22 * var(--u));
+        left: calc((298 + 32) * 2 * var(--u));
+        top: calc((134 + 64) * 2 * var(--u));
+        display: grid;
+        grid-auto-rows: calc(42 * 2 * var(--u));
       }
 
+      /* MainMenuButton, the home screen's button: Button-178-MainMenu-hd.png
+         (356x86, its own size). Its title is white
+         BlambotFXProHeavyLowerCapsBB, the size whose line is 28 points
+         high, doubled on the iPad (56 pixels: the font's line height is its
+         size), with a hard black shadow 1 point down and right, also
+         doubled, inside insets of 10 each side. */
       .customize-section {
-        width: calc(290 * var(--u));
-        height: calc(57 * var(--u));
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        position: relative;
+        width: calc(356 * var(--u));
+        height: calc(86 * var(--u));
+        padding: 0 calc(10 * var(--u));
         border: none;
-        padding: 0 calc(16 * var(--u));
-        box-sizing: border-box;
         background-color: transparent;
-        background-image: url("HeroAcademySteam/data/UI/Button-290-hd.png");
+        background-image: url("HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png");
         background-size: 100% 100%;
         background-repeat: no-repeat;
+        color: #fff;
         font-family: "Blambot Heavy", sans-serif;
-        font-size: calc(27 * var(--u));
-        letter-spacing: 0.02em;
-        color: #fdfdfd;
-        text-shadow:
-          0 calc(2 * var(--u)) 0 #2d3d47,
-          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.45);
+        font-size: calc(56 * var(--u));
+        line-height: 1;
         white-space: nowrap;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 #000;
       }
-      .customize-section:active {
-        background-image: url("HeroAcademySteam/data/UI/Button-290-Glow-hd.png");
+      /* Pressed, its glow lies over it, lettering and all: see-through in
+         the middle (setHighlighted: shows the mHighlight view). */
+      .customize-section:active::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: url("HeroAcademySteam/data/UI/Button-178-MainMenuGlow-hd.png");
+        background-size: 100% 100%;
       }
 
       /* Uniform Colors. The Avatar-ColorSelector art already draws the left
@@ -3272,8 +3280,8 @@
             aria-label="Back"
           ></button>
           <button
-            class="customize-icon customize-help"
-            aria-label="Help"
+            class="customize-icon customize-news"
+            aria-label="News"
           ></button>
           <div class="customize-title"></div>
         </div>

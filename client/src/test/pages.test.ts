@@ -673,7 +673,7 @@ test("LICENSE is the GNU AGPL v3's own text, unchanged - what GitHub matches to 
   );
 });
 
-test("the Customize screens' back and help are the size of the games screen's back and news, in their places, and the title is clear of them", () => {
+test("the Customize screens' back and news are the games screen's, at their size and in their places, and the title is clear of them", () => {
   const css = indexCss();
   const SAME: [string, string, string[]][] = [
     [
@@ -697,7 +697,7 @@ test("the Customize screens' back and help are the size of the games screen's ba
       ],
     ],
     [".customize-back", ".games-back", ["left"]],
-    [".customize-help", ".games-news", ["left"]],
+    [".customize-news", ".games-news", ["left"]],
     // Drawn over the buttons, a wider one would take their presses.
     [
       ".customize-title",
@@ -714,21 +714,60 @@ test("the Customize screens' back and help are the size of the games screen's ba
   }
   equal(css(".customize-title", "right"), "");
 
-  // The same size of art, each button's own, pressed and not.
+  // The same art, pressed and not.
+  for (const button of ["back", "news"]) {
+    for (const state of ["::before", ":active::before"]) {
+      const art = css(`.games-${button}${state}`, "background-image");
+      ok(art, `.games-${button}${state} has art`);
+      equal(css(`.customize-${button}${state}`, "background-image"), art);
+    }
+  }
+});
+
+test("the Customize sections are the original's MainMenuButtons where its StoreViewController.nib has them on the iPad, their art at its own size", () => {
+  const css = indexCss();
+  /** A calc() of numbers and --u, in design pixels. */
+  const pixels = (selector: string, property: string) => {
+    const sum = css(selector, property).match(
+      /^calc\(([\d\s()+*]+) \* var\(--u\)\)$/,
+    );
+    ok(sum, `${selector}'s ${property}`);
+    return Number(new Function(`return ${sum![1]}`)());
+  };
+  const LIST = ".customize-sections";
+  const SECTION = ".customize-section";
+  // The nib's frames, bottom-right held as its 480x320 grows to 512x384,
+  // doubled: (298, 134), 42 apart.
+  equal(pixels(LIST, "left"), 660);
+  equal(pixels(LIST, "top"), 396);
+  equal(css(LIST, "display"), "grid");
+  equal(pixels(LIST, "grid-auto-rows"), 84);
   const file = (rule: string) =>
     css(rule, "background-image").match(/^url\("(.+)"\)$/)![1]!;
-  const news = artSize(file(".games-news::before"));
-  for (const [button, name] of [
-    ["back", "Back"],
-    ["help", "Help"],
-  ]) {
-    const art = file(`.customize-${button}::before`);
-    const pressed = file(`.customize-${button}:active::before`);
-    equal(art, `HeroAcademySteam/data/UI_${name}Button-hd.png`);
-    equal(pressed, `HeroAcademySteam/data/UI_${name}Button_Pressed-hd.png`);
-    deepEqual(artSize(art), news);
-    deepEqual(artSize(pressed), news);
-  }
+  const drawn = {
+    width: pixels(SECTION, "width"),
+    height: pixels(SECTION, "height"),
+  };
+  deepEqual(artSize(file(SECTION)), drawn);
+  equal(file(SECTION), file(".menu-button.inactive"));
+
+  // Pressed, the glow lies over the whole button.
+  const GLOW = ".customize-section:active::after";
+  match(file(GLOW), /\/Button-178-MainMenuGlow-hd\.png$/);
+  deepEqual(artSize(file(GLOW)), drawn);
+  equal(css(GLOW, "content"), '""');
+  equal(css(GLOW, "position"), "absolute");
+  equal(css(GLOW, "inset"), "0px");
+  equal(css(SECTION, "position"), "relative");
+
+  // The lettering: white, 28 points high doubled, its shadow hard black.
+  equal(pixels(SECTION, "font-size"), 56);
+  match(css(SECTION, "font-family"), /^"?Blambot Heavy"?/);
+  equal(css(SECTION, "color"), "rgb(255, 255, 255)");
+  equal(
+    css(SECTION, "text-shadow"),
+    "calc(2 * var(--u)) calc(2 * var(--u)) 0 #000",
+  );
 });
 
 test("the Customize screens' art - every file their rules, template and customize.ts name - is files serve.py serves", () => {
