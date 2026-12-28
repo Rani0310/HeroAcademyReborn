@@ -1249,6 +1249,8 @@ export class Renderer {
   #fastForwardImage: HTMLImageElement | null = null;
   /** The top buttons last drawn, cached by #drawHudButtons each frame so pixelToHudButton() can hit-test them. */
   #hudButtons: HudButtonDraw[] = [];
+  /** Each side's avatar's size as last drawn (null for none), cached by #drawPlayerBanners each frame so pixelToAvatar() can hit-test them. */
+  #avatarSizes: ({ w: number; h: number } | null)[] = [];
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -2024,6 +2026,7 @@ export class Renderer {
    */
   #drawPlayerBanners(state: RenderState): void {
     const banners = state.playerBanner;
+    this.#avatarSizes = [];
     if (!banners) return;
     const { ctx } = this;
     const mid = DESIGN_SCREEN_WIDTH / 2;
@@ -2057,11 +2060,13 @@ export class Renderer {
     // The avatars, outside the names: the right one mirrored, so that the
     // two face each other.
     banners.sides.forEach((side, i) => {
+      this.#avatarSizes[i] = null;
       if (!side.avatar) return;
       const { picture, tint } = side.avatar;
       const at = BANNER_AVATAR_POINTS[i]!;
       const w = picture.naturalWidth * BANNER_AVATAR_SCALE;
       const h = picture.naturalHeight * BANNER_AVATAR_SCALE;
+      this.#avatarSizes[i] = { w, h };
       ctx.save();
       ctx.translate(mid + px(at.x), px(at.y));
       if (i === 1) ctx.scale(-1, 1);
@@ -2220,6 +2225,27 @@ export class Renderer {
       );
       ctx.restore();
     }
+  }
+
+  /**
+   * Whose avatar on the banners a canvas-pixel point (same space as
+   * pixelToTile's args) is on - side 0's on the left, 1's on the right -
+   * or null for neither. The whole picture takes the press, as the
+   * original's button does (CCRectContainsPoint, 0x4292b0).
+   */
+  pixelToAvatar(pixelX: number, pixelY: number): number | null {
+    const u = this.#designScale();
+    const side = this.#avatarSizes.findIndex((size, i) => {
+      if (!size) return false;
+      const at = BANNER_AVATAR_POINTS[i]!;
+      const x = DESIGN_SCREEN_WIDTH / 2 + at.x * HD_PX_PER_POINT;
+      const y = at.y * HD_PX_PER_POINT;
+      return (
+        Math.abs(pixelX / u - x) <= size.w / 2 &&
+        Math.abs(pixelY / u - y) <= size.h / 2
+      );
+    });
+    return side < 0 ? null : side;
   }
 
   /**

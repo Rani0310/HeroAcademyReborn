@@ -576,6 +576,7 @@ export function startApp(
               // tiles.
               turnNumber: game.game.turnCount + 1,
               opponentHolding: game.opponentHolding,
+              opponentTiles: game.opponentTiles ?? [],
               nextGame: nextGameFrom(route.id),
               // Rematch, once the game's over: the team picker for a new
               // game with the same opponent, over the board (the

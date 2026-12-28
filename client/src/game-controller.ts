@@ -5412,8 +5412,7 @@ export class GameController {
    * units the board placed into it (#victoryPoolUnitIds); what keeps the
    * player in is in their rack and chest as well as on the board, and
    * what keeps the opponent in off the board is the server's word,
-   * `opponentHolding`, since their tiles never leave it. `turn` is which of
-   * the match's turns this is, from 1.
+   * `opponentHolding`. `turn` is which of the match's turns this is, from 1.
    */
   wins(opponentHolding: boolean, turn: number): boolean {
     const keeps = (typeName: string) =>

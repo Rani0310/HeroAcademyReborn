@@ -2725,10 +2725,72 @@ An online game's board shows both players' nicknames and avatars. Until
 avatars can be picked, everyone's is the Council's knight
 (`UI/Avatars/Knight_v0`), as on the games list.
 
-Not ported: the profile an avatar opens, the "x1" label,
+Not ported: the player card a tap on an avatar opens (a tap goes straight
+to "The reinforcements list" below), the "x1" label,
 `splitTileChest` (the remake always gives each player their own chest, as
 the shipped setting does), the refresh from the script's show/hide, and
 the submitted-turn check.
+
+### The reinforcements list (both builds, traced 2026-12-27)
+
+What each player has still to play, rack and door together. The original
+has it for **both** players: the opponent's avatar opens theirs as the
+player's own opens their own. It's the `ReinforcementsLayer` class (Steam
+builder `0x4a4850`; iOS `0x337638`, its C1 wrapper `0x338420`), and the two
+builds match.
+
+**Opening it.** The avatars on the banners are buttons with two callbacks.
+Only an online game has them; a challenge has no avatars, so no list.
+
+- **A tap** (`+0x140`) opens the player's card (Steam `0x488550`): name,
+  avatar, "Team: %S", "Round #:", and a Reinforcements button with a chest
+  and the count, which opens the list (`0x489900`) with
+  `UI_Game_UI_Select_Generic.mp3` (`0x488f2c`).
+- **A hold of 0.6s** (`+0x148`; `0x429338`, the 0.6 at `0x52c250`; iOS
+  `0xfb1da`) opens the list directly, with no sound.
+- Whose it is: Steam's callback `0x47f8d0` is the local player's (wired at
+  `0x48029a`) and `0x47f980` the other player's (wired at `0x4809c8`). iOS:
+  `0xde2ac` (near `0xd73a0`) and `0xde3c8` (near `0xd7d5a`, the player
+  through `0x3b2f8`).
+
+Tapping the door doesn't open it: that's a hint about swapping
+(`0x47ec30`).
+
+**What's in it.** The rack (`player + 0x1c`) and the chest
+(`player + 0x3c`) in one list, sorted by type id (`0x4a5330`), which is
+`database.xml`'s order. One picture a tile, no counts. Nothing separates
+the two, so an opponent's list never says which tiles they hold. The
+picture is the type's `<LargePortrait>` (type `+0xd0`, a 150x150 `-hd`
+image), at scale 0.8 and z 10, flipped for player 1 (`player + 0xc`).
+
+**Layout**, in points on the panel (W 344, H 297), up from its bottom left:
+
+- `UI/ReinforcementsBackground.jpg` (688x594 `-hd` pixels), centred on the
+  screen. The board behind isn't dimmed.
+- Title "Reinforcements: <name>": a 130x27 box anchored (0, 0.5) at
+  (10, H-22), centred in it, `DetailsFont` at 16 shrinking to 12, drop
+  shadow (1, 1), 0.85, blur 3. The iOS label fit is the unit bio's.
+- `UI_CancelButton`, centred at (W-23, H-22).
+- `HelpTooltip_Separator`, anchored (0, 0.5) at (0, H-38).
+- Tiles from (38, H-64), six to a row, 54 across and 49 down. A whole team
+  is 24 to 28 tiles, so five rows are the most there can be.
+
+**Motion.** It opens from scale 0.9 to 1 with a fade in, 0.15s each, both
+in `CCEaseOut` at rate 2 (the square root). The X closes it with
+`UI_PlayerCard_Dismiss.mp3` (`0x4a4a60`): `ScaleTo(0.15, 0.9)` and
+`FadeOut(0.1)`, removed after 0.2s (`0x4a5260`). It sits at z 10000 and
+swallows every touch; only the X closes it.
+
+Ported in `client/src/reinforcements.ts` (what's listed), `bootstrap.ts`
+(`avatarPress`, `openReinforcements`), `dom-ui.ts` (`showReinforcements`,
+the title's fit), `render.ts` (`pixelToAvatar`) and `index.html`'s
+`#reinforcements`. The server sends the opponent's tiles as one sorted list
+(`opponentTiles`), not saying which are in hand, so the client can't show or
+leak more than the original does.
+
+Deliberate difference: there's no player card yet, so a tap opens the list
+directly, with the sound of the card's button. Checked in headless Chromium
+from both seats, but not against a real device.
 
 ### The touch and the tap hold (confirmed 2026-11-02)
 
@@ -2755,8 +2817,10 @@ handlers (`0x47c7a0` began, `0x47cc10` ended) never see those. A touch
    `FUN_004433d0` passes, within 40 points (distance squared ≤ 1600, from
    the piece's node position). If its own touch began claims it (Entity's,
    `0x443790`, does whenever `FUN_004433d0` passes), it becomes `+0xa60`.
-   Failing that, a touch on the player's chest (vfunc `+0x30`) opens it
-   (`0x47ec30`), unless the turn is submitted. Either way the touch is
+   Failing that, a touch on the player's chest (vfunc `+0x30`) shows the
+   "Drop units or items into\nthe door to swap!" hint (`0x47ec30`), unless
+   the turn is submitted. It doesn't list what's in it: that's "The
+   reinforcements list" below. Either way the touch is
    shown (`FUN_0047ced0`, `0x456560`), and with a piece the state is 1.
 
 **Moved** (`0x456740`): past the drag distance, the state becomes 2 and

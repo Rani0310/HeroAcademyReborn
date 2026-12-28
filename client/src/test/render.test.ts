@@ -3560,6 +3560,47 @@ test("player banners: each avatar is three eighths of its size, 25pt down outsid
   ok(lastDrawIndex(calls, picture) < drawIndex(calls, BAR.background));
 });
 
+test("pixelToAvatar: each side's whole avatar, and only one that's drawn", () => {
+  const { renderer, draw } = setup({ width: 960, height: 720 });
+  /** Whose avatar is under a point of the 1024-wide screen. */
+  const at = (x: number, y: number) =>
+    renderer.pixelToAvatar(x * 0.9375, y * 0.9375);
+  equal(at(250, 50), null, "nothing drawn yet");
+  const avatar = { picture: image("avatar", 256, 256), tint: null };
+  const banners = (home: PlayerBannerSide, away: PlayerBannerSide) =>
+    draw({
+      playerBanner: {
+        banner: RIBBON,
+        vsBadge: VS,
+        numberOpacity: 0,
+        sides: [home, away],
+      },
+      healthBarImages: BAR,
+    });
+  banners(bannerSide({ avatar }), bannerSide({ name: "Opponent", avatar }));
+  // 96 across: centred 131 points left of the middle, 132 right of it, and
+  // 25 down.
+  for (const [side, x] of [
+    [0, 250],
+    [1, 776],
+  ] as const) {
+    equal(at(x, 50), side);
+    equal(at(x - 47, 3), side, "top-left corner");
+    equal(at(x + 47, 97), side, "bottom-right corner");
+    equal(at(x - 49, 50), null);
+    equal(at(x + 49, 50), null);
+    equal(at(x, 1), null);
+    equal(at(x, 99), null);
+  }
+  // A side with no avatar has none to press; the other still answers.
+  banners(bannerSide(), bannerSide({ name: "Opponent", avatar }));
+  equal(at(250, 50), null);
+  equal(at(776, 50), 1);
+  // Nor has a board with no banners.
+  draw();
+  equal(at(776, 50), null);
+});
+
 test("player banners: no badge art, no badge - the rest still draws", () => {
   const calls = drawBanners({ vsBadge: null });
   equal(drawsOf(calls, VS).length, 0);

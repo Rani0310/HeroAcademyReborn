@@ -2347,6 +2347,134 @@
         color: rgb(255, 255, 255);
       }
 
+      /* A player's reinforcements list, which their avatar on the board's
+         banners opens, laid out as the original's ReinforcementsLayer is
+         (Steam 0x4a4850, iOS 0x337638, re/README.md "The reinforcements
+         list"): UI/ReinforcementsBackground (688x594 -hd pixels) centred
+         on the screen, which isn't dimmed but gives the list every touch.
+         On it, in the -hd art's own pixels: the title, white in the names'
+         font (dom-ui.ts sizes it), centred in a 260x54 box (258x52 here,
+         less its drop shadow) 20 in and 44 down; the X's art centred 46 in
+         from the right and 44 down; the rule from the left edge, 76 down;
+         and the tiles' 150x150 pictures at 0.8 of their size, six to a
+         row, 108 apart from (76, 128), the rows 98 apart - each lapping
+         over the one before. Player 1's face the other way. It opens
+         growing from 0.9 and fading in over 0.15s, each a CCEaseOut of
+         rate 2 (the square root, which this curve is exactly), and goes
+         shrinking back over 0.15s and fading over 0.1s. */
+      #reinforcements {
+        position: absolute;
+        z-index: 3;
+        inset: 0;
+        display: none;
+      }
+      #reinforcements.visible {
+        display: block;
+      }
+      .reinforcements-panel {
+        position: absolute;
+        left: calc(168 * var(--u));
+        top: calc(87 * var(--u));
+        width: calc(688 * var(--u));
+        height: calc(594 * var(--u));
+        background-image:
+          url("HeroAcademySteam/data/HelpTooltip_Separator-hd.png"),
+          url("HeroAcademySteam/data/UI/ReinforcementsBackground-hd.jpg");
+        background-size:
+          calc(293 * var(--u)) calc(53 * var(--u)),
+          100% 100%;
+        background-position:
+          0 calc(49.5 * var(--u)),
+          0 0;
+        background-repeat: no-repeat;
+        animation: reinforcements-open 0.15s
+          cubic-bezier(0, 0.3333, 0.3333, 0.6667);
+      }
+      #reinforcements.closing .reinforcements-panel {
+        animation:
+          reinforcements-shrink 0.15s linear forwards,
+          reinforcements-fade-out 0.1s linear forwards;
+      }
+      #reinforcements.closing button {
+        pointer-events: none;
+      }
+      @keyframes reinforcements-open {
+        from {
+          opacity: 0;
+          transform: scale(0.9);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      @keyframes reinforcements-shrink {
+        to {
+          transform: scale(0.9);
+        }
+      }
+      @keyframes reinforcements-fade-out {
+        to {
+          opacity: 0;
+        }
+      }
+      .reinforcements-title {
+        position: absolute;
+        left: calc(21 * var(--u));
+        top: calc(18 * var(--u));
+        width: calc(258 * var(--u));
+        height: calc(52 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(var(--title-size, 32) * var(--u));
+        line-height: calc(var(--title-line, 32) * var(--u));
+        color: #ffffff;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) calc(6 * var(--u))
+          rgba(0, 0, 0, 0.85);
+      }
+      .reinforcements-title span {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+      .reinforcements-tiles {
+        position: absolute;
+        left: calc(22 * var(--u));
+        top: calc(79 * var(--u));
+        display: grid;
+        grid-template-columns: repeat(6, calc(108 * var(--u)));
+        grid-auto-rows: calc(98 * var(--u));
+      }
+      .reinforcements-tiles img {
+        width: calc(120 * var(--u));
+        height: calc(120 * var(--u));
+        margin: calc(-11 * var(--u)) calc(-6 * var(--u));
+      }
+      .mirrored .reinforcements-tiles img {
+        transform: scaleX(-1);
+      }
+      .reinforcements-close {
+        position: absolute;
+        left: calc(574 * var(--u));
+        top: calc(-31 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
+        padding: 0;
+        border: none;
+        outline: none;
+        -webkit-appearance: none;
+        appearance: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI_CancelButton-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+      }
+      .reinforcements-close:active {
+        background-image: url("HeroAcademySteam/data/UI_CancelButton_Pressed-hd.png");
+      }
+
       /* --- "Loading Game..." -------------------------------------------- */
 
       /* The iPad app's loading indicator (see client/src/loading-hud.ts and
@@ -2826,8 +2954,8 @@
     <!-- The board draws its own chrome, its buttons included (see
          client/src/render.ts), so this is just the canvas and what goes
          over it: the puzzle script's notes, the card a win brings up,
-         Submit's confirmation and the Settings button's menu - filled in
-         by client/src/dom-ui.ts. -->
+         Submit's confirmation, the Settings button's menu and a player's
+         reinforcements list - filled in by client/src/dom-ui.ts. -->
     <template id="board-template">
       <div class="screen board-screen">
         <canvas id="board" width="960" height="720"></canvas>
@@ -2847,6 +2975,13 @@
         <div id="game-menu">
           <div class="game-menu-fade"></div>
           <div class="game-menu-buttons"></div>
+        </div>
+        <div id="reinforcements">
+          <div class="reinforcements-panel">
+            <div class="reinforcements-title"><span></span></div>
+            <div class="reinforcements-tiles"></div>
+            <button class="reinforcements-close" aria-label="Close"></button>
+          </div>
         </div>
         <div class="toast" role="status" aria-live="polite"></div>
         <template id="ending-choice-template">

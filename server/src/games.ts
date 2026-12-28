@@ -73,9 +73,10 @@ export interface Game {
 }
 
 /**
- * A player's tiles, which only they get to see: their rack (null in an
- * empty slot) and what's left of their deck, which their draws come out of
- * at random.
+ * A player's tiles, which only they get to see as they are: their rack
+ * (null in an empty slot) and what's left of their deck, which their draws
+ * come out of at random. Their opponent sees them as one sorted list
+ * (OpenedGame.opponentTiles).
  */
 export interface Tiles {
   rack: Rack;
@@ -447,12 +448,20 @@ export interface OpenedGame {
    * opponent's tiles to tell whether a turn wins (rules' winnerOf).
    */
   opponentHolding: boolean;
+  /**
+   * What their opponent has still to play, rack and deck together, for the
+   * list the opponent's avatar opens: sorted, so that nothing says which
+   * tiles are in the rack or how the deck was dealt. Null until the
+   * opponent has picked a team.
+   */
+  opponentTiles: string[] | null;
 }
 
 /**
  * The game `id`, `accountId`'s own tiles in it, and its board, if they're
- * playing in it; undefined otherwise. Their opponent's tiles never leave
- * the server - only whether any of them is a unit of one of
+ * playing in it; undefined otherwise. Which of their opponent's tiles are
+ * in hand never leaves the server - only all they have left, as the
+ * original shows it, and whether any of them is a unit of one of
  * `keepsPlayerInGame`'s types.
  */
 export async function openGame(
@@ -483,6 +492,9 @@ export async function openGame(
     tiles: rack === null ? null : { rack, deck: deck! },
     board: board_state,
     opponentHolding: holding(theirs, keepsPlayerInGame),
+    opponentTiles: theirs?.rack
+      ? [...theirs.rack.filter((tile) => tile !== null), ...theirs.deck!].sort()
+      : null,
   };
 }
 
