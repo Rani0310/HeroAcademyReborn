@@ -5,6 +5,7 @@ import {
   clearStorage,
   cutOff,
   mockFetch,
+  mockImages,
   setBody,
   setSearch,
 } from "./test-utils.js";

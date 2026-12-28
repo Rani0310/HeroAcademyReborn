@@ -205,7 +205,7 @@ the browser's back and forward move through the stack like the screens'
 own back buttons do, and a reload or a bookmark opens the same screen.
 Opened straight onto a division, its back button goes up to the list of
 divisions. `challenges.html` only redirects old links to the same
-screen. The board is a screen of the stack too - see below.f
+screen. The board is a screen of the stack too - see below.
 
 - The home screen - recreated from the original's actual art
   assets (`MainMenuScreen_TF2.png`, `HeroAcademyLogo.png`, the menu
@@ -234,9 +234,9 @@ screen. The board is a screen of the stack too - see below.f
   awaiting", when the last move was in the original's words ("About an
   hour ago", "3 days ago") and when the game was made. Each row's art
   depends on its place in its section and whether it's the player's turn.
-  Until avatars and colours can be picked, every player is the Council
-  knight in their side's colour: the game's creator is home, in Blue, and
-  the invited player away, in Red (the original keeps a home and an away
+  Until avatars can be picked, every player is the Council knight, in the
+  colour they've picked for their side: the game's creator is home, and
+  the invited player away (the original keeps a home and an away
   colour, `LocalPlayerHomeColor` and `LocalPlayerAwayColor`). Create Game (in
   the header, and "Create Your First Game" and the Create Game in "Start a
   Game!") opens Create Game, below. Tapping a game fetches it behind
@@ -271,8 +271,8 @@ screen. The board is a screen of the stack too - see below.f
   `gotoGame` for a push about its own game), and one whose game is over
   (an invitation turned down, say) gives way to the games list. A wait
   that fails asks again 5s later; signing out stops it. As in the
-  original, the board never turns round: home's units are on the left in Blue, away's on the
-  right in Red, and only "You" moves, onto the player's own banner; the
+  original, the board never turns round: home's units are on the left, away's on the
+  right, each in their player's colour, and only "You" moves, onto the player's own banner; the
   away player plays side 1, deploying on the right. On the player's turn
   they get a fresh turn's AP; on the opponent's, the board shows the AP
   the opponent had left, Submit is greyed, and the board is only to look

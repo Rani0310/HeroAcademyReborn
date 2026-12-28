@@ -226,7 +226,7 @@ export const MIGRATIONS: readonly string[] = [
   // they've opened it (seenEnding). Games that ended before this have no
   // one still to see them.
   `ALTER TABLE game_players ADD COLUMN notify boolean NOT NULL DEFAULT false;`,
-  // 17: what each player has picked on the game's Customize screen, a row
+  // 18: what each player has picked on the game's Customize screen, a row
   // once they've picked anything: so far their uniform colours out of
   // PlayerColors.xml, the one they wear at home (in seat 0) and the one
   // away (in seat 1), each by its name ("Cyan"). No row, or null, is the
