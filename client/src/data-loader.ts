@@ -660,6 +660,7 @@ export async function loadPowerups(
       power: childInt(entityEl, "Power", 0),
       aoeRadius: childInt(entityEl, "AOERadius", 0),
       bonusRange: parseBonusRange(entityEl),
+      asymmetricTargeting: hasChild(entityEl, "AsymmetricTargeting"),
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       equipAnim: childText(entityEl, "EquipAnim"),
