@@ -9,11 +9,11 @@
 //                      be signed in, and their opponents see the picks
 //
 // Only Uniform Color leads anywhere real. The other three are toasts, the
-// way the home screen's unbuilt buttons are: an avatar is shown on a
-// player banner and nothing draws one yet, Heroic Teams is team select (a
+// way the home screen's unbuilt buttons are: every player's avatar is the
+// same knight until one can be picked, Heroic Teams is team select (a
 // challenge infers its civ from the board - see civ.ts), and TauntPacks.xml
 // is a store listing for a consumable spent when submitting a turn. Their
-// art and strings are all here; what they'd set has nowhere to land.
+// art and strings are all here.
 //
 // Both levels are built from index.html's #customize-template, which holds
 // the markup of each; a screen unhides the level it shows.
@@ -100,8 +100,7 @@ const SECTIONS: { key: string; toast: string | null }[] = [
   },
   {
     key: "Avatars",
-    toast:
-      "Avatars aren't built yet - there's no player banner to show one on.",
+    toast: "Avatars aren't built yet.",
   },
   { key: "Uniform Color", toast: null },
   { key: "Taunts", toast: "Taunts aren't built yet." },

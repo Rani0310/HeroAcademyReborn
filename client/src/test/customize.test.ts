@@ -206,10 +206,7 @@ test("the sections: Uniform Color opens Uniform Colors; the unbuilt three say so
     "Heroic Teams isn't built yet - challenges pick their own team.",
   );
   avatars!.click();
-  equal(
-    toast.textContent,
-    "Avatars aren't built yet - there's no player banner to show one on.",
-  );
+  equal(toast.textContent, "Avatars aren't built yet.");
   taunts!.click();
   equal(toast.textContent, "Taunts aren't built yet.");
   ok(toast.classList.contains("visible"));
