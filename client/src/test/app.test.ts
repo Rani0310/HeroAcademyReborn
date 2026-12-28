@@ -1144,6 +1144,7 @@ test("startApp: Search! that finds someone waiting goes back to your games and s
         tiles: { rack: ["knight"], deck: [] },
         board: null,
         opponentHolding: true,
+        opponentTiles: ["orc"],
       }),
   );
   try {
@@ -1331,6 +1332,7 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
         tiles: ADAS_TILES,
         board: null,
         opponentHolding: false,
+        opponentTiles: null,
       }),
     );
     await settle();
@@ -1348,7 +1350,7 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
     // Ada made the game: home, on the left, her turn; Bob's team isn't
     // picked yet, and there's no turn to play back before the first. For
     // whether a turn wins: the game's first, and the server's word that
-    // Bob holds no units.
+    // Bob holds no units - nor anything else yet, for his list.
     deepEqual(options, {
       matchBoard: 2,
       player: 0,
@@ -1362,6 +1364,7 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       ending: undefined,
       turnNumber: 1,
       opponentHolding: false,
+      opponentTiles: [],
     });
     equal(typeof submit, "function", "with Submit");
     game.load();
@@ -1646,6 +1649,7 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
           tiles: ADAS_TILES,
           board: LAST_TURN,
           opponentHolding: true,
+          opponentTiles: ["axe", "orc"],
         })
       : url === "/games"
         ? Response.json({ games: [BOBS_GAME] })
@@ -1676,6 +1680,7 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
       ending: undefined,
       turnNumber: 5,
       opponentHolding: true,
+      opponentTiles: ["axe", "orc"],
     });
     equal(typeof submit, "function");
     game.load();

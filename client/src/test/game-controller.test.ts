@@ -66,6 +66,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     type: "unit",
     cls: "",
     portrait: "",
+    largePortrait: "",
     hitpoints: 1000,
     defense: 0,
     resist: 0,

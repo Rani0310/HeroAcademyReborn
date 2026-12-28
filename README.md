@@ -522,6 +522,7 @@ for everything combat-related and `assets/` for unit art.
 | `puppet-loader.ts`   | Fetches/parses a unit's `.Puppet`+Idle `.PuppetAnim`, samples t=0, resolves textures into a drawable `PuppetPose`                           |
 | `puzzle-engine.ts`   | Interprets the challenge's trigger/result script                                                                                            |
 | `ending.ts`          | Where a finished challenge can go next (see "Winning and losing")                                                                           |
+| `reinforcements.ts`  | What a player's reinforcements list shows: rack and door together, in `database.xml`'s order                                                |
 | `text-attachment.ts` | Draws a puppet's `<text>` attachment (the victory/defeat banners) into a canvas                                                             |
 | `render.ts`          | Draws a `RenderState` onto a `<canvas>` - reads state, never changes it                                                                     |
 | `dom-ui.ts`          | The only file that touches `document.getElementById` etc.                                                                                   |
@@ -573,19 +574,19 @@ The same server keeps the online games. So far a signed-in player can
 start a game against another player by nickname or against a random one,
 and see their games:
 
-| Request                    | Does                                                                                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /games`               | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}`                                             |
-| `GET /games?after=<n>`     | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s                                                    |
-| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`, and `"rematchOf": "<id>"` for a rematch of a finished game with them         |
-| `GET /games/<id>`          | One of the player's games, their own tiles, the last turn, and whether the opponent holds a unit: `{"game", "tiles", "board", "opponentHolding"}` |
-| `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                         |
-| `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                  |
-| `POST /games/<id>/cancel`  | Stops waiting in it for a random opponent: 204, the game gone                                                                                     |
-| `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                   |
-| `POST /games/<id>/seen`    | Says the player's opened it and seen how it ended (its `notify`): 204                                                                             |
-| `POST /matchmaking`        | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`               |
-| `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does                                                                     |
+| Request                    | Does                                                                                                                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /games`               | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}`                                                                                  |
+| `GET /games?after=<n>`     | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s                                                                                         |
+| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`, and `"rematchOf": "<id>"` for a rematch of a finished game with them                                              |
+| `GET /games/<id>`          | One of the player's games, their own tiles, the last turn, whether the opponent holds a unit, and all they have left: `{"game", "tiles", "board", "opponentHolding", "opponentTiles"}` |
+| `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                                                              |
+| `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                                                       |
+| `POST /games/<id>/cancel`  | Stops waiting in it for a random opponent: 204, the game gone                                                                                                                          |
+| `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                                                        |
+| `POST /games/<id>/seen`    | Says the player's opened it and seen how it ended (its `notify`): 204                                                                                                                  |
+| `POST /matchmaking`        | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`                                                    |
+| `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does                                                                                                          |
 
 Every request carries the access token the game got from signing in
 (`Authorization: Bearer <token>`), and that alone says who the player
@@ -646,12 +647,15 @@ are crystals (`database.xml`'s `<KeepsPlayerInGame/>` and
 `<VictoryUnit/>`) are read from the repo's data files (`game-data.ts`),
 not copied into the server.
 
-The server deals the tiles, so a player never gets their opponent's: a
-new game's creator is dealt an opening rack from their team's deck at
+The server deals the tiles, so a player never learns which their opponent
+holds: a new game's creator is dealt an opening rack from their team's deck at
 random (the rules package's own `refillHand`, with the system's secure
 random source), and the rack and what's left of the deck are kept with
 their seat. Only `GET /games/<id>` hands them out, and only to that
-player (`tiles` is null for a player who hasn't picked a team yet).
+player (`tiles` is null for a player who hasn't picked a team yet). Their
+opponent gets one sorted list of everything left, rack and deck together
+(`opponentTiles`, null before a team's picked), which is what the original
+shows and doesn't say what's in hand.
 
 A turn (`POST /games/<id>/turn`, on the player's own turn only) carries
 the rack as the turn left it, the tiles put back through the door, the
@@ -679,8 +683,8 @@ second turn, so has a side with no unit that keeps it in standing on
 the board and none in its rack or deck. When someone has won, the game's
 over, with the outcome "won" and the winner's seat (migration 8). The
 game asks the same of the board before sending a turn, to confirm it
-with "Submit Victory!", told by `GET /games/<id>` only whether the
-opponent holds such a unit (`opponentHolding`), never what.
+with "Submit Victory!", told by `GET /games/<id>` whether the opponent
+holds such a unit (`opponentHolding`).
 
 Every change to a game (started, accepted, declined, a turn taken)
 gives it the next number from one sequence (`game_changes`), one change
@@ -889,6 +893,10 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   moving with each crystal's own bar and pulsing red below a quarter),
   and, while the board is touched, each side's percentage - or, for a
   side with no crystals, how many units it has left. See `re/README.md` "The player banners".
+- In an online game, tapping or holding a player's avatar lists the units
+  and items they have still to play, in hand and behind the door together,
+  as the original does for both players. See `re/README.md` "The
+  reinforcements list".
 - Touching the board shows every unit's health bar with the banners'
   numbers, and a tap on one of your own units or rack tiles leaves them
   up until the next touch ends, as in the original. See `re/README.md`

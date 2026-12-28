@@ -551,6 +551,8 @@ export interface UnitStats {
   cls: string;
   /** `<Portrait>`: the art on the type's bio card, "" for none. EntityTypeInfo `+0xb4`. */
   portrait: string;
+  /** `<LargePortrait>`: the type's picture in the reinforcements list, "" for none. EntityTypeInfo `+0xd0`. */
+  largePortrait: string;
   hitpoints: number;
   /**
    * Percent of physical damage blocked (20 = 20%) - Dragonscale's `+20`

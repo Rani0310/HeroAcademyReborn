@@ -257,12 +257,17 @@ describe("the games API", () => {
     });
     // One game comes with the asking player's own tiles: a rack of
     // settings.xml's width dealt from their team's deck, and the rest of
-    // the deck. Bob hasn't picked a team, so has none - and never Ada's.
+    // the deck. Bob hasn't picked a team, so has none.
     const adasOne = await call(`/games/${game.id}`, ada);
     assert.equal(adasOne.status, 200);
     const { tiles, ...adasRest } = adasOne.body;
     // Bob has no tiles yet, so none that keep him in.
-    assert.deepEqual(adasRest, { game, board: null, opponentHolding: false });
+    assert.deepEqual(adasRest, {
+      game,
+      board: null,
+      opponentHolding: false,
+      opponentTiles: null,
+    });
     assert.equal(tiles.rack.length, 3);
     assert.deepEqual(
       [...tiles.rack, ...tiles.deck].sort(),
@@ -278,6 +283,8 @@ describe("the games API", () => {
       tiles: null,
       board: null,
       opponentHolding: true,
+      // And all she has left, in one sorted list: not which she holds.
+      opponentTiles: [...DATA.decks.get("humans")!].sort(),
     });
     // The list carries nobody's tiles.
     assert.ok(!JSON.stringify(adas.body).includes("rack"));

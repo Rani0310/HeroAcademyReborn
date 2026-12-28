@@ -35,7 +35,7 @@ const RIG_PAGE = `
     <button class="submit-confirm-cancel"></button>
   </div>`;
 
-/** The app's board screen, shaped like index.html's #board-template: the same, with the Settings button's menu and a place for messages. */
+/** The app's board screen, shaped like index.html's #board-template: the same, with the Settings button's menu, the reinforcements list and a place for messages. */
 function boardScreen(): HTMLElement {
   const element = document.createElement("div");
   element.className = "screen board-screen";
@@ -43,6 +43,11 @@ function boardScreen(): HTMLElement {
     <div id="game-menu">
       <div class="game-menu-fade"></div>
       <div class="game-menu-buttons"></div>
+    </div>
+    <div id="reinforcements">
+      <div class="reinforcements-title"><span></span></div>
+      <div class="reinforcements-tiles"></div>
+      <button class="reinforcements-close"></button>
     </div>
     <div class="toast"></div>
     <template id="game-menu-button-template">
@@ -61,6 +66,9 @@ function boardScreen(): HTMLElement {
 const FILES: Record<string, string | { body: string }> = {
   [PATHS.database]: `<database>
     <entity name="crystal"><AnchorPoint x="0.5" y="0.22"/></entity>
+    <entity name="knight"><LargePortrait>UI/Knight-hd.png</LargePortrait></entity>
+    <entity name="archer"><LargePortrait>UI/Archer-hd.png</LargePortrait></entity>
+    <entity name="orc"><LargePortrait>UI/Orc-hd.png</LargePortrait></entity>
   </database>`,
   [PATHS.settings]: "<settings/>",
   [PATHS.civs]: "<civs/>",
@@ -76,6 +84,8 @@ const FILES: Record<string, string | { body: string }> = {
       `"Cancel" = "Cancel";`,
       `"You have unspent action points!" = "You have unspent action points!";`,
       `"Continue" = "Continue";`,
+      `"Reinforcements:" = "Reinforcements (table):";`,
+      `"Entity_knight_DisplayName" = "Knight (table)";`,
       // Two of the Settings menu's labels as the string table words them
       // here, to show the menu asks it.
       `"Training" = "Training (table)";`,
@@ -140,7 +150,8 @@ class FakeAudioContext {
  * Stands in for GameController: records how it was built and everything
  * bootstrap.ts asks of it. Its renderer puts the back button in the top
  * left corner of the canvas, the other top buttons in the top right one
- * (100 pixels each), the action-point wheel bottom right, the
+ * (100 pixels each), the players' avatars between them, the
+ * action-point wheel bottom right, the
  * dock's slots along the bottom left (100 pixels each), and every other
  * point on a 100-pixel tile.
  */
@@ -178,6 +189,11 @@ class FakeController {
         Math.floor((x - 660) / 100)
       ];
     },
+    pixelToAvatar: (x: number, y: number) => {
+      if (y >= 100) return null;
+      if (x >= 300 && x < 400) return 0;
+      return x >= 500 && x < 600 ? 1 : null;
+    },
     pixelOnApWheel: (x: number, y: number) => x >= 800 && y >= 600,
     pixelOnSubmitButton: (x: number, y: number) =>
       x >= 600 && x < 800 && y >= 600,
@@ -212,6 +228,9 @@ class FakeController {
   /** Whether Submit's lit - a test greys it. */
   submitEnabled = true;
   game = { ap: 2 };
+  /** What the player holds, and what's behind their door - set by a test. */
+  rack: (string | null)[] = [];
+  chest: string[] = [];
   /** The turns ended to send, and the racks taken back after. */
   readonly sent: string[] = [];
   setSubmitPressed(pressed: boolean) {
@@ -1794,6 +1813,196 @@ test("Close sounds and fades the menu out over 0.15s, then it's gone; opened aga
     mock.timers.tick(GAME_MENU_FADE_MS);
     ok(shown(), "the fade that was under way doesn't take it");
     running.stop();
+  } finally {
+    restore();
+  }
+});
+
+// --- The reinforcements list ---------------------------------------------
+
+const LIST_OPENS = "HeroAcademySteam/data/sound/UI_Game_UI_Select_Generic.mp3";
+const LIST_CLOSES = "HeroAcademySteam/data/sound/UI_PlayerCard_Dismiss.mp3";
+
+/** An online game's board, Ada's against Bob, and its reinforcements list. */
+async function withList(over: Partial<GameOptions> = {}) {
+  const element = boardScreen();
+  const b = await onlineBoard(async () => "never", {
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+    playerName: "Ada_99",
+    opponentName: "Bob",
+    tiles: { rack: ["knight"], deck: ["archer"] },
+    opponentTiles: ["orc", "orc"],
+    ...over,
+  });
+  b.game.rack = ["knight", null];
+  b.game.chest = ["archer", "knight"];
+  const list = element.querySelector<HTMLElement>("#reinforcements")!;
+  return {
+    ...b,
+    list,
+    open: () => list.classList.contains("visible"),
+    title: () => list.querySelector(".reinforcements-title")!.textContent,
+    pictures: () =>
+      [...list.querySelectorAll("img")].map((img) => [
+        img.getAttribute("src"),
+        img.alt,
+      ]),
+  };
+}
+const MINE = [
+  ["HeroAcademySteam/data/UI/Knight-hd.png", "Knight (table)"],
+  ["HeroAcademySteam/data/UI/Knight-hd.png", "Knight (table)"],
+  ["HeroAcademySteam/data/UI/Archer-hd.png", "archer"],
+];
+const THEIRS = [
+  ["HeroAcademySteam/data/UI/Orc-hd.png", "orc"],
+  ["HeroAcademySteam/data/UI/Orc-hd.png", "orc"],
+];
+
+test("an avatar tapped opens its player's reinforcements with a sound: the player's own rack and door as they are now, the opponent's as the server sent them, side 1's turned round; the X closes it with its own sound", async () => {
+  const restore = withFonts();
+  try {
+    const { running, game, input, list, open, title, pictures } =
+      await withList();
+    played.length = 0;
+    input.down(350, 50);
+    ok(input.captured());
+    ok(!open(), "not until it's let go");
+    input.move(360, 60);
+    input.up(360, 60);
+    ok(!input.captured());
+    ok(open());
+    equal(title(), "Reinforcements (table): Ada_99");
+    deepEqual(pictures(), MINE);
+    ok(!list.classList.contains("mirrored"));
+    deepEqual(played, [LIST_OPENS]);
+
+    list.querySelector<HTMLElement>(".reinforcements-close")!.click();
+    deepEqual(played, [LIST_OPENS, LIST_CLOSES]);
+    ok(list.classList.contains("closing"));
+
+    input.down(550, 50);
+    input.up(550, 50);
+    equal(title(), "Reinforcements (table): Bob");
+    deepEqual(pictures(), THEIRS);
+    ok(list.classList.contains("mirrored"));
+    // The board heard none of it.
+    deepEqual(game.calls, []);
+    deepEqual(game.touches, []);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("from the away side, the player's own avatar is the right one, and the opponent's the left", async () => {
+  const restore = withFonts();
+  try {
+    const { running, input, list, title, pictures } = await withList({
+      player: 1,
+    });
+    input.down(550, 50);
+    input.up(550, 50);
+    equal(title(), "Reinforcements (table): Ada_99");
+    deepEqual(pictures(), MINE);
+    ok(list.classList.contains("mirrored"));
+    input.down(350, 50);
+    input.up(350, 50);
+    equal(title(), "Reinforcements (table): Bob");
+    deepEqual(pictures(), THEIRS);
+    ok(!list.classList.contains("mirrored"));
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("an avatar held 0.6s opens the list with no sound, and its release does nothing more", async () => {
+  const restore = withFonts();
+  try {
+    const { running, input, open, pictures } = await withList();
+    mock.timers.enable({ apis: ["setTimeout"] });
+    played.length = 0;
+    input.down(550, 50);
+    mock.timers.tick(599);
+    ok(!open());
+    mock.timers.tick(1);
+    ok(open());
+    deepEqual(pictures(), THEIRS);
+    input.up(550, 50);
+    ok(!input.captured());
+    deepEqual(played, []);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("an avatar slid off, or its press taken away, opens nothing", async () => {
+  const restore = withFonts();
+  try {
+    const { running, input, open } = await withList();
+    mock.timers.enable({ apis: ["setTimeout"] });
+    played.length = 0;
+    // Off it - even onto the other one, or back again.
+    input.down(350, 50);
+    input.move(550, 50);
+    input.move(350, 50);
+    mock.timers.tick(600);
+    input.up(350, 50);
+    ok(!open());
+    input.down(350, 50);
+    input.loseCapture();
+    input.cancel(350, 50);
+    mock.timers.tick(600);
+    ok(!open());
+    deepEqual(played, []);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("the lists open on the opponent's turn and once the game's over, but not while a turn plays back", async () => {
+  const restore = withFonts();
+  try {
+    for (const over of [
+      { yourTurn: false },
+      { yourTurn: false, ending: "defeat" },
+    ] as const) {
+      const { running, input, open } = await withList(over);
+      input.down(350, 50);
+      input.up(350, 50);
+      ok(open());
+      running.stop();
+    }
+    const { running, game, input, open } = await withList();
+    game.replaying = true;
+    input.down(350, 50);
+    input.up(350, 50);
+    ok(!open());
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("both players' pictures are in before the board is, each once; an opponent with no team yet has an empty list", async () => {
+  const restore = withFonts();
+  try {
+    const { running } = await withList();
+    deepEqual(art.filter((url) => /Knight|Archer|Orc/.test(url)).sort(), [
+      "HeroAcademySteam/data/UI/Archer-hd.png",
+      "HeroAcademySteam/data/UI/Knight-hd.png",
+      "HeroAcademySteam/data/UI/Orc-hd.png",
+    ]);
+    running.stop();
+    const none = await withList({ opponentTiles: undefined });
+    none.input.down(550, 50);
+    none.input.up(550, 50);
+    ok(none.open());
+    deepEqual(none.pictures(), []);
+    none.running.stop();
   } finally {
     restore();
   }
