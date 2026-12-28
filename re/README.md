@@ -2575,9 +2575,10 @@ user's choice (2026-12-22), since Replay could only reset the turn there,
 and Delete and Rematch mean nothing. Resign, Sound, Rematch and Close
 work: Resign as the original's, but that a failure is told on the same
 popup, to try again, and the other player isn't told who resigned (the
-user's choice, 2026-12-28): the game's board just shows their victory. The
-rest say they aren't built yet and leave the menu up. Partial Undo always
-reads OFF, as the home screen's Settings does. The whole menu fades in and
+user's choice, 2026-12-28): the game's board just shows their victory. An
+invitation resigned before it's accepted has no winner, so neither board
+shows a victory or defeat (the user's rule, 2026-12-28). The rest say
+they aren't built yet and leave the menu up. Partial Undo always reads OFF, as the home screen's Settings does. The whole menu fades in and
 out, the fade included. Whether the original's fade reaches its children
 (a `CCLayerColor`'s cascading opacity) isn't confirmed on a device.
 

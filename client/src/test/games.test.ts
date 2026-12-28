@@ -1411,7 +1411,7 @@ test("openRoute: a game still going goes to its board - to play on the player's 
   equal(FAILED_TO_LOAD_GAME, "Failed to load game. Please try again later.");
 });
 
-test("matchEnding: a game won, timed out or resigned is the player's victory if they're its winner, their defeat if not; one no one won has no ending - but for the player who resigned it - nor has one still going", () => {
+test("matchEnding: a game won, timed out or resigned is the player's victory if they're its winner, their defeat if not; one no one won - an invitation withdrawn too, for either player - has no ending, nor has one still going", () => {
   for (const you of [0, 1]) {
     for (const outcome of ["won", "timed-out", "resigned"] as const) {
       const over = (winner: number) =>
@@ -1419,19 +1419,11 @@ test("matchEnding: a game won, timed out or resigned is the player's victory if 
       equal(over(you), "victory");
       equal(over(1 - you), "defeat");
     }
-    for (const outcome of ["timed-out", "declined"] as const) {
+    for (const outcome of ["timed-out", "declined", "resigned"] as const) {
       const over = { you, complete: true, outcome, winner: null };
       equal(matchEnding(game(over)), null);
     }
   }
-  // An invitation withdrawn: given up by its creator, nothing to the other.
-  const withdrawn = {
-    complete: true,
-    outcome: "resigned",
-    winner: null,
-  } as const;
-  equal(matchEnding(game({ ...withdrawn, you: 0 })), "defeat");
-  equal(matchEnding(game({ ...withdrawn, you: 1 })), null);
   equal(matchEnding(game({})), null);
 });
 

@@ -69,17 +69,13 @@ export function openRoute({
  * How `game` ended for the player asking - won or lost, as the original
  * reads it off the server's game (0x459db0: its end reason for the local
  * player, 2 for "you defeated") - or null for a game no one won: one
- * declined, or timed out before anyone took a turn. One timed out after
- * was lost by whoever let their turn go, and one resigned by whoever
- * resigned it - who gave it up even with no winner, its invitation never
- * accepted.
+ * declined, or resigned before its invitation was accepted, or timed out
+ * before anyone took a turn. One timed out after was lost by whoever let
+ * their turn go, and one resigned once accepted by whoever resigned it.
  */
 export function matchEnding(game: OnlineGame): "victory" | "defeat" | null {
-  if (game.winner !== null) {
-    return game.winner === game.you ? "victory" : "defeat";
-  }
-  // With no winner, it was its creator, seat 0, who resigned it.
-  return game.outcome === "resigned" && game.you === 0 ? "defeat" : null;
+  if (game.winner === null) return null;
+  return game.winner === game.you ? "victory" : "defeat";
 }
 
 /**
@@ -276,7 +272,8 @@ export function statusText(game: OnlineGame): string {
   }
   if (game.outcome === "resigned") {
     if (game.winner === game.you) return "you defeated";
-    return matchEnding(game) === null
+    // With no winner, it was its creator, seat 0, who resigned it.
+    return game.winner === null && game.you === 1
       ? "invitation withdrawn by"
       : "you gave up against";
   }

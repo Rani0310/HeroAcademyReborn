@@ -749,7 +749,7 @@ export function startApp(
                 sending = false;
                 if (answer.ok) {
                   over = true;
-                  return null;
+                  return { ending: matchEnding(answer.value) };
                 }
                 signOutIf(answer);
                 if (latestGames) reopen(latestGames);

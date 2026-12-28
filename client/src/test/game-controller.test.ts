@@ -9967,7 +9967,7 @@ test("a match no one won (endMatch with null) has nothing to celebrate, only Rem
   deepEqual(frame.gameOverEffects, []);
 });
 
-test("resigned: on the player's own turn, part way through it, the game's their defeat there and then: Submit greys, nothing's left selected or to undo, and Rematch comes up", async () => {
+test("resigned: on the player's own turn, part way through it, the game's their defeat there and then: Submit greys, nothing's left selected or to undo, and Rematch comes up - one no one won ends without a defeat", async () => {
   const { game, advance } = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
     submit: "ready",
   });
@@ -9977,7 +9977,7 @@ test("resigned: on the player's own turn, part way through it, the game's their 
   game.handleTileClick(1, 2);
   ok(game.submitEnabled && game.canUndo());
   ok(game.selectedUnit);
-  game.resigned();
+  game.resigned("defeat");
   equal(game.game.gameOver, "defeat");
   equal(game.submitState, "waiting");
   equal(game.canUndo(), false);
@@ -9985,6 +9985,16 @@ test("resigned: on the player's own turn, part way through it, the game's their 
   equal(game.selectedUnit, null);
   ok(srcOf(frame.submitButton!.image).endsWith("/UI_SubmitButtonDis-hd.png"));
   ok(rematchLook(frame));
+
+  // An invitation not accepted yet: over, but no one's defeat.
+  const invitation = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
+    submit: "waiting",
+  });
+  invitation.game.resigned(null);
+  equal(invitation.game.game.gameOver, null);
+  const withdrawn = invitation.advance(3000);
+  ok(rematchLook(withdrawn));
+  deepEqual(withdrawn.gameOverEffects, []);
 });
 
 test("Rematch: never on a challenge's board, nor before the game's over, nor while its last turn plays back - its glow starting once that's done; with no art there's no button, and without its held art or glow it goes without", async () => {

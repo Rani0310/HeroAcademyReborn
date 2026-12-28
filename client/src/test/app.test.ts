@@ -1,5 +1,5 @@
 import { test, before, after, mock } from "node:test";
-import { deepEqual, equal, notEqual, ok } from "node:assert/strict";
+import { deepEqual, equal, match, notEqual, ok } from "node:assert/strict";
 
 import {
   clearStorage,
@@ -3280,51 +3280,56 @@ test("startApp: a Submit that wins answers with the player's victory, and the bo
   setSearch("");
 });
 
-/** Bob's game from Ada's side, resigned: won by `winner`. */
-const resignedTo = (winner: number) => ({
+/** Bob's game from Ada's side, resigned: won by `winner`, or no one. */
+const resignedTo = (winner: number | null) => ({
   ...WAITING_ON_BOB,
   complete: true,
   outcome: "resigned",
   winner,
 });
 
-test("startApp: Resign asks the server behind Resigning..., and the board stays up for its defeat - the watch's word that the game's over, before the answer or after, doesn't open it again", async () => {
-  const watch = heldWaits();
-  let answer!: (response: Response) => void;
-  const server = fakeGamesServer(
-    (method, url) =>
-      url === "/games/g-1"
-        ? Response.json({ ...BOBS_TURN_TAKEN })
-        : new Promise((resolve) => (answer = resolve)),
-    watch.wait,
-  );
-  try {
-    await startSignedIn("?screen=game&id=g-1", ADA);
-    await settle();
-    const game = games.at(-1)!;
-    game.load();
-    await settle();
-    const resigning = game.options.resign!();
-    await settle();
-    const { method, url } = server.requests.at(-1)!;
-    deepEqual([method, url], ["POST", "/games/g-1/resign"]);
-    ok(
-      document
-        .getElementById("loading-hud")!
-        .textContent!.includes("Resigning..."),
+test("startApp: Resign asks the server behind Resigning..., and the board stays up for its defeat, or for no ending if it had no winner - the watch's word that the game's over, before the answer or after, doesn't open it again", async () => {
+  for (const [winner, ending] of [
+    [0, "defeat"],
+    [null, null],
+  ] as const) {
+    const watch = heldWaits();
+    let answer!: (response: Response) => void;
+    const server = fakeGamesServer(
+      (method, url) =>
+        url === "/games/g-1"
+          ? Response.json({ ...BOBS_TURN_TAKEN })
+          : new Promise((resolve) => (answer = resolve)),
+      watch.wait,
     );
-    watch.send([resignedTo(0)], 1);
-    await settle();
-    equal(games.at(-1), game, "not while it's asking");
-    answer(Response.json({ game: resignedTo(0) }));
-    equal(await resigning, null);
-    watch.send([resignedTo(0)], 2);
-    await settle();
-    equal(games.at(-1), game, "nor once it's resigned");
-  } finally {
-    server.restore();
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      const game = games.at(-1)!;
+      game.load();
+      await settle();
+      const resigning = game.options.resign!();
+      await settle();
+      const { method, url } = server.requests.at(-1)!;
+      deepEqual([method, url], ["POST", "/games/g-1/resign"]);
+      ok(
+        document
+          .getElementById("loading-hud")!
+          .textContent!.includes("Resigning..."),
+      );
+      watch.send([resignedTo(winner)], 1);
+      await settle();
+      equal(games.at(-1), game, "not while it's asking");
+      answer(Response.json({ game: resignedTo(winner) }));
+      deepEqual(await resigning, { ending });
+      watch.send([resignedTo(winner)], 2);
+      await settle();
+      equal(games.at(-1), game, "nor once it's resigned");
+    } finally {
+      server.restore();
+    }
+    clearStorage();
   }
-  clearStorage();
   setSearch("");
 });
 
@@ -3362,7 +3367,7 @@ test("startApp: a Resign that fails says so, the board staying up - unless the g
       }
       answer(response());
       const failed = await resigning;
-      if (signedIn) ok(failed!.includes("Failed to resign."), failed!);
+      if (signedIn) match(String(failed), /Failed to resign\./);
       else equal(failed, "Not logged in.");
       await settle();
       equal(localStorage.getItem(PLAYER_KEY) !== null, signedIn);
