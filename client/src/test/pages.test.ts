@@ -887,9 +887,21 @@ test("Uniform Colors is laid out as the original's TeamColorViewController is on
   const file = (selector: string) =>
     css(selector, "background-image").match(/^url\("(.+)"\)$/)![1]!;
 
-  // Placed on the screen: a nib frame doubled, and 32 right of that.
+  // The strip the avatar's card is painted on meets the rail, half as wide as
+  // the iPad's 64: the art is moved left by the difference, and the card with
+  // it, so no bare wall shows between them.
+  const RAIL = sum(css(".navbar-rail", "width"), "rail");
+  const [artLeft, artTop] = css(
+    ".customize-screen.customize-colors",
+    "background-position",
+  ).split(/(?<=\)) /);
+  equal(sum(artLeft!, "the art's left"), RAIL - 64);
+  equal(sum(artTop!, "the art's top"), 0);
+
+  // Placed on the screen: a nib frame doubled, and 32 right of that, but for
+  // the card, which stays on the art.
   const ON_SCREEN: Record<string, number[]> = {
-    ".customize-avatar-card": [78, 94, 144, 206],
+    ".customize-avatar-card": [78 + RAIL - 64, 94, 144, 206],
     ".customize-panel-title": [378, 92, 352, 60],
     ".customize-panel-icon": [260, 126, 64, 64],
     ".customize-panel-owned": [744, 58, 256, 180],

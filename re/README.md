@@ -6259,6 +6259,18 @@ trailer (0:53).
   `Avatar-ColorSelector-hd.jpg`: the avatar 72x72, in the home color
   (`setMShowAvatarInAwayColor:NO`), and "Current Avatar" under it, 72x28 at
   y 75, black `detailsFont` 16 high.
+- **Ours differs in one place.** The art's left strip is painted to meet the
+  iPad's rails, which are 64 wide, and ours are the phones' 32, so 32 of bare
+  wall showed beside the avatar's card. The art and the card are 32 further
+  left than the sums above put them, which leaves the card 7 from the rail, as
+  on both the iPad and the phone (the trailer shows the phone's screen). The
+  panel is where the iPad has it.
+- **Ours differs in one place.** The art's left strip is painted to meet the
+  iPad's rails, which are 64 wide, and ours are the phones' 32, so 32 of bare
+  wall showed beside the avatar's card. The art and the card are 32 further
+  left than the sums above put them, which leaves the card 7 from the rail, as
+  on both the iPad and the phone (the trailer shows the phone's screen). The
+  panel is where the iPad has it.
 
 ### iOS board music (confirmed 2026-10-16)
 

@@ -709,8 +709,14 @@
         background-image: url("HeroAcademySteam/data/UI/GiftShopScreen.jpg");
         background-size: 100% 100%;
       }
+      /* The art is 32 further left than the iPad has it. Its left strip is
+         painted to start at the iPad's rails, 64 wide, and .navbar-rail is
+         the phones', 32: left where it was, bare wall showed between the
+         rail and the avatar's card. The right rail covers the 32 this leaves
+         at the other end. */
       .customize-screen.customize-colors {
         background-image: url("HeroAcademySteam/data/UI/Avatar-ColorSelector-hd.jpg");
+        background-position: calc(-32 * var(--u)) 0;
       }
 
       /* Both levels' markup is in the template and customize.ts unhides the
@@ -777,11 +783,12 @@
          across the panel. */
 
       /* CurrentAvatarView, 72x103 points at (23, 47), over the card the
-         Avatar-ColorSelector art has painted on its left strip. */
+         Avatar-ColorSelector art has painted on its left strip: without the
+         32, as the art is 32 further left too. */
       .customize-avatar-card {
         position: absolute;
         z-index: 1;
-        left: calc((23 * 2 + 32) * var(--u));
+        left: calc(23 * 2 * var(--u));
         top: calc(47 * 2 * var(--u));
         width: calc(72 * 2 * var(--u));
         height: calc(103 * 2 * var(--u));
