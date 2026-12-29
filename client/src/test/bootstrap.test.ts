@@ -1666,14 +1666,13 @@ test("an online game's menu while it's going: Replay, then Resign - Replay warni
   }
 });
 
-test("an online game's menu once it's over - opened finished, or won from this board - has Delete and Rematch in Resign's place", async () => {
+test("an online game's menu once it's over - opened finished, or won from this board - has Rematch in Resign's place, and no Delete", async () => {
   const restore = withFonts();
   try {
     const finished = await withMenu({ ...ONLINE, ending: "defeat" });
     finished.open();
     deepEqual(finished.labels(), [
       "Replay",
-      "Delete",
       "Rematch",
       "Training (table)",
       "Sound: ON",
@@ -1700,20 +1699,20 @@ test("an online game's menu once it's over - opened finished, or won from this b
     await settle();
     deepEqual(won.game.sent.slice(-1), ["ended in victory"]);
     won.open();
-    deepEqual(won.labels().slice(0, 3), ["Replay", "Delete", "Rematch"]);
+    deepEqual(won.labels().slice(0, 2), ["Replay", "Rematch"]);
     won.running.stop();
   } finally {
     restore();
   }
 });
 
-test("a finished game no one won opens told so, its menu's Delete and Rematch as any finished game's", async () => {
+test("a finished game no one won opens told so, its menu's Rematch as any finished game's", async () => {
   const restore = withFonts();
   try {
     const b = await withMenu({ ...ONLINE, yourTurn: false, ending: null });
     deepEqual(b.game.sent, ["ended in null"]);
     b.open();
-    deepEqual(b.labels().slice(0, 3), ["Replay", "Delete", "Rematch"]);
+    deepEqual(b.labels().slice(0, 2), ["Replay", "Rematch"]);
     b.running.stop();
   } finally {
     restore();
@@ -1790,7 +1789,7 @@ const resignPopup = (element: HTMLElement) => {
   };
 };
 
-test("Resign: sounds, takes the menu away at once and asks to confirm it; Cancel resigns nothing, and confirmed it's over as the server says - the player's defeat, or no one's - with the menu's Delete and Rematch and a Next Game to go to", async () => {
+test("Resign: sounds, takes the menu away at once and asks to confirm it; Cancel resigns nothing, and confirmed it's over as the server says - the player's defeat, or no one's - with the menu's Rematch and a Next Game to go to", async () => {
   const restore = withFonts();
   try {
     for (const ending of ["defeat", null] as const) {
@@ -1835,7 +1834,7 @@ test("Resign: sounds, takes the menu away at once and asks to confirm it; Cancel
       ok(!popup.shown());
       ok(b.game.nextGameShown);
       b.open();
-      deepEqual(b.labels().slice(0, 3), ["Replay", "Delete", "Rematch"]);
+      deepEqual(b.labels().slice(0, 2), ["Replay", "Rematch"]);
       b.running.stop();
     }
   } finally {
@@ -1870,7 +1869,7 @@ test("Resign that couldn't be says why on its confirmation, the game going on, a
   }
 });
 
-test("Replay, Delete, Training and Partial Undo sound and say they aren't built yet, leaving the menu up", async () => {
+test("Replay, Training and Partial Undo sound and say they aren't built yet, leaving the menu up", async () => {
   const restore = withFonts();
   try {
     const going = await withMenu(ONLINE);
@@ -1889,15 +1888,8 @@ test("Replay, Delete, Training and Partial Undo sound and say they aren't built 
     }
     going.running.stop();
 
-    const over = await withMenu({ ...ONLINE, ending: "defeat" });
-    over.open();
-    over.press("Delete");
-    equal(over.toast().textContent, GAME_MENU_NOT_BUILT.delete);
-    ok(over.shown());
-    over.running.stop();
     deepEqual(GAME_MENU_NOT_BUILT, {
       replay: "Replay isn't built yet.",
-      delete: "Deleting a game isn't built yet.",
       training: "Training isn't built yet.",
       partialUndo: "Partial Undo isn't built yet.",
     });

@@ -116,7 +116,6 @@ export const HUD_NOT_BUILT: Record<
 /** What the in-game menu's buttons with nothing behind them yet say - see startGame's openGameMenu. */
 export const GAME_MENU_NOT_BUILT = {
   replay: "Replay isn't built yet.",
-  delete: "Deleting a game isn't built yet.",
   training: "Training isn't built yet.",
   partialUndo: "Partial Undo isn't built yet.",
 };
@@ -567,11 +566,12 @@ export async function startGame(
    * 0x1947cc, re/README.md "The in-game menu"), made afresh each time it
    * opens. An online game's starts with Replay - "Replay (Resets
    * Actions)" once the turn has something to undo - then Resign while the
-   * game's going, or Delete and Rematch once it's over; every board's
-   * then has Training, Sound, Partial Undo and Close. A challenge has no
-   * Replay, Resign, Delete or Rematch, the user's choice (2026-12-22):
-   * the original's own test, wanting an online game, would give it
-   * Delete and Rematch. Each press sounds Generic_Push_Button. Resign,
+   * game's going, or Rematch once it's over; every board's then has
+   * Training, Sound, Partial Undo and Close. The original's Delete, before
+   * Rematch, is left out: players can't delete games (the user's choice,
+   * 2026-12-28). A challenge has no Replay, Resign or Rematch, the user's
+   * choice too (2026-12-22): the original's own test, wanting an online
+   * game, would give it Rematch. Each press sounds Generic_Push_Button. Resign,
    * Sound, Rematch and Close work; the rest say they aren't built yet,
    * and leave the menu up.
    */
@@ -597,7 +597,6 @@ export async function startGame(
           ),
           ...(matchOver
             ? [
-                notBuilt("Delete", GAME_MENU_NOT_BUILT.delete),
                 // As the original's (0x195661): the menu goes at once,
                 // then the team picker comes up as the board's own
                 // Rematch brings it.
