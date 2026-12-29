@@ -1666,7 +1666,7 @@ test("an online game's menu while it's going: Replay, then Resign - Replay warni
   }
 });
 
-test("an online game's menu once it's over - opened finished, or won from this board - has Rematch in Resign's place, and no Delete", async () => {
+test("an online game's menu once it's over - opened finished, or won from this board - has Rematch in Resign's place", async () => {
   const restore = withFonts();
   try {
     const finished = await withMenu({ ...ONLINE, ending: "defeat" });

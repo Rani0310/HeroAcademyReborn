@@ -567,13 +567,11 @@ export async function startGame(
    * opens. An online game's starts with Replay - "Replay (Resets
    * Actions)" once the turn has something to undo - then Resign while the
    * game's going, or Rematch once it's over; every board's then has
-   * Training, Sound, Partial Undo and Close. The original's Delete, before
-   * Rematch, is left out: players can't delete games (the user's choice,
-   * 2026-12-28). A challenge has no Replay, Resign or Rematch, the user's
-   * choice too (2026-12-22): the original's own test, wanting an online
-   * game, would give it Rematch. Each press sounds Generic_Push_Button. Resign,
-   * Sound, Rematch and Close work; the rest say they aren't built yet,
-   * and leave the menu up.
+   * Training, Sound, Partial Undo and Close. A challenge has no Replay,
+   * Resign or Rematch, the user's choice (2026-12-22): the original's own
+   * test, wanting an online game, would give it Rematch. Each press sounds
+   * Generic_Push_Button. Resign, Sound, Rematch and Close work; the rest
+   * say they aren't built yet, and leave the menu up.
    */
   const openGameMenu = () => {
     const entry = (
