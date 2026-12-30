@@ -738,9 +738,10 @@ A player can resign a game they've a team in, on either player's turn
 (`resignGame`; the board's Settings menu, once confirmed). It ends with the
 outcome "resigned" (migration 20), won by the other player. Resigning an
 invitation that hasn't been accepted withdraws it: it has no winner, as a
-game timed out before anyone took a turn has none, and the invited player's
-list says so. Only a game that's going can be resigned (`not-going`); one
-the player has already resigned answers the same again, in case the first
+game timed out before anyone took a turn has none, and both players'
+lists say so ("you withdrew your invitation to", "invitation withdrawn
+by"). Only a game that's going can be resigned (`not-going`); one the
+player has already resigned answers the same again, in case the first
 answer was lost.
 
 | File              | Owns                                                                                       |

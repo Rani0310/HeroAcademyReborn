@@ -272,10 +272,11 @@ export function statusText(game: OnlineGame): string {
   }
   if (game.outcome === "resigned") {
     if (game.winner === game.you) return "you defeated";
+    if (game.winner !== null) return "you gave up against";
     // With no winner, it was its creator, seat 0, who resigned it.
-    return game.winner === null && game.you === 1
-      ? "invitation withdrawn by"
-      : "you gave up against";
+    return game.you === 0
+      ? "you withdrew your invitation to"
+      : "invitation withdrawn by";
   }
   if (game.outcome === "declined") {
     // Only the invited player, seat 1, can decline.

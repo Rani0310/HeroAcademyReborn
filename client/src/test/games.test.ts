@@ -389,7 +389,7 @@ test("statusText: a resigned game was given up by whoever resigned it and won by
     equal(resigned(you, you), "you defeated");
     equal(resigned(you, 1 - you), "you gave up against");
   }
-  equal(resigned(0, null), "you gave up against");
+  equal(resigned(0, null), "you withdrew your invitation to");
   equal(resigned(1, null), "invitation withdrawn by");
 });
 
