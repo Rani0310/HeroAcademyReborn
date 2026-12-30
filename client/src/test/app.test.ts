@@ -1,5 +1,5 @@
 import { test, before, after, mock } from "node:test";
-import { deepEqual, equal, notEqual, ok } from "node:assert/strict";
+import { deepEqual, equal, match, notEqual, ok } from "node:assert/strict";
 
 import {
   clearStorage,
@@ -971,13 +971,14 @@ const BOBS_GAME = {
   lastTurnAt: null,
   complete: false,
   outcome: null,
+  winner: null,
   you: 0,
   players: [
     { seat: 0, nickname: "Ada_99", team: "orcs", color: null, avatar: null },
     {
       seat: 1,
       nickname: "Bob-the-Brave",
-      team: null,
+      team: "humans",
       color: null,
       avatar: null,
     },
@@ -2108,7 +2109,7 @@ test("startApp: your games come from the games server behind Retrieving Games, e
     ),
     [
       "HeroAcademySteam/data/UI/OR-Symbol-hd.png",
-      "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png",
+      "HeroAcademySteam/data/UI/HUM-Symbol-hd.png",
     ],
   );
   clearStorage();
@@ -2256,7 +2257,9 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
     );
     equal(location.search, "?screen=game&id=g-1");
     const game = games.at(-1)!;
-    const { screen, submit, nextGame, rematch, ...options } = game.options;
+    const { screen, submit, nextGame, rematch, resign, ...options } =
+      game.options;
+    equal(typeof resign, "function");
     equal(typeof nextGame, "function");
     equal(typeof rematch, "function");
     // Ada made the game: home, on the left, her turn; Bob's team isn't
@@ -2267,7 +2270,7 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       matchBoard: 2,
       player: 0,
       civName: "orcs",
-      opponentCivName: undefined,
+      opponentCivName: "humans",
       playerName: "Ada_99",
       opponentName: "Bob-the-Brave",
       colors: [null, null],
@@ -2491,7 +2494,7 @@ test("startApp: a game on the opponent's turn opens its board to look at, Submit
   setSearch("");
 });
 
-test("startApp: a game that can't be opened says why on your games: the server failing, an invitation not yet accepted, signed out (which forgets you)", async () => {
+test("startApp: a game that can't be opened says why on your games: the server failing, still waiting for an opponent, random or invited, signed out (which forgets you)", async () => {
   const cases: [() => Response, string, boolean][] = [
     [
       () => new Response("down", { status: 503 }),
@@ -2501,11 +2504,28 @@ test("startApp: a game that can't be opened says why on your games: the server f
     [
       () =>
         Response.json({
-          game: { ...BOBS_GAME, complete: true },
+          game: { ...BOBS_GAME, players: BOBS_GAME.players.slice(0, 1) },
           tiles: ADAS_TILES,
           board: null,
         }),
-      "Looking back at a declined game isn't built yet.",
+      "[You are already waiting for a random opponent.]",
+      true,
+    ],
+    // An invitation the opponent hasn't accepted: no board to see yet.
+    [
+      () =>
+        Response.json({
+          game: {
+            ...BOBS_GAME,
+            players: [
+              BOBS_GAME.players[0]!,
+              { ...BOBS_GAME.players[1]!, team: null },
+            ],
+          },
+          tiles: ADAS_TILES,
+          board: null,
+        }),
+      "Failed to load game. Please try again later.",
       true,
     ],
     [
@@ -2590,7 +2610,9 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     });
     await settle();
     const game = games.at(-1)!;
-    const { screen, submit, nextGame, rematch, ...options } = game.options;
+    const { screen, submit, nextGame, rematch, resign, ...options } =
+      game.options;
+    equal(typeof resign, "function");
     equal(typeof nextGame, "function");
     equal(typeof rematch, "function");
     // Away, on the right, against Bob's orcs, his last turn played back:
@@ -2894,8 +2916,13 @@ test("startApp: the player's own turn sent doesn't open their board again - it's
   setSearch("");
 });
 
-test("startApp: once a board's game is over - turned down, say - the games list takes the board's place; a board that never loaded too", async () => {
-  const over = { ...WAITING_ON_BOB, complete: true };
+test("startApp: once a board's game is over - turned down, say - it opens again, over; a board that never loaded too", async () => {
+  const over = {
+    ...WAITING_ON_BOB,
+    complete: true,
+    outcome: "declined",
+    winner: null,
+  };
   for (const loads of [true, false]) {
     const watch = heldWaits();
     const server = fakeGamesServer(
@@ -2907,6 +2934,7 @@ test("startApp: once a board's game is over - turned down, say - the games list 
     );
     const logError = console.error;
     console.error = () => {};
+    const started = games.length;
     try {
       await startSignedIn("?screen=game&id=g-1", ADA);
       await settle();
@@ -2920,13 +2948,94 @@ test("startApp: once a board's game is over - turned down, say - the games list 
       deepEqual(frame(), ["board"]);
       watch.send([over], 2);
       await settle();
-      deepEqual(frame(), [`games "Ada_99's Games"`], String(loads));
+      const { options } = games.at(-1)!;
+      deepEqual([options.yourTurn, options.ending], [false, null]);
+      equal(games.length, started + 2, String(loads));
     } finally {
       console.error = logError;
       server.restore();
     }
   }
   clearStorage();
+  setSearch("");
+});
+
+test("startApp: an invitation of yours that was declined, or that you withdrew, opens its board from its row once it's over: no team for the opponent, and no ending", async () => {
+  for (const outcome of ["declined", "resigned"]) {
+    const [ada, bob] = BOBS_GAME.players;
+    const over = {
+      ...BOBS_GAME,
+      complete: true,
+      outcome,
+      players: [ada!, { ...bob!, team: null }],
+    };
+    const server = await gamesWithBob(() =>
+      Response.json({ game: over, tiles: ADAS_TILES, board: null }),
+    );
+    try {
+      (top().querySelector(".games-game") as HTMLElement).click();
+      await settle();
+      const game = games.at(-1)!;
+      game.load();
+      await settle();
+      const { yourTurn, ending, civName, opponentCivName } = game.options;
+      deepEqual(
+        { yourTurn, ending, civName, opponentCivName },
+        {
+          yourTurn: false,
+          ending: null,
+          civName: "orcs",
+          opponentCivName: undefined,
+        },
+      );
+    } finally {
+      server.restore();
+    }
+    clearStorage();
+  }
+  setSearch("");
+});
+
+test("startApp: a game that ended before you'd picked a team opens its board all the same, from its row: no team, no tiles, and no ending, no one having won it", async () => {
+  for (const outcome of ["declined", "timed-out", "resigned"]) {
+    const over = {
+      ...BOBS_GAME,
+      you: 1,
+      complete: true,
+      outcome,
+      winner: null,
+      players: [
+        { ...WAITING_ON_BOB.players[0]! },
+        { ...WAITING_ON_BOB.players[1]!, team: null },
+      ],
+    };
+    const server = await gamesWithBob(() =>
+      Response.json({ game: over, tiles: null, board: null }),
+    );
+    try {
+      (top().querySelector(".games-game") as HTMLElement).click();
+      await settle();
+      const game = games.at(-1)!;
+      game.load();
+      await settle();
+      const { yourTurn, ending, civName, opponentCivName, tiles } =
+        game.options;
+      deepEqual(
+        { yourTurn, ending, civName, opponentCivName, tiles },
+        {
+          yourTurn: false,
+          ending: null,
+          civName: undefined,
+          opponentCivName: "orcs",
+          tiles: { rack: [], deck: [] },
+        },
+      );
+      equal(top().querySelector(".toast")?.textContent ?? "", "");
+    } finally {
+      server.restore();
+    }
+    clearStorage();
+  }
   setSearch("");
 });
 
@@ -3221,6 +3330,137 @@ test("startApp: a Submit that wins answers with the player's victory, and the bo
     server.restore();
   }
   clearStorage();
+  setSearch("");
+});
+
+/** Bob's game from Ada's side, resigned: won by `winner`. */
+const resignedTo = (winner: number) => ({
+  ...WAITING_ON_BOB,
+  complete: true,
+  outcome: "resigned",
+  winner,
+});
+
+test("startApp: Resign asks the server behind Resigning..., and the board stays up for its defeat - the watch's word that the game's over, before the answer or after, doesn't open it again", async () => {
+  const watch = heldWaits();
+  let answer!: (response: Response) => void;
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games/g-1"
+        ? Response.json({ ...BOBS_TURN_TAKEN })
+        : new Promise((resolve) => (answer = resolve)),
+    watch.wait,
+  );
+  try {
+    await startSignedIn("?screen=game&id=g-1", ADA);
+    await settle();
+    const game = games.at(-1)!;
+    game.load();
+    await settle();
+    const resigning = game.options.resign!();
+    await settle();
+    const { method, url } = server.requests.at(-1)!;
+    deepEqual([method, url], ["POST", "/games/g-1/resign"]);
+    ok(
+      document
+        .getElementById("loading-hud")!
+        .textContent!.includes("Resigning..."),
+    );
+    watch.send([resignedTo(0)], 1);
+    await settle();
+    equal(games.at(-1), game, "not while it's asking");
+    answer(Response.json({ game: resignedTo(0) }));
+    equal(await resigning, null);
+    watch.send([resignedTo(0)], 2);
+    await settle();
+    equal(games.at(-1), game, "nor once it's resigned");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a Resign that fails says so, the board staying up - unless the game's over all the same, when it opens again to show how; told you're signed out, it forgets you", async () => {
+  for (const [response, over, signedIn] of [
+    [() => new Response("", { status: 500 }), false, true],
+    [() => new Response("", { status: 409 }), true, true],
+    [() => new Response("", { status: 401 }), false, false],
+  ] as const) {
+    const watch = heldWaits();
+    let answer!: (response: Response) => void;
+    const opened = [
+      BOBS_TURN_TAKEN,
+      { game: wonBy(0), tiles: ADAS_TILES, board: LAST_TURN },
+    ];
+    const server = fakeGamesServer(
+      (method, url) =>
+        url === "/games/g-1"
+          ? Response.json(opened.shift())
+          : new Promise((resolve) => (answer = resolve)),
+      watch.wait,
+    );
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      const game = games.at(-1)!;
+      game.load();
+      await settle();
+      const resigning = game.options.resign!();
+      await settle();
+      if (over) {
+        watch.send([wonBy(0)], 1);
+        await settle();
+        equal(games.at(-1), game, "not while it's asking");
+      }
+      answer(response());
+      const failed = await resigning;
+      if (signedIn) match(failed!, /Failed to resign\./);
+      else equal(failed, "Not logged in.");
+      await settle();
+      equal(localStorage.getItem(PLAYER_KEY) !== null, signedIn);
+      if (over) {
+        notEqual(games.at(-1), game);
+        equal(games.at(-1)!.options.ending, "defeat");
+      } else equal(games.at(-1), game);
+    } finally {
+      server.restore();
+    }
+    clearStorage();
+  }
+  setSearch("");
+});
+
+test("startApp: a game the opponent resigned opens on nobody's turn as the player's victory; one they resigned themselves is their defeat - and a board that's up when it happens opens again for it", async () => {
+  for (const [winner, ending] of [
+    [1, "victory"],
+    [0, "defeat"],
+  ] as const) {
+    const watch = heldWaits();
+    const over = { game: resignedTo(winner), tiles: ADAS_TILES, board: null };
+    const server = fakeGamesServer(
+      fetchesOfG1(
+        { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+        over,
+      ),
+      watch.wait,
+    );
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      const before = games.at(-1)!;
+      before.load();
+      await settle();
+      watch.send([over.game], 1);
+      await settle();
+      const { options } = games.at(-1)!;
+      notEqual(options, before.options);
+      deepEqual([options.yourTurn, options.ending], [false, ending]);
+    } finally {
+      server.restore();
+    }
+    clearStorage();
+  }
   setSearch("");
 });
 

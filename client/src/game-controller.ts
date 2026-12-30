@@ -2037,6 +2037,8 @@ export class GameController {
    * (gameOver) once it's played. Null until then, and on any other board.
    */
   #matchEnding: "victory" | "defeat" | null = null;
+  /** Whether an online match is over, as endMatch says - with an ending or, no one having won it, without. */
+  #matchOver = false;
   /** Whether Submit is being held right now - bootstrap.ts sets this from the pointer. */
   #submitPressed = false;
   /** Submit's art: plain, held, greyed, and the glow over it - loaded by start() on a board that has the button. */
@@ -5388,11 +5390,7 @@ export class GameController {
    * 0xd9014). A replay puts it away until it's done (0x483ea0).
    */
   get rematchShown(): boolean {
-    return (
-      this.#submit !== null &&
-      this.#matchEnding !== null &&
-      this.#replay === null
-    );
+    return this.#submit !== null && this.#matchOver && this.#replay === null;
   }
 
   /** Holds Rematch down or lets it go - bootstrap.ts, from the pointer. Only swaps its art. */
@@ -5817,11 +5815,27 @@ export class GameController {
    * puppets (MATCH_OVER_EFFECT_PUPPETS): the board's music stops, the
    * winner's units cheer and the loser's slump, and nothing on the board
    * acts again. A turn being played back plays to its end first - or
-   * until it's fast-forwarded (#endReplay).
+   * until it's fast-forwarded (#endReplay). Null for a match no one won,
+   * with nothing to celebrate: only Rematch comes up.
    */
-  endMatch(outcome: "victory" | "defeat"): void {
+  endMatch(outcome: "victory" | "defeat" | null): void {
+    this.#matchOver = true;
     this.#matchEnding = outcome;
     if (!this.#replay) this.game.gameOver = outcome;
+  }
+
+  /**
+   * The player's resigned the game (the original's 0x47f170, as the
+   * server's answer comes in): it's their defeat (endMatch), on whoever's
+   * turn it was. Nothing's left to do or undo on it, and Submit greys.
+   */
+  resigned(): void {
+    this.history.length = 0;
+    this.#clearHandSelection();
+    this.#deselect();
+    this.#submit = "waiting";
+    this.endMatch("defeat");
+    this.#refresh();
   }
 
   /**

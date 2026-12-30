@@ -31,6 +31,7 @@ import { createCreateGameScreen } from "./create-game.js";
 import {
   acceptOnlineGame,
   cancelOnlineGame,
+  resignOnlineGame,
   seenOnlineGame,
   activeGamesWith,
   declineOnlineGame,
@@ -699,9 +700,9 @@ export function startApp(
           players.find((p) => p.seat === seat)!,
         );
         // Whether the board knows its game's over: opened finished, or
-        // ended by its own Submit - whose answer can come after the watch
-        // has heard (the server tells it once the turn's taken), so a turn
-        // still being sent holds the watch's word on it.
+        // ended by its own Submit or Resign - whose answer can come after
+        // the watch has heard (the server tells it once the turn's taken),
+        // so one still being sent holds the watch's word on it.
         let over = game.game.complete;
         let sending = false;
         const board = await hud.during(
@@ -712,7 +713,8 @@ export function startApp(
               // Played from the player's own seat (home on the left, away
               // on the right), the last turn played back first.
               player: you,
-              civName: me.team!,
+              // None if it ended before they picked one.
+              civName: me.team ?? undefined,
               opponentCivName: opponent.team ?? undefined,
               // The banners name the two players.
               playerName: me.nickname,
@@ -721,13 +723,13 @@ export function startApp(
               // away's in seat 1, and with the avatar they did.
               colors: seats.map((p) => p.color),
               avatars: seats.map((p) => p.avatar),
-              tiles: game.tiles!,
+              tiles: game.tiles ?? { rack: [], deck: [] },
               lastTurn: game.board as unknown as LastTurn | null,
               // A finished game is nobody's turn (the original's turn
               // check, 0x45a780, asks for the player's status 1, and a
               // finished game's is 2): its last turn, then its ending.
               yourTurn: !over && game.game.turn === game.game.you,
-              ending: matchEnding(game.game) ?? undefined,
+              ending: over ? matchEnding(game.game) : undefined,
               // For whether a turn wins ("Submit Victory!"): the one
               // being played, and the server's word on the opponent's
               // tiles.
@@ -735,6 +737,24 @@ export function startApp(
               opponentHolding: game.opponentHolding,
               opponentTiles: game.opponentTiles ?? [],
               nextGame: nextGameFrom(route.id),
+              // Resign, behind "Resigning..." as the original's is. If it
+              // couldn't be, the game may have ended some other way
+              // meanwhile, which the watch's word was held on.
+              resign: async () => {
+                sending = true;
+                const answer = await hud.during(
+                  resignOnlineGame(browserSignInDeps(), route.id),
+                  "Resigning...",
+                );
+                sending = false;
+                if (answer.ok) {
+                  over = true;
+                  return null;
+                }
+                signOutIf(answer);
+                if (latestGames) reopen(latestGames);
+                return answer.message;
+              },
               // Rematch, once the game's over: the team picker for a new
               // game with the same opponent, over the board (the
               // original's gotoRematchScreen).
@@ -774,8 +794,7 @@ export function startApp(
         );
         // As the player's games change (watchGames): once the opponent has
         // taken their turn, or the game's over, the board opens again - the
-        // turn played back, then (won) its ending or (declined) the games
-        // list in its place - as the original opens its game again when a
+        // turn played back, then its ending - as the original opens its game again when a
         // push for it comes in; otherwise its Next Game may have somewhere
         // to go.
         const reopen = (games: OnlineGame[]) => {

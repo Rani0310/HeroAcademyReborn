@@ -5,6 +5,8 @@ import {
   GAME_MENU_NOT_BUILT,
   HUD_NOT_BUILT,
   PUSH_BUTTON_SOUND,
+  RESIGN_SOUND,
+  SUBMIT_SOUNDS,
   startGame,
 } from "../bootstrap.js";
 import type { GameOptions, RunningGame, TurnSent } from "../bootstrap.js";
@@ -273,9 +275,13 @@ class FakeController {
     this.submitState = "waiting";
   }
   /** Told in both lists: a Submit's answer ends it (sent), as does a finished game's opening (lifecycle). */
-  endMatch(outcome: string) {
+  endMatch(outcome: string | null) {
     this.sent.push(`ended in ${outcome}`);
     this.lifecycle.push(`ended in ${outcome}`);
+  }
+  resigned() {
+    this.sent.push("resigned");
+    this.submitState = "waiting";
   }
   async start() {
     this.started = true;
@@ -1660,14 +1666,13 @@ test("an online game's menu while it's going: Replay, then Resign - Replay warni
   }
 });
 
-test("an online game's menu once it's over - opened finished, or won from this board - has Delete and Rematch in Resign's place", async () => {
+test("an online game's menu once it's over - opened finished, or won from this board - has Rematch in Resign's place", async () => {
   const restore = withFonts();
   try {
     const finished = await withMenu({ ...ONLINE, ending: "defeat" });
     finished.open();
     deepEqual(finished.labels(), [
       "Replay",
-      "Delete",
       "Rematch",
       "Training (table)",
       "Sound: ON",
@@ -1694,8 +1699,21 @@ test("an online game's menu once it's over - opened finished, or won from this b
     await settle();
     deepEqual(won.game.sent.slice(-1), ["ended in victory"]);
     won.open();
-    deepEqual(won.labels().slice(0, 3), ["Replay", "Delete", "Rematch"]);
+    deepEqual(won.labels().slice(0, 2), ["Replay", "Rematch"]);
     won.running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("a finished game no one won opens told so, its menu's Rematch as any finished game's", async () => {
+  const restore = withFonts();
+  try {
+    const b = await withMenu({ ...ONLINE, yourTurn: false, ending: null });
+    deepEqual(b.game.sent, ["ended in null"]);
+    b.open();
+    deepEqual(b.labels().slice(0, 2), ["Replay", "Rematch"]);
+    b.running.stop();
   } finally {
     restore();
   }
@@ -1758,14 +1776,101 @@ test("Sound turns the home screen's sound setting over and says so: off silently
   }
 });
 
-test("Replay, Resign, Delete, Training and Partial Undo sound and say they aren't built yet, leaving the menu up", async () => {
+/** Resign's confirmation, on `element`'s board: whether it's up, what it says, and a press of a button. */
+const resignPopup = (element: HTMLElement) => {
+  const box = element.querySelector<HTMLElement>("#submit-confirm")!;
+  const find = (part: string) =>
+    box.querySelector<HTMLElement>(`.submit-confirm-${part}`)!;
+  return {
+    shown: () => box.classList.contains("visible"),
+    says: () =>
+      ["text", "submit", "cancel"].map((part) => find(part).textContent),
+    press: (which: "submit" | "cancel") => find(which).click(),
+  };
+};
+
+test("Resign: sounds, takes the menu away at once and asks to confirm it; Cancel resigns nothing, and confirmed it's the player's defeat, with the menu's Rematch and a Next Game to go to", async () => {
+  const restore = withFonts();
+  try {
+    let asked = 0;
+    let answer!: (failed: string | null) => void;
+    const b = await withMenu({
+      ...ONLINE,
+      resign: () => {
+        asked++;
+        return new Promise((resolve) => (answer = resolve));
+      },
+      nextGame: async () => () => {},
+    });
+    const popup = resignPopup(b.element);
+    b.open();
+    played.length = 0;
+    b.press("Resign");
+    ok(!b.shown());
+    ok(!b.closing(), "no fade");
+    ok(popup.shown());
+    deepEqual(popup.says(), ["", "Resign", "Cancel"]);
+    popup.press("cancel");
+    ok(!popup.shown());
+    equal(asked, 0);
+    deepEqual(played, [PUSH, `HeroAcademySteam/data/${SUBMIT_SOUNDS.cancel}`]);
+
+    b.open();
+    b.press("Resign");
+    played.length = 0;
+    popup.press("submit");
+    deepEqual(played, [`HeroAcademySteam/data/${RESIGN_SOUND}`]);
+    ok(!popup.shown());
+    equal(asked, 1);
+    await settle();
+    deepEqual(b.game.sent, [], "not until the server's said so");
+    answer(null);
+    await settle();
+    deepEqual(b.game.sent, ["resigned"]);
+    ok(!popup.shown());
+    ok(b.game.nextGameShown);
+    b.open();
+    deepEqual(b.labels().slice(0, 2), ["Replay", "Rematch"]);
+    b.running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Resign that couldn't be says why on its confirmation, the game going on, and can be tried again", async () => {
+  const restore = withFonts();
+  try {
+    const answers = ["Failed to resign.", null];
+    const b = await withMenu({
+      ...ONLINE,
+      resign: async () => answers.shift()!,
+    });
+    const popup = resignPopup(b.element);
+    b.open();
+    b.press("Resign");
+    popup.press("submit");
+    await settle();
+    ok(popup.shown());
+    deepEqual(popup.says(), ["Failed to resign.", "Resign", "Cancel"]);
+    deepEqual(b.game.sent, []);
+    b.open();
+    equal(b.labels()[1], "Resign");
+    popup.press("submit");
+    await settle();
+    deepEqual(b.game.sent, ["resigned"]);
+    b.running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Replay, Training and Partial Undo sound and say they aren't built yet, leaving the menu up", async () => {
   const restore = withFonts();
   try {
     const going = await withMenu(ONLINE);
     going.open();
     for (const [label, message] of [
       ["Replay", GAME_MENU_NOT_BUILT.replay],
-      ["Resign", GAME_MENU_NOT_BUILT.resign],
       ["Training (table)", GAME_MENU_NOT_BUILT.training],
       ["Partial Undo: OFF", GAME_MENU_NOT_BUILT.partialUndo],
     ] as const) {
@@ -1778,16 +1883,8 @@ test("Replay, Resign, Delete, Training and Partial Undo sound and say they aren'
     }
     going.running.stop();
 
-    const over = await withMenu({ ...ONLINE, ending: "defeat" });
-    over.open();
-    over.press("Delete");
-    equal(over.toast().textContent, GAME_MENU_NOT_BUILT.delete);
-    ok(over.shown());
-    over.running.stop();
     deepEqual(GAME_MENU_NOT_BUILT, {
       replay: "Replay isn't built yet.",
-      resign: "Resigning isn't built yet.",
-      delete: "Deleting a game isn't built yet.",
       training: "Training isn't built yet.",
       partialUndo: "Partial Undo isn't built yet.",
     });

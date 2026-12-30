@@ -233,7 +233,12 @@ describe("migrate", () => {
       );
       await db.query("UPDATE games SET outcome = 'timed-out' WHERE id = 'g1'");
       await db.query("UPDATE games SET outcome = 'cancelled' WHERE id = 'g1'");
-      await db.query("UPDATE games SET outcome = 'timed-out' WHERE id = 'g1'");
+      // Resigned: with a winner, or none.
+      await db.query("UPDATE games SET outcome = 'resigned' WHERE id = 'g1'");
+      await db.query("UPDATE games SET winner = 0 WHERE id = 'g1'");
+      await db.query(
+        "UPDATE games SET outcome = 'timed-out', winner = NULL WHERE id = 'g1'",
+      );
       // Timed out after one: lost by one seat, the other its winner, as for
       // a game won - and a winner then too.
       await assert.rejects(

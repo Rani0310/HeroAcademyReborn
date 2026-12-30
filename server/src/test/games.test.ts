@@ -15,6 +15,7 @@ import {
   gamesVersion,
   listGames,
   openGame,
+  resignGame,
   seenEnding,
   startGame,
   sweepGames,
@@ -628,7 +629,7 @@ describe("games", () => {
       assert.deepEqual(rows, []);
     });
 
-    it("cancels only a game the player's waiting in: not anyone else's, one cancelled already, one that's found its opponent, or an invitation", async () => {
+    it("cancels only a game the player's waiting in: not anyone else's, one cancelled already, one that's found its opponent, or an invitation to them or accepted", async () => {
       const noSuchGame = { ok: false, problem: "no-such-game" };
       const notWaiting = { ok: false, problem: "not-waiting" };
       const { id } = (await find(ada)).game;
@@ -636,6 +637,16 @@ describe("games", () => {
       assert.deepEqual(await cancelGame(db, ada.id, "not-a-game"), noSuchGame);
       assert.equal((await find(bob)).game.id, id);
       const invitation = await started(ada, "Bob-the-Brave");
+      assert.deepEqual(await cancelGame(db, bob.id, invitation.id), notWaiting);
+      assert.deepEqual(await cancelGame(db, cy.id, invitation.id), noSuchGame);
+      assert.equal(
+        (await findGame(db, ada.id, invitation.id))!.complete,
+        false,
+      );
+      const accepted = { rack: ["orc"], deck: ["witch"] };
+      assert.ok(
+        (await acceptGame(db, bob.id, invitation.id, "orcs", accepted)).ok,
+      );
       for (const game of [id, invitation.id]) {
         for (const account of [ada, bob]) {
           assert.deepEqual(await cancelGame(db, account.id, game), notWaiting);
@@ -647,7 +658,54 @@ describe("games", () => {
       assert.deepEqual(await cancelGame(db, ada.id, second.id), noSuchGame);
     });
 
-    it("cancels under the lock finding an opponent takes, so no one's joining the game meanwhile", async () => {
+    it("withdraws an invitation not accepted yet: resigned, won by no one, in both players' games still, with nothing to see or answer and room for another - and cancelling it again, or one declined, changes nothing", async () => {
+      const game = await started(ada, "Bob-the-Brave");
+      const versions = () =>
+        Promise.all([ada, bob].map((one) => gamesVersion(db, one.id)));
+      const before = await versions();
+      const going = await activeGameCount(db, ada.id);
+      assert.deepEqual(await cancelGame(db, ada.id, game.id), { ok: true });
+      const over = {
+        ...game,
+        complete: true,
+        outcome: "resigned",
+        winner: null,
+      };
+      const isWithdrawn = async () => {
+        assert.deepEqual(await findGame(db, ada.id, game.id), over);
+        const bobs = { ...over, you: 1 };
+        assert.deepEqual(await findGame(db, bob.id, game.id), bobs);
+      };
+      await isWithdrawn();
+      const after = await versions();
+      assert.ok(after[0]! > before[0]! && after[1]! > before[1]!);
+      assert.equal(await activeGameCount(db, ada.id), going - 1);
+      const orcs = { rack: ["orc"], deck: ["witch"] };
+      assert.deepEqual(await acceptGame(db, bob.id, game.id, "orcs", orcs), {
+        ok: false,
+        problem: "not-invited",
+      });
+      const declined = await started(ada, "Bob-the-Brave");
+      assert.ok((await declineGame(db, bob.id, declined.id)).ok);
+      const settled = await versions();
+      for (const id of [game.id, declined.id]) {
+        assert.deepEqual(await cancelGame(db, ada.id, id), { ok: true });
+      }
+      assert.deepEqual(await versions(), settled);
+      await isWithdrawn();
+      const { outcome } = (await findGame(db, ada.id, declined.id))!;
+      assert.equal(outcome, "declined");
+      // A game played and lost isn't one to cancel.
+      const played = await started(ada, "Bob-the-Brave");
+      assert.ok((await acceptGame(db, bob.id, played.id, "orcs", orcs)).ok);
+      assert.ok((await resignGame(db, ada.id, played.id)).ok);
+      assert.deepEqual(await cancelGame(db, ada.id, played.id), {
+        ok: false,
+        problem: "not-waiting",
+      });
+    });
+
+    it("cancels under the lock finding an opponent takes, so no one's joining the game meanwhile, then the changes lock accepting takes, before it looks at the game", async () => {
       const { id } = (await find(ada)).game;
       const seen: { text: string; params?: unknown[] }[] = [];
       const recording: Database = {
@@ -667,7 +725,11 @@ describe("games", () => {
         text: "SELECT pg_advisory_xact_lock($1)",
         params: [8_430_002],
       });
-      assert.match(seen[1]!.text, /^UPDATE games g SET is_complete = true/);
+      assert.equal(
+        seen[1]!.text,
+        "SELECT 1 FROM (SELECT pg_advisory_xact_lock(8430003)) AS one_change",
+      );
+      assert.match(seen[2]!.text, /^UPDATE games g SET is_complete = true/);
     });
 
     it("finds opponents one at a time: its lock is taken first, then the player's account row is held, before the count and the look for who's waiting", async () => {
@@ -1685,18 +1747,21 @@ describe("games", () => {
   it("gives every change to a game its number under one lock, held till it's saved: so numbers are saved in order, and a list told of one can't have missed a lower one", async () => {
     // PGlite is a single Postgres session, so it can't show one change
     // saved while another's under way; this pins that the lock's taken by
-    // the query that gives each number, or first thing in its transaction.
+    // the query that gives each number, or first thing in its transaction
+    // (but for matchmaking's own lock).
     const BOBS: Tiles = { rack: ["orc", "axe", null], deck: ["witch"] };
     const locks = (text: string) =>
       text.includes("(SELECT pg_advisory_xact_lock(8430003)) AS one_change");
     let numbered = 0;
     const checked = (queryable: Queryable): Queryable => {
       const before: string[] = [];
+      const first = () =>
+        before.find((text) => text !== "SELECT pg_advisory_xact_lock($1)");
       return {
         query: (text, params) => {
           if (/nextval\('game_changes'\)|INSERT INTO games /.test(text)) {
             numbered++;
-            assert.ok(locks(text) || locks(before[0] ?? ""), text);
+            assert.ok(locks(text) || locks(first() ?? ""), text);
           }
           before.push(text);
           return queryable.query(text, params);
@@ -1756,8 +1821,150 @@ describe("games", () => {
     );
     const given = await findOpponent(db, ada.id, "humans", 1, TILES);
     assert.ok(given.ok);
+    const resigned = await start();
+    assert.ok(resigned.ok);
+    await acceptGame(db, bob.id, resigned.game.id, "orcs", BOBS);
+    await once("resigning", () =>
+      resignGame(recording, ada.id, resigned.game.id),
+    );
     await once("giving up", () => cancelGame(recording, ada.id, given.game.id));
     await once("timing out", () => sweepGames(recording));
+  });
+
+  describe("resignGame", () => {
+    const BOBS: Tiles = { rack: ["orc", "axe", null], deck: ["witch"] };
+    async function accepted(): Promise<Game> {
+      const game = await started(ada, "Bob-the-Brave");
+      const answer = await acceptGame(db, bob.id, game.id, "orcs", BOBS);
+      assert.ok(answer.ok);
+      return (await findGame(db, ada.id, game.id))!;
+    }
+
+    it("ends a game going for either player, on their turn or not: resigned, won by the other, who's still to see it end - and it's no longer one of the games they've going", async () => {
+      // Bob's turn: Ada resigns off hers, Bob on his.
+      for (const [who, other, winner] of [
+        [ada, bob, 1],
+        [bob, ada, 0],
+      ] as const) {
+        const game = await accepted();
+        const going = await activeGameCount(db, who.id);
+        const versions = () =>
+          Promise.all([ada, bob].map((one) => gamesVersion(db, one.id)));
+        const before = await versions();
+        const result = await resignGame(db, who.id, game.id);
+        assert.ok(result.ok);
+        const over = { ...game, complete: true, outcome: "resigned", winner };
+        assert.deepEqual(result.game, { ...over, you: 1 - winner });
+        assert.deepEqual(await findGame(db, other.id, game.id), {
+          ...over,
+          you: winner,
+          notify: true,
+        });
+        assert.equal(await activeGameCount(db, who.id), going - 1);
+        const after = await versions();
+        assert.ok(after[0]! > before[0]! && after[1]! > before[1]!);
+        const { rows } = await db.query<{ ended: boolean }>(
+          "SELECT ended_at > now() - '1 minute'::interval AS ended FROM games WHERE id = $1",
+          [game.id],
+        );
+        assert.equal(rows[0]!.ended, true);
+        // Its board opens for them both still.
+        for (const one of [ada, bob]) {
+          assert.ok((await openGame(db, one.id, game.id, KEEPS))!.tiles);
+        }
+      }
+    });
+
+    it("answers the same to the player who resigned it asking again, changing nothing; the other can't resign it after", async () => {
+      const game = await accepted();
+      const first = await resignGame(db, ada.id, game.id);
+      assert.ok(first.ok);
+      assert.deepEqual(await seenEnding(db, bob.id, game.id), { ok: true });
+      const version = await gamesVersion(db, bob.id);
+      assert.deepEqual(await resignGame(db, ada.id, game.id), first);
+      assert.equal(await gamesVersion(db, bob.id), version);
+      assert.equal((await findGame(db, bob.id, game.id))!.notify, false);
+      assert.deepEqual(await resignGame(db, bob.id, game.id), {
+        ok: false,
+        problem: "not-going",
+      });
+      assert.equal((await findGame(db, bob.id, game.id))!.winner, 1);
+    });
+
+    it("refuses any other game: an invitation, whether to answer or to cancel, one waiting for an opponent, one already over, someone else's, none at all", async () => {
+      const invited = await started(ada, "Bob-the-Brave");
+      const waiting = await findOpponent(db, ada.id, "humans", 1, TILES);
+      assert.ok(waiting.ok);
+      const declined = await started(ada, "Bob-the-Brave");
+      assert.ok((await declineGame(db, bob.id, declined.id)).ok);
+      for (const [who, id, problem] of [
+        [bob, invited.id, "not-going"],
+        [ada, invited.id, "not-going"],
+        [ada, waiting.game.id, "not-going"],
+        [ada, declined.id, "not-going"],
+        [cy, invited.id, "no-such-game"],
+        [ada, "not-a-game", "no-such-game"],
+      ] as const) {
+        const before = await findGame(db, ada.id, id);
+        assert.deepEqual(await resignGame(db, who.id, id), {
+          ok: false,
+          problem,
+        });
+        assert.deepEqual(await findGame(db, ada.id, id), before);
+      }
+    });
+
+    it("lets no turn be taken in it after, and it can be played again as a rematch", async () => {
+      const game = await accepted();
+      assert.ok((await resignGame(db, ada.id, game.id)).ok);
+      const turn = { rack: BOBS.rack, returned: [], actions: [] };
+      assert.deepEqual(
+        await takeTurn(
+          db,
+          bob.id,
+          game.id,
+          { ...turn, board: { units: [] } },
+          DATA,
+          () => 0,
+        ),
+        { ok: false, problem: "not-your-turn" },
+      );
+      const again = await startGame(
+        db,
+        bob.id,
+        "Ada_99",
+        "orcs",
+        0,
+        BOBS,
+        game.id,
+      );
+      assert.ok(again.ok);
+    });
+
+    it("looks at the game only once it has the changes lock, as accepting does: what held it can have changed the game", async () => {
+      const game = await started(ada, "Bob-the-Brave");
+      const queries: string[] = [];
+      const recording: Database = {
+        ...db,
+        transaction: (work) =>
+          db.transaction((tx) =>
+            work({
+              query: (text, params) => {
+                queries.push(text);
+                return tx.query(text, params);
+              },
+            }),
+          ),
+      };
+      const lock =
+        "SELECT 1 FROM (SELECT pg_advisory_xact_lock(8430003)) AS one_change";
+      await acceptGame(recording, bob.id, game.id, "orcs", BOBS);
+      assert.equal(queries.length, 2);
+      assert.equal(queries[0], lock);
+      queries.length = 0;
+      await resignGame(recording, ada.id, game.id);
+      assert.equal(queries[0], lock);
+    });
   });
 
   describe("seeing how a game ended (notify, seenEnding)", () => {

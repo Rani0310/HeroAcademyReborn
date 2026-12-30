@@ -240,6 +240,18 @@ export const MIGRATIONS: readonly string[] = [
   // 19: the avatar each player has picked there, by its AvatarPacks.xml
   // name ("Priestess_v1.jpg"): null, the knight every player starts with.
   `ALTER TABLE player_customization ADD COLUMN avatar text;`,
+  // 20: a game can end resigned, by either player (games.ts's resignGame).
+  // The other seat is its winner, unless its invitation was never accepted:
+  // then no one is.
+  `ALTER TABLE games DROP CONSTRAINT games_outcome_check,
+     ADD CONSTRAINT games_outcome_check
+       CHECK (outcome IN
+         ('declined', 'won', 'timed-out', 'cancelled', 'resigned')),
+     DROP CONSTRAINT games_won_check,
+     ADD CONSTRAINT games_won_check
+       CHECK (outcome IS NOT DISTINCT FROM 'resigned'
+              OR (winner IS NOT NULL) = coalesce(outcome = 'won'
+                 OR (outcome = 'timed-out' AND turn_count > 0), false));`,
 ];
 
 /**

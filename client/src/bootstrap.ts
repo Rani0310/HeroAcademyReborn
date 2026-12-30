@@ -87,6 +87,8 @@ export const SUBMIT_SOUNDS = {
   submit: "sound/Game_Submit_Round.mp3",
   cancel: "sound/Game_Cancel_Submission.mp3",
 };
+/** Resign's own, on its confirmation, whose Cancel sounds as Submit's does (iOS 0xdd25a, 0xdd24a). */
+export const RESIGN_SOUND = "sound/Game_Resign.mp3";
 /**
  * Fast-forward's press, Next Game's and the top buttons' but Back's, each
  * played as it's let go like Submit's: their buttons'
@@ -114,8 +116,6 @@ export const HUD_NOT_BUILT: Record<
 /** What the in-game menu's buttons with nothing behind them yet say - see startGame's openGameMenu. */
 export const GAME_MENU_NOT_BUILT = {
   replay: "Replay isn't built yet.",
-  resign: "Resigning isn't built yet.",
-  delete: "Deleting a game isn't built yet.",
   training: "Training isn't built yet.",
   partialUndo: "Partial Undo isn't built yet.",
 };
@@ -258,6 +258,12 @@ export interface GameOptions {
    */
   submit?: (turn: Turn) => Promise<TurnSent | string>;
   /**
+   * An online game's Resign, which every board with a `submit` has: gives
+   * the game up, once the player's confirmed it (behind the app's
+   * "Resigning..."), answering null - or what to tell them if it couldn't.
+   */
+  resign?: () => Promise<string | null>;
+  /**
    * An online game's: whether it's the player's turn (the default). On the
    * opponent's, the board only looks, its Submit greyed.
    */
@@ -305,9 +311,10 @@ export interface GameOptions {
   /**
    * An online game that's over: how it went for the player, which its
    * board shows (GameController.endMatch) once its last turn has played
-   * back. Its board opens on nobody's turn: `yourTurn` false.
+   * back - null if no one won it, when it shows only that it's over
+   * (Rematch). Its board opens on nobody's turn: `yourTurn` false.
    */
-  ending?: MatchEnding;
+  ending?: MatchEnding | null;
   /**
    * An online game's Rematch: once the game's over (GameController.
    * rematchShown), pressing it asks for a new game with the same opponent
@@ -428,6 +435,7 @@ export async function startGame(
         ? [
             SUBMIT_PRESS_SOUND,
             ...Object.values(SUBMIT_SOUNDS),
+            RESIGN_SOUND,
             ...Object.values(REINFORCEMENTS_SOUNDS),
           ]
         : []),
@@ -548,7 +556,7 @@ export async function startGame(
   };
   const submit = options.submit;
   // Whether an online game is over: opened finished, or ended by a turn
-  // sent from this board.
+  // sent from this board, or by resigning on it.
   let matchOver = options.ending !== undefined;
 
   /**
@@ -556,13 +564,12 @@ export async function startGame(
    * 0x1947cc, re/README.md "The in-game menu"), made afresh each time it
    * opens. An online game's starts with Replay - "Replay (Resets
    * Actions)" once the turn has something to undo - then Resign while the
-   * game's going, or Delete and Rematch once it's over; every board's
-   * then has Training, Sound, Partial Undo and Close. A challenge has no
-   * Replay, Resign, Delete or Rematch, the user's choice (2026-12-22):
-   * the original's own test, wanting an online game, would give it
-   * Delete and Rematch. Each press sounds Generic_Push_Button. Sound,
-   * Rematch and Close work; the rest say they aren't built yet, and
-   * leave the menu up.
+   * game's going, or Rematch once it's over; every board's then has
+   * Training, Sound, Partial Undo and Close. A challenge has no Replay,
+   * Resign or Rematch, the user's choice (2026-12-22): the original's own
+   * test, wanting an online game, would give it Rematch. Each press sounds
+   * Generic_Push_Button. Resign, Sound, Rematch and Close work; the rest
+   * say they aren't built yet, and leave the menu up.
    */
   const openGameMenu = () => {
     const entry = (
@@ -586,7 +593,6 @@ export async function startGame(
           ),
           ...(matchOver
             ? [
-                notBuilt("Delete", GAME_MENU_NOT_BUILT.delete),
                 // As the original's (0x195661): the menu goes at once,
                 // then the team picker comes up as the board's own
                 // Rematch brings it.
@@ -596,7 +602,14 @@ export async function startGame(
                   options.rematch?.();
                 }),
               ]
-            : [notBuilt("Resign", GAME_MENU_NOT_BUILT.resign)]),
+            : [
+                // The menu goes at once here too.
+                entry("Resign", () => {
+                  playSound(PUSH_BUTTON_SOUND);
+                  ui.closeGameMenu(false);
+                  confirmResign();
+                }),
+              ]),
         ];
     ui.showGameMenu([
       ...online,
@@ -647,6 +660,52 @@ export async function startGame(
   };
 
   /**
+   * Asks the player to confirm something, on the original's base popup
+   * (0x171f90): `message` over a large button labelled `label`, and
+   * Cancel, which just closes it. The large one sounds `sound`, closes it
+   * too, and does `act`.
+   */
+  const confirm = (
+    message: string,
+    label: string,
+    sound: string,
+    act: () => void,
+  ) =>
+    ui.showSubmitConfirm({
+      message,
+      submitLabel: lookupString(label, label),
+      cancelLabel: lookupString("Cancel"),
+      submit: () => {
+        playSound(sound);
+        ui.hideSubmitConfirm();
+        act();
+      },
+      cancel: () => {
+        playSound(SUBMIT_SOUNDS.cancel);
+        ui.hideSubmitConfirm();
+      },
+    });
+
+  /**
+   * Resign's confirmation, the same bare popup as "Submit Victory!" (iOS
+   * 0xdd26e, Steam 0x47ecf0): "Resign" and Cancel. Resigned, the game's
+   * the player's defeat there and then, as the original's is (0x47f170);
+   * if it couldn't be, the popup's back, saying so.
+   */
+  const confirmResign = (message = "") =>
+    confirm(message, "Resign", RESIGN_SOUND, () => {
+      void options.resign!().then((failed) => {
+        if (failed !== null) {
+          confirmResign(failed);
+          return;
+        }
+        game.resigned();
+        matchOver = true;
+        askForNextGame();
+      });
+    });
+
+  /**
    * Submit's confirmation (the original's submit popup on its base popup,
    * 0x1aa4e8): "Submit Turn" and Cancel, warning when there's AP left -
    * or saying why the last try didn't go. A turn that wins the game has
@@ -663,31 +722,21 @@ export async function startGame(
       !victory && game.game.ap > 0
         ? lookupString("You have unspent action points!")
         : "";
+    const label = victory ? "Submit Victory!" : "Submit Turn";
     const ask = (message: string) =>
-      ui.showSubmitConfirm({
-        message,
-        submitLabel: lookupString(victory ? "Submit Victory!" : "Submit Turn"),
-        cancelLabel: lookupString("Cancel"),
-        submit: () => {
-          playSound(SUBMIT_SOUNDS.submit);
-          ui.hideSubmitConfirm();
-          void send(game.endTurnToSend()).then((sent) => {
-            if (typeof sent === "string") ask(sent);
-            else {
-              game.turnSent(sent.tiles);
-              // A turn that won (or lost) the game: its ending, at once.
-              if (sent.ending) {
-                game.endMatch(sent.ending);
-                matchOver = true;
-              }
-              askForNextGame();
+      confirm(message, label, SUBMIT_SOUNDS.submit, () => {
+        void send(game.endTurnToSend()).then((sent) => {
+          if (typeof sent === "string") ask(sent);
+          else {
+            game.turnSent(sent.tiles);
+            // A turn that won (or lost) the game: its ending, at once.
+            if (sent.ending) {
+              game.endMatch(sent.ending);
+              matchOver = true;
             }
-          });
-        },
-        cancel: () => {
-          playSound(SUBMIT_SOUNDS.cancel);
-          ui.hideSubmitConfirm();
-        },
+            askForNextGame();
+          }
+        });
       });
     ask(left);
   };
@@ -976,7 +1025,7 @@ export async function startGame(
   if (options.tiles) game.dealTiles(options.tiles.rack, options.tiles.deck);
   else if (matchBoard !== undefined) game.dealOpeningHand();
   if (options.lastTurn) game.prepareReplay(options.lastTurn);
-  if (options.ending) game.endMatch(options.ending);
+  if (options.ending !== undefined) game.endMatch(options.ending);
   if (options.yourTurn === false) askForNextGame();
   loading?.done();
   ui.log(`Loaded ${challengeId}.`);
