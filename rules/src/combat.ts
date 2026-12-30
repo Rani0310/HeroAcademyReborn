@@ -33,6 +33,13 @@ import {
 } from "./buffs.js";
 import { stompAt, bloodrageFor, apForStomp } from "./stomp.js";
 import type { Sprouted } from "./growth.js";
+import {
+  OWN_CRYSTAL_FLOOR,
+  OWN_CRYSTAL_SHARE,
+  commandedView,
+  holdOn,
+  isCommanded,
+} from "./sands.js";
 import { sproutAt } from "./growth.js";
 import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 
@@ -91,6 +98,8 @@ export type GameEvent =
   | { type: "raise"; unitId: number; bodyId: number }
   /** `unitId` grew where the body `bodyId` lay - the Wildwood's Sapling, see growth.ts. */
   | { type: "sprout"; unitId: number; bodyId: number }
+  /** `unitId` came up through the drum `drumId`, now gone - the Sunscour's wyrm, see sands.ts. */
+  | { type: "hatch"; unitId: number; drumId: number }
   /**
    * A unit whose type `<DiesOnKnockOut/>` (the phantom, the bamboo) was
    * just knocked out, and so left the board for good on the spot, leaving no
@@ -706,7 +715,18 @@ function attackTargets(
   target: Unit,
 ): TargetShare[] {
   const spec = attacker.stats.attack;
-  const shares: TargetShare[] = [{ unit: target, damageFactor: 1 }];
+  // A side's own crystal, struck for its Glint, takes only a share of the
+  // hit, and never the last of its HP (sands.ts).
+  const own = target.player === attacker.player && target.stats.victoryUnit;
+  const shares: TargetShare[] = [
+    own
+      ? {
+          unit: target,
+          damageFactor: OWN_CRYSTAL_SHARE,
+          incomingCap: target.hp - OWN_CRYSTAL_FLOOR,
+        }
+      : { unit: target, damageFactor: 1 },
+  ];
 
   if (attacker.stats.aoeRadius > 0) {
     for (const u of blastNeighbours(state, attacker, target)) {
@@ -1337,6 +1357,20 @@ export function resolveAttack(
     throw new Error(`resolveAttack: no unit with id ${attackerId}`);
   if (!target) throw new Error(`resolveAttack: no unit with id ${targetId}`);
 
+  // One of the other side's under the Whisperer's hold strikes as a unit of
+  // the side whose turn it is, and that's the one thing it does for them.
+  const hold = holdOn(attacker);
+  if (hold && isCommanded(state, attacker)) {
+    const { view } = commandedView(state, attacker);
+    const result = resolveAttack(view, attackerId, targetId);
+    const removal = { unitId: attacker.id, buffName: hold.name };
+    return {
+      ...result,
+      consumed: [...result.consumed, removal],
+      events: [...result.events, { type: "buffConsumed", ...removal }],
+    };
+  }
+
   const spec = attacker.stats.attack;
   const impact: GridPos = { x: target.x, y: target.y };
 
@@ -1427,7 +1461,12 @@ export function resolveAttack(
       attachTargetId: target.id,
       aoeAttach: spec.aoeAttach,
       attachSourceId: attacker.id,
-      crystalBonus: crystalDamageBonus(view, attacker.player),
+      // None for a strike at its own side's crystal, which mustn't take it
+      // below OWN_CRYSTAL_FLOOR.
+      crystalBonus:
+        target.player === attacker.player
+          ? 0
+          : crystalDamageBonus(view, attacker.player),
       cutdownBonus: spec.cutdownBonus,
       execute: spec.execute,
       striker,
@@ -1495,6 +1534,28 @@ export function resolveAttack(
     const removal = { unitId: attacker.id, buffName: b.spec.name };
     consumed.push(removal);
     events.push({ type: "buffConsumed", ...removal });
+  }
+  // Glint, the Sunscour's team bonus: hurting a crystal powers up the
+  // striker's next attack. This attack has just used up the last one.
+  const { glint } = attacker.stats;
+  if (
+    glint &&
+    hits.some(
+      (h) =>
+        h.damage > 0 &&
+        state.units.find((u) => u.id === h.unitId)!.stats.victoryUnit,
+    )
+  ) {
+    attached.push({
+      unitId: attacker.id,
+      spec: glint,
+      sourceUnitId: attacker.id,
+    });
+    events.push({
+      type: "buffAttached",
+      unitId: attacker.id,
+      buffName: glint.name,
+    });
   }
   for (const removal of [
     ...pushedOut(state, pulled, consumed),

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Attack demo - not a real puzzle. See sandbox.html ("Sunscour
+     attacks"). Every attacking unit the Sunscour have, the Wyrm too, player
+     0, each with an enemy knight in range, and a second one beside it for the
+     Glasswright, whose attack hits an area. The dock is all scrolls (Power
+     x3, enough for every unit's big attack threshold); the Wyrm takes none. -->
+<puzzle>
+   <includeTeam>sunscour</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_Shaolin.pvr</Art>
+      <preplace name="sc-siltblade" x="1" y="4" player="0"/>
+      <preplace name="knight" x="2" y="4" player="1"/>
+      <preplace name="sc-kiterider" x="5" y="4" player="0"/>
+      <preplace name="knight" x="8" y="4" player="1"/>
+      <preplace name="sc-glasswright" x="1" y="2" player="0"/>
+      <preplace name="knight" x="3" y="2" player="1"/>
+      <preplace name="knight" x="4" y="2" player="1"/>
+      <preplace name="sc-drummer" x="6" y="2" player="0"/>
+      <preplace name="knight" x="8" y="2" player="1"/>
+      <preplace name="sc-whisperer" x="1" y="0" player="0"/>
+      <preplace name="knight" x="3" y="0" player="1"/>
+      <preplace name="sc-wyrm" x="6" y="0" player="0"/>
+      <preplace name="knight" x="7" y="0" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="scroll">6</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

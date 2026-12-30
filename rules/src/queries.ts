@@ -9,6 +9,7 @@ import {
   inOtherSidesZone,
 } from "./state.js";
 import { effectiveStat, applyStatEffects } from "./buffs.js";
+import { OWN_CRYSTAL_FLOOR, commandedView, isCommanded } from "./sands.js";
 
 // Movement/targeting rules ported from the decompiled original engine -
 // see ../../src/rules.js and re/README.md ("Combat/targeting system") for
@@ -218,14 +219,16 @@ function raiseBarred(state: GameState, unit: Unit, body: Unit): boolean {
  * chieftain can't lunge at a cloaked spy either. Only attacks go through
  * it: a heal has its own check (FUN_004450d0), and dock items and spells
  * never ask, nor does a blast that catches him around another target.
- * Not ported: the same test over the buffs the target wears (0x444cb9 -
- * no shipped buff has the effect), and `untargettable` (effect type 8),
+ * It runs the same test over the buffs the target wears (0x444cb9): no
+ * shipped buff has the effect, but the Sunscour's Buried does.
+ * Not ported: `untargettable` (effect type 8),
  * which turns a target away at any distance - only on `tf2a-spyBuff`,
  * which nothing hands out.
  */
 function cloakedFrom(unit: Unit, target: Unit): boolean {
   return (
-    target.stats.untargettableAtRangeIfAlive &&
+    (target.stats.untargettableAtRangeIfAlive ||
+      target.buffs.some((b) => b.spec.hides)) &&
     !target.knockedOut &&
     !unit.stats.canTargetStealthedUnits &&
     manhattanDistance(unit, target) > 1
@@ -254,9 +257,26 @@ function cloakedFrom(unit: Unit, target: Unit): boolean {
  * Barbed Crystal that has thrown its thorns this turn. Not ported:
  * FUN_0044e840 also takes a teammate whose type is `<AttackableByAll/>`
  * (the bamboo), a flag the rules don't model.
+ *
+ * The remake's own: a `glint` unit can aim at its own side's crystals too,
+ * while there's more than OWN_CRYSTAL_FLOOR left of them, and a unit under
+ * the Whisperer's hold has the targets it would have on the side whose turn
+ * it is (sands.ts).
  */
 export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
+  if (isCommanded(state, unit)) {
+    const { view, turned } = commandedView(state, unit);
+    return computeAttackTargets(view, turned);
+  }
   if (unit.stats.attack.chargeCost > unit.charge) return [];
+  const ownCrystals = unit.stats.glint
+    ? state.units.filter(
+        (u) =>
+          u.player === unit.player &&
+          u.stats.victoryUnit &&
+          u.hp > OWN_CRYSTAL_FLOOR,
+      )
+    : [];
   const bodies =
     unit.stats.soulLeech ||
     unit.stats.raiseDead ||
@@ -274,7 +294,11 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
             manhattanDistance(unit, u) <= 1 &&
             inOtherSidesZone(state, unit, u.x, u.y),
         );
-  return [...enemyUnitsOf(state, unit.player), ...bodies].filter((target) => {
+  return [
+    ...enemyUnitsOf(state, unit.player),
+    ...ownCrystals,
+    ...bodies,
+  ].filter((target) => {
     if (cloakedFrom(unit, target)) return false;
     // Beyond his reach, a chieftain can still lunge at it (0x444e94).
     if (!inAttackReach(unit, target) && !lungeLanding(state, unit, target)) {

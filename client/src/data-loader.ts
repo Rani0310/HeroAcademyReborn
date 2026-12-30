@@ -138,11 +138,15 @@ export async function loadDatabase(
       sprouts: null,
       regrowth: childInt(entityEl, "Regrowth", 0),
       deploysOntoType: childText(entityEl, "DeployOnto"),
+      glint: buffs.get(childText(entityEl, "Glint") ?? "") ?? null,
+      hatches: null,
+      deploysNear: parseDeployNear(entityEl),
     });
   }
   for (const entityEl of children(doc.documentElement, "entity")) {
     const name = requiredAttr(entityEl, "name");
     byName.get(name)!.sprouts = sproutSpec(entityEl, byName);
+    byName.get(name)!.hatches = sproutSpec(entityEl, byName, "Hatches");
     // A buff's, `<Sprouts>` in its `<BuffInfo>`: loadBuffs had no units to
     // look it up in.
     const info = entityEl.querySelector(":scope > BuffInfo");
@@ -156,12 +160,19 @@ export async function loadDatabase(
   return byName;
 }
 
-/** The type a `<Sprouts>` in `el` names, with its stats - what grows from a body (rules' SproutSpec) - or null without one. */
+/** A `<DeployNear range="n">type</DeployNear>` (rules' UnitStats.deploysNear), or null without one. */
+function parseDeployNear(entityEl: Element): UnitStats["deploysNear"] {
+  const el = entityEl.querySelector(":scope > DeployNear");
+  return el && { typeName: text(el), range: attrInt(el, "range", 1) };
+}
+
+/** The type a `<Sprouts>` in `el` names, with its stats - what grows from a body (rules' SproutSpec) - or null without one. With `tag`, the same of a `<Hatches>`: what comes up through a drum (rules' HatchSpec). */
 function sproutSpec(
   el: Element,
   byName: Map<string, UnitStats>,
+  tag = "Sprouts",
 ): SproutSpec | null {
-  const typeName = childText(el, "Sprouts");
+  const typeName = childText(el, tag);
   const stats = byName.get(typeName ?? "");
   return typeName && stats ? { typeName, stats } : null;
 }
@@ -300,6 +311,11 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     overrideEquippable: hasChild(entityEl, "OverrideEquippableFlag"),
     // Filled in by loadDatabase, once every unit is in.
     sprouts: null,
+    commands: info ? hasChild(info, "Commands") : false,
+    hides:
+      info?.querySelector(
+        ':scope > Effect[type="untargettableAtRangeIfAlive"]',
+      ) != null,
   };
 }
 

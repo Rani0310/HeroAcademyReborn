@@ -273,4 +273,20 @@
       <ZOrder>100</ZOrder>
       <OffsetY>0</OffsetY>
    </Aura>
+   <!-- And for the Sunscour. -->
+   <Aura type="Glint">
+      <Effect>Civ/Sunscour/Effects/Glint</Effect>
+      <ZOrder>-1</ZOrder>
+      <OffsetY>0</OffsetY>
+   </Aura>
+   <Aura type="Buried">
+      <Effect>Civ/Sunscour/Effects/Buried</Effect>
+      <ZOrder>1000</ZOrder>
+      <OffsetY>0</OffsetY>
+   </Aura>
+   <Aura type="Hold">
+      <Effect>Civ/Sunscour/Effects/Hold</Effect>
+      <ZOrder>1000</ZOrder>
+      <OffsetY>0</OffsetY>
+   </Aura>
 </settings>

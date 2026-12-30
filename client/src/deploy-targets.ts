@@ -1,5 +1,5 @@
-import { inBounds, maxHpOf } from "@heroacademy/rules";
-import type { GameState, Unit } from "@heroacademy/rules";
+import { inBounds, manhattanDistance, maxHpOf } from "@heroacademy/rules";
+import type { GameState, Unit, UnitStats } from "@heroacademy/rules";
 import type { PowerupInfo } from "./types.js";
 
 // Where a dock item can be played: which board tiles light up while it's
@@ -94,7 +94,9 @@ function canEquip(
  * neither side's deploy zone (0x445848-0x445895). With `ontoType` - the
  * Wildwood's Elder Oak and its Sapling, the remake's own - also every tile
  * where a unit of `player`'s of that type stands, but in the other side's
- * zone.
+ * zone. With `near` - the Sunscour's Buried Drum, the remake's own too -
+ * only those of all these within its range (Manhattan) of a standing unit of
+ * `player`'s of its type: the Drummer who plants it.
  */
 export function unitDeployTiles(
   game: GameState,
@@ -103,7 +105,30 @@ export function unitDeployTiles(
   ontoBodies: boolean,
   onBoard = false,
   ontoType: string | null = null,
+  near: UnitStats["deploysNear"] = null,
 ): Set<string> {
+  if (near) {
+    const planters = game.units.filter(
+      (u) =>
+        u.typeName === near.typeName && u.player === player && !u.knockedOut,
+    );
+    const anywhere = unitDeployTiles(
+      game,
+      player,
+      deployZone,
+      ontoBodies,
+      onBoard,
+      ontoType,
+    );
+    return new Set(
+      [...anywhere].filter((key) => {
+        const [x, y] = key.split(",").map(Number) as [number, number];
+        return planters.some(
+          (u) => manhattanDistance(u, { x, y }) <= near.range,
+        );
+      }),
+    );
+  }
   const tiles = new Set<string>();
   const standing = (x: number, y: number) =>
     game.units.some(

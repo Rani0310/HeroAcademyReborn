@@ -31,6 +31,8 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     diesWithCaster: false,
     overrideEquippable: false,
     sprouts: null,
+    commands: false,
+    hides: false,
     ...over,
   };
 }
@@ -150,6 +152,9 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     sprouts: null,
     regrowth: 0,
     deploysOntoType: null,
+    glint: null,
+    hatches: null,
+    deploysNear: null,
     ...rest,
     attack: {
       knockback: 0,

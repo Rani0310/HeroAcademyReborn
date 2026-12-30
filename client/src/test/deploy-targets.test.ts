@@ -90,6 +90,8 @@ function carrying(unit: Unit, ...names: string[]): Unit {
         diesWithCaster: false,
         overrideEquippable: false,
         sprouts: null,
+        commands: false,
+        hides: false,
       },
       sourceUnitId: unit.id,
     });
@@ -389,4 +391,16 @@ test("unitDeployTiles: a wraith also goes on any body outside the enemy's zone, 
     "6,0",
   ]);
   deepEqual([...unitDeployTiles(state, 0, ZONE, false)].sort(), ["0,1", "0,3"]);
+});
+
+test("unitDeployTiles: the Buried Drum goes only within its range of its own side's standing Drummer", () => {
+  const drummer = (player: number, x: number, y: number) =>
+    createUnit("drummer", stats(), player, x, y);
+  const near = { typeName: "drummer", range: 1 };
+  const drumTiles = (...units: Unit[]) =>
+    [...unitDeployTiles(game(units), 0, ZONE, false, true, null, near)].sort();
+  deepEqual(drumTiles(drummer(0, 4, 2)), ["3,2", "4,1", "4,3", "5,2"]);
+  deepEqual(drumTiles(drummer(1, 4, 2)), [], "not the enemy's");
+  deepEqual(drumTiles(knockOut(drummer(0, 4, 2))), [], "nor a fallen one");
+  deepEqual(drumTiles(createUnit("knight", stats(), 0, 4, 2)), []);
 });

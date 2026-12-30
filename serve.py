@@ -207,6 +207,7 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/SH-Symbol-hd.png",
     "HeroAcademySteam/data/UI/SB-Symbol-hd.png",
     "HeroAcademySteam/data/UI/WW-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/SC-Symbol-hd.png",
     # Submit's confirmation on an online game's board (index.html's
     # #submit-confirm): the fade behind it. Its buttons' art is the end
     # card's, above. The board's Settings menu (#game-menu) has the same
@@ -249,6 +250,7 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/SH-Emblem-hd.png",
     "HeroAcademySteam/data/UI/SB-Emblem-hd.png",
     "HeroAcademySteam/data/UI/WW-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/SC-Emblem-hd.png",
     # The gauntlet cursor every screen's CSS uses. Not shipped as a file -
     # pulled out of HeroAcademy.exe's resources into data/Extracted/, the
     # one folder of derived files (see its README.md).

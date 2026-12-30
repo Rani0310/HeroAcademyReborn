@@ -15,6 +15,7 @@ export type {
   BuffConsume,
   BuffSpec,
   SproutSpec,
+  HatchSpec,
 } from "./types.js";
 export type {
   Board,
@@ -121,6 +122,15 @@ export {
 } from "./deck.js";
 export type { Sprouted } from "./growth.js";
 export { growthOf, regrow, regrowthOf, sprout } from "./growth.js";
+export type { Hatched } from "./sands.js";
+export {
+  OWN_CRYSTAL_FLOOR,
+  OWN_CRYSTAL_SHARE,
+  hatch,
+  hatchEvents,
+  holdOn,
+  isCommanded,
+} from "./sands.js";
 export type { TrainResult } from "./train.js";
 export {
   SEND_TRAIN,

@@ -173,8 +173,8 @@ compiled into `HeroAcademy.exe` (`RT_GROUP_CURSOR` 113, 32x32, hotspot at
 the fingertip, top-left). `re/scripts/extract_cursor.py` pulls it out into
 `HeroAcademySteam/data/Extracted/Cursor.png`. `data/Extracted/` is the
 one folder under the Steam extraction holding files that didn't ship.
-Everything else there is exactly as it came, but for the Shardbound's and
-the Wildwood's files (below), and the folder's own
+Everything else there is exactly as it came, but for the Shardbound's, the
+Wildwood's and the Sunscour's files (below), and the folder's own
 `README.md` lists what each file was derived from.
 
 The original only shows it on its splash screen and popups; its main
@@ -248,6 +248,49 @@ To try them: `sandbox.html?id=sandbox-wildwood`,
 `sandbox.html?id=sandbox-attacks-wildwood`,
 `heal-sandbox.html?id=sandbox-heal-wildwood` and
 `deck-sandbox.html?civ=wildwood`.
+
+### The Sunscour
+
+The Sunscour are the remake's own ninth team: desert animals, and what
+answers their drums. They're in the same data files as the other two -
+`civs.xml` (`sunscour`), `database.xml` (the `sc-` entities), `settings.xml`
+(three auras) and the English `Localizable.strings` - each under a comment
+saying so.
+
+Their team bonus is Glint: a Sunscour hero whose attack damages a crystal
+deals 50% more with the next one, and their eyes burn gold until then. They
+can strike their own crystals for it, which take a quarter of the hit and
+always keep at least 100 HP. The rules are in `rules/src/sands.ts`, and the
+tags they read are the remake's own, not the original's:
+
+- `<Glint>`: the buff a unit gets for damaging a crystal. The eyes are the
+  `Glint` category in the heroes' puppets, which the buff's
+  `<EquipCategory>` switches on as a helmet's would;
+- `<Hatches>`: what comes up through a unit as the other side's turn ends
+  (the Buried Drum's Wyrm). It first hits that side's units in the drum's
+  `<AOERadius>` with the drum's `<Power>`, but no crystals. So a drum stands
+  for one whole turn of the opponent's, who can break it;
+- `<DeployNear range="3">`: a unit that can only be deployed that close to
+  one of its side's of the named type (the drum, to a Drummer);
+- `<Commands/>`: a buff that has its wearer move or attack once for the
+  other side, until the turn ends (the Whisperer's hold). It's worked out
+  as if the wearer were on that side, with everything it carries, and costs
+  that side the usual AP. It can't heal or use an ability.
+
+`untargettableAtRangeIfAlive`, the TF2 spy's cloak, works on a buff too: the
+Siltblade digs in as his turn ends (`<AutoAttach>`, the sniper's crouch).
+
+Their art is made by `re/scripts/build_sunscour.py` (needs Pillow and
+numpy), into `data/Civ/Sunscour/` and `data/UI/SC-*`. The heroes are put
+together from the shipped teams' bodies under heads of their own; the Wyrm,
+the drum, the auras and the spells are drawn from nothing with
+`re/scripts/ink.py`. Change the script and rerun it rather than editing the
+pictures.
+
+To try them: `sandbox.html?id=sandbox-sunscour`,
+`sandbox.html?id=sandbox-attacks-sunscour`,
+`heal-sandbox.html?id=sandbox-heal-sunscour` and
+`deck-sandbox.html?civ=sunscour`.
 
 ## Screens
 

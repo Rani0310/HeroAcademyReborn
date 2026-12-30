@@ -1,0 +1,236 @@
+<!-- Written by re/scripts/build_sunscour.py. The clips are the
+     shipped hero's own; the pictures are this team's. -->
+<puppet>
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-30</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+	 <Attachments>
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='DWF-Engineer_LLeg' textureName='Civ/Dwarf/Engineer/Textures/DWF-Engineer_LLeg.png' rotation='0.0' translationX='1.221' translationY='-3.794'/>
+      <Attachment name='DWF-Engineer_RLeg' textureName='Civ/Dwarf/Engineer/Textures/DWF-Engineer_RLeg.png' rotation='0.0' translationX='-2.934' translationY='-3.686'/>
+      <Attachment name='DWF-Engineer_Wrench' textureName='Civ/Sunscour/Drummer/Textures/SC-Wrench.png' rotation='-40.404' translationX='9.723' translationY='11.422'/>
+      <Attachment name='DWF-Engineer_LShoulder' textureName='Civ/Sunscour/Drummer/Textures/SC-LShoulder.png' rotation='0' translationX='0.595' translationY='-3.357'/>
+      <Attachment name='DWF-Engineer_LArm' textureName='Civ/Sunscour/Drummer/Textures/SC-LArm.png' rotation='0' translationX='5.909' translationY='-2.255'/>
+      <Attachment name='DWF-Engineer_TorsoTop' textureName='Civ/Sunscour/Drummer/Textures/SC-TorsoTop.png' rotation='0' translationX='0.022' translationY='6.344'/>
+      <Attachment name='DWF-Engineer_TorsoBottom' textureName='Civ/Sunscour/Drummer/Textures/SC-TorsoBottom.png' rotation='0' translationX='-1.584' translationY='-4.895'/>
+      <Attachment name='DWF-Engineer_Bandana' textureName='Civ/Sunscour/Drummer/Textures/SC-Bandana.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_RArm' textureName='Civ/Sunscour/Drummer/Textures/SC-RArm.png' rotation='0' translationX='-3.375' translationY='-5.421'/>
+      <Attachment name='DWF-Engineer_RForearm' textureName='Civ/Sunscour/Drummer/Textures/SC-RForearm.png' rotation='0' translationX='4.466' translationY='-4.998'/>
+      <Attachment name='DWF-Engineer_WrenchUpgrade' textureName='Civ/Sunscour/Drummer/Textures/SC-WrenchUpgrade.png' rotation='-40.404' translationX='11.019' translationY='12.945'/>
+      <Attachment name='DWF-Engineer_LShoulderUpgrade' textureName='Civ/Sunscour/Drummer/Textures/SC-LShoulderUpgrade.png' rotation='0' translationX='0.595' translationY='-3.357'/>
+      <Attachment name='DWF-Engineer_LArmUpgrade' textureName='Civ/Sunscour/Drummer/Textures/SC-LArmUpgrade.png' rotation='0' translationX='5.909' translationY='-2.255'/>
+      <Attachment name='DWF-Engineer_TorsoTopUpgrade' textureName='Civ/Sunscour/Drummer/Textures/SC-TorsoTopUpgrade.png' rotation='0' translationX='0.022' translationY='6.344'/>
+      <Attachment name='DWF-Engineer_TorsoBottomUpgrade' textureName='Civ/Sunscour/Drummer/Textures/SC-TorsoBottomUpgrade.png' rotation='0' translationX='-1.584' translationY='-4.895'/>
+      <Attachment name='DWF-Engineer_Goggles' textureName='Civ/Sunscour/Drummer/Textures/SC-Goggles.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_RArmUpgrade' textureName='Civ/Sunscour/Drummer/Textures/SC-RArmUpgrade.png' rotation='0' translationX='-3.375' translationY='-5.421'/>
+      <Attachment name='DWF-Engineer_RForearmUpgrade' textureName='Civ/Sunscour/Drummer/Textures/SC-RForearmUpgrade.png' rotation='0' translationX='4.466' translationY='-4.998'/>
+      <Attachment name='DWF-Engineer_EyesWorried' textureName='Civ/Sunscour/Drummer/Textures/SC-EyesWorried.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_EyesShut' textureName='Civ/Sunscour/Drummer/Textures/SC-EyesShut.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_EyesHappy' textureName='Civ/Sunscour/Drummer/Textures/SC-EyesHappy.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_EyesDead' textureName='Civ/Sunscour/Drummer/Textures/SC-EyesDead.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_EyesAngry' textureName='Civ/Sunscour/Drummer/Textures/SC-EyesAngry.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_HeadYell' textureName='Civ/Sunscour/Drummer/Textures/SC-HeadYell.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_HeadNormal' textureName='Civ/Sunscour/Drummer/Textures/SC-HeadNormal.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_HeadHurt' textureName='Civ/Sunscour/Drummer/Textures/SC-HeadHurt.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_HeadHappy' textureName='Civ/Sunscour/Drummer/Textures/SC-HeadHappy.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='DWF-Engineer_HeadAngry' textureName='Civ/Sunscour/Drummer/Textures/SC-HeadAngry.png' rotation='0' translationX='4.960' translationY='20.840'/>
+      <Attachment name='SC_Shell' textureName='Civ/Sunscour/Drummer/Textures/SC-Shell.png' rotation='0' translationX='-8.000' translationY='6.000'/>
+      <Attachment name='SC_Unlit' textureName='Civ/Sunscour/Drummer/Textures/SC-Unlit.png' rotation='0' translationX='0.000' translationY='0.000'/>
+      <Attachment name='SC_Glint' textureName='Civ/Sunscour/Drummer/Textures/SC-Glint.png' rotation='0' translationX='4.960' translationY='20.840'/>
+   </Attachments>
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow'/>
+   <Part type='Shell' bone='BoneRobeTop' defaultAttachment='SC_Shell'/>
+   <Part type='LLeg' bone='BoneLLeg' defaultAttachment='DWF-Engineer_LLeg'/>
+   <Part type='RLeg' bone='BoneRLeg' defaultAttachment='DWF-Engineer_RLeg'/>
+   <Part type='Sword' bone='BoneMainHand' defaultAttachment='DWF-Engineer_Wrench'>
+      <Replacement category="weapon" attachment="DWF-Engineer_WrenchUpgrade"/>
+   </Part> 
+   <Part type='LShoulder' bone='BoneLArm' defaultAttachment='DWF-Engineer_LShoulder'> 
+      <Replacement category="armor" attachment="DWF-Engineer_LShoulderUpgrade"/>
+   </Part>   
+   <Part type='LArm' bone='BoneLForearm' defaultAttachment='DWF-Engineer_LArm'> 
+      <Replacement category="armor" attachment="DWF-Engineer_LArmUpgrade"/>
+   </Part> 
+   <Part type='TorsoTop' bone='BoneRobeTop' defaultAttachment='DWF-Engineer_TorsoTop'>
+      <Replacement category="armor" attachment="DWF-Engineer_TorsoTopUpgrade"/>
+   </Part> 
+   <Part type='TorsoBot' bone='BoneRobeBot' defaultAttachment='DWF-Engineer_TorsoBottom'>
+      <Replacement category="armor" attachment="DWF-Engineer_TorsoBottomUpgrade"/>
+   </Part> 
+   <Part type='Head' bone='BoneHead' defaultAttachment='DWF-Engineer_HeadNormal'/>
+   <Part type='Eyes' bone='BoneHead' defaultAttachment='DWF-Engineer_EyesHappy'/>
+   <Part type='Glint' bone='BoneHead' defaultAttachment='SC_Unlit'>
+      <Replacement category="Glint" attachment="SC_Glint"/>
+   </Part>
+   <Part type='Helm' bone='BoneHead' defaultAttachment='DWF-Engineer_Bandana'>
+      <Replacement category="trinket" attachment="DWF-Engineer_Goggles"/>
+   </Part> 
+   <Part type='RShoulder' bone='BoneRArm' defaultAttachment='DWF-Engineer_RArm'>
+      <Replacement category="armor" attachment="DWF-Engineer_RArmUpgrade"/>
+   </Part> 
+   <Part type='RArm' bone='BoneRForearm' defaultAttachment='DWF-Engineer_RForearm'>
+      <Replacement category="armor" attachment="DWF-Engineer_RForearmUpgrade"/>
+   </Part> 
+   <Anim type='PickedUp' name='Civ/Dwarf/Engineer/PickedUp01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesWorried"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadAngry"/>
+   </Anim>
+   <Anim type='Deploy' name='Civ/Dwarf/Engineer/Deploy01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+   </Anim>
+   <Anim type='Sleep' name='Civ/Dwarf/Engineer/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+   </Anim>
+   <Anim type='Select' name='Civ/Dwarf/Engineer/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+   </Anim>
+   <Anim type='Idle' name='Civ/Dwarf/Engineer/Idle01'/>
+   <Anim type='IdleActive' name='Civ/Dwarf/Engineer/IdleActive01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/Dwarf/Engineer/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/Dwarf/Engineer/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesWorried"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHurt"/>
+   </Anim>
+   <Anim type='Bored' name='Civ/Dwarf/Engineer/Bored01'/>
+   <Anim type='Taunt' name='Civ/Dwarf/Engineer/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Fighter_LongStab.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+   </Anim>
+   <Anim type='Taunt2' name='Civ/Dwarf/Engineer/Taunt02'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Fighter_PelvicThrust.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+   </Anim>
+   <Anim type='Taunt3' name='Civ/Dwarf/Engineer/Taunt03'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.15" Type="PlaySound" Filename="sound/Taunt_Human_Fighter_Shadowbox.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+   </Anim>
+   <Anim type='Cheer' name='Civ/Dwarf/Engineer/Cheer01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/Dwarf/Engineer/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesWorried"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadAngry"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/Dwarf/Engineer/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadYell"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/Dwarf/Engineer/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadYell"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/Dwarf/Engineer/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadYell"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/Dwarf/Engineer/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadAngry"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/Dwarf/Engineer/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadYell"/>
+   </Anim>
+   <Anim type='Attention' name='Civ/Dwarf/Engineer/Attention01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadAngry"/>
+   </Anim>
+   <Anim type='Ability' name='Civ/Dwarf/Engineer/Ability01'>
+      <Tag Time="0.29" Type="Attack"/>
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/FX-Heal01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DWF_Engineer_Cast_Shield_Buff.mp3"/>
+   </Anim>
+   <Anim type='UpgradeArmor' name='Civ/Dwarf/Engineer/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+   </Anim>
+    <Anim type='UpgradeScroll' name='Civ/Dwarf/Engineer/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadYell"/>
+   </Anim>
+   <Anim type='UpgradeTrinket' name='Civ/Dwarf/Engineer/UpgradeTrinket01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+   </Anim>
+   <Anim type='UpgradeWeapon' name='Civ/Dwarf/Engineer/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+   </Anim>
+   <Anim type='Attack' name='Civ/Dwarf/Engineer/Atk01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DWF_Engineer_Attack_Melee.mp3"/>
+      <Tag Time="0.54" Type="Attack"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+      <Tag Time="0.05" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadAngry"/>
+      <Tag Time="0.6" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadYell"/>
+   </Anim>
+   <Anim type='AttackBig' name='Civ/Dwarf/Engineer/AtkBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DWF_Engineer_BigAttack.mp3"/>
+      <Tag Time="0.45" Type="Attack"/>
+      <Tag Time="0.75" Type="Attack"/>
+      <Tag Time="0.95" Type="Attack"/>
+      <Tag Time="1.25" Type="Attack"/>
+      <Tag Time="2.54" Type="Attack"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.15" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadAngry"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadYell"/>
+   </Anim>
+   <Anim type='Move' name='Civ/Dwarf/Engineer/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Character_Movement_Steps.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesAngry"/>
+   </Anim>    
+   <Anim type='Damaged' name='Civ/Dwarf/Engineer/Damaged01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="DWF_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadAngry"/>
+   </Anim>	 
+   <Anim type='DamagedUpgrade' name='Civ/Dwarf/Engineer/DamagedUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="DWF_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadAngry"/>
+   </Anim>	
+   <Anim type='DamagedMagic' name='Civ/Dwarf/Engineer/DamagedMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="DWF_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadAngry"/>
+   </Anim>	
+   <Anim type='DamagedMagicBig' name='Civ/Dwarf/Engineer/DamagedMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="DWF_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadYell"/>
+   </Anim>	 
+   <Anim type='KnockedOut' name='Civ/Dwarf/Engineer/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="DWF_Damage"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHurt"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesDead"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Dwarf/Engineer/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesDead"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHurt"/>
+   </Anim>
+   <Anim type='Death' name='Civ/Dwarf/Engineer/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Player_Vanish.mp3"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/Dwarf/Engineer/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Revive.mp3"/>
+   	  <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesShut"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Eyes" Attachment="DWF-Engineer_EyesHappy"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHurt"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadHappy"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Head" Attachment="DWF-Engineer_HeadNormal"/>
+   </Anim>   
+</puppet>

@@ -117,6 +117,9 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     sprouts: null,
     regrowth: 0,
     deploysOntoType: null,
+    glint: null,
+    hatches: null,
+    deploysNear: null,
     attack: {
       knockback: 0,
       leechPct: 0,
@@ -163,6 +166,8 @@ const buff = (name: string): BuffSpec => ({
   diesWithCaster: false,
   overrideEquippable: false,
   sprouts: null,
+  commands: false,
+  hides: false,
 });
 /** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
 const UBER: BuffSpec = {
@@ -250,6 +255,26 @@ const SAPLING = stats({
   notHealable: true,
   notEquippable: true,
 });
+
+/** The Sunscour's: burning eyes for hurting a crystal, the cloak a unit digs in under, the hold that has one act for the other side, and the wyrm a drum brings up. */
+const GLINT: BuffSpec = {
+  ...buff("glint"),
+  effects: [
+    { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+  ],
+  consume: "onPowerAction",
+};
+const BURIED: BuffSpec = {
+  ...buff("buried"),
+  hides: true,
+  consume: "onActionMoveOrDamage",
+};
+const HOLD: BuffSpec = {
+  ...buff("hold"),
+  commands: true,
+  consume: "endOfTurn",
+};
+const WYRM = stats({ name: "sc-wyrm", hitpoints: 800, diesOnKnockOut: true });
 
 /** A healer whose heal links it to an ally at full health instead, leaving UBER on it while the link lasts - the TF2 medic. */
 const LINKER = stats({
@@ -486,6 +511,45 @@ const DATABASE = new Map<string, UnitStats>([
             sprouts: { typeName: "sapling", stats: SAPLING },
           },
         ],
+      },
+    }),
+  ],
+  // The Sunscour: one that glints and digs in, one whose hit holds, a drum
+  // and who plants it, its wyrm, and the one that trades places with that.
+  ["digger", stats({ name: "digger", glint: GLINT, autoAttach: BURIED })],
+  [
+    "whisperer",
+    stats({
+      name: "whisperer",
+      power: 100,
+      maxRange: 2,
+      attack: { ...stats().attack, attachOnHit: [HOLD] },
+    }),
+  ],
+  ["sc-wyrm", WYRM],
+  [
+    "drum",
+    stats({
+      name: "drum",
+      hitpoints: 300,
+      power: 250,
+      moveRange: 0,
+      aoeRadius: 1,
+      inanimate: true,
+      diesOnKnockOut: true,
+      deploysOnBoard: true,
+      hatches: { typeName: "sc-wyrm", stats: WYRM },
+      deploysNear: { typeName: "digger", range: 1 },
+    }),
+  ],
+  [
+    "rider",
+    stats({
+      name: "rider",
+      allyAbility: {
+        swapWithAlly: true,
+        rangeModifier: 100,
+        onlyType: "sc-wyrm",
       },
     }),
   ],
@@ -1046,6 +1110,10 @@ const POWERUPS = new Map<string, PowerupInfo>([
   ["shield", item({ kind: "buff", buff: SHIELDS })],
   // The marksman's crouch (see DATABASE).
   ["snipe", item({ kind: "buff", buff: SNIPE, upgradesPuppet: true })],
+  // The Sunscour's buffs.
+  ["glint", item({ kind: "buff", buff: GLINT })],
+  ["buried", item({ kind: "buff", buff: BURIED })],
+  ["hold", item({ kind: "buff", buff: HOLD })],
   [
     "risingCharm",
     item({
@@ -2502,6 +2570,13 @@ beforeEach(() => {
       if (url.endsWith("/Civ/Wildwood/Effects/LeafSwirl.Puppet")) {
         return fxXml("leafSwirl").replace("test/body.png", "test/leaves.png");
       }
+      if (url.endsWith("/Civ/Sunscour/Effects/Erupt.Puppet")) {
+        return fxXml("erupt").replace("test/body.png", "test/erupt.png");
+      }
+      if (url.endsWith("/Civ/Sunscour/Effects/SandSwirl.Puppet")) {
+        return fxXml("sandSwirl").replace("test/body.png", "test/sand.png");
+      }
+      if (/\/test\/(digger|drum|sc-wyrm)\.Puppet$/.test(url)) return NECRO_XML;
       if (url.endsWith("/test/oak.Puppet")) return wraithXml(1);
       if (url.endsWith("/test/sprouter.Puppet")) return CHAMPION_XML;
       if (url.endsWith("/Effects/Teleport01.Puppet")) {
@@ -3115,6 +3190,8 @@ test("a hit that changes no health shows no health bar", async () => {
       diesWithCaster: false,
       overrideEquippable: false,
       sprouts: null,
+      commands: false,
+      hides: false,
     },
     sourceUnitId: orc.id,
   });
@@ -7217,6 +7294,8 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       diesWithCaster: false,
       overrideEquippable: false,
       sprouts: null,
+      commands: false,
+      hides: false,
     },
     sourceUnitId: orc.id,
   });
@@ -17612,4 +17691,236 @@ test("a board loads what can grow on it before anything has: a body's Sapling, a
   deepEqual(await loads([placed("knight", 0, 0)], ["overgrowth"]), grows);
   deepEqual(await loads([placed("oak", 0, 0)]), ["Sprout"]);
   deepEqual(await loads([placed("vixen", 0, 0)]), ["LeafSwirl"]);
+});
+
+// --- the Sunscour -------------------------------------------------------------
+
+const SAND_ART = {
+  ...PUPPET_ART,
+  "test/erupt.png": { w: 10, h: 10 },
+  "test/sand.png": { w: 10, h: 10 },
+};
+const SAND_PUPPETS = ["digger", "drum", "sc-wyrm", "knight", "orc"];
+/** The player's drum at 4,2, with an enemy beside it, one too far off, a friend and the enemy's crystal. */
+const DUNES = [
+  placed("drum", 4, 2),
+  placed("orc", 5, 2, 1),
+  placed("orc", 8, 4, 1),
+  placed("knight", 3, 2),
+  placed("crystal", 4, 1, 1),
+];
+const dunes = (preplace = DUNES, over: Partial<PuzzleData> = {}) =>
+  board(preplace, {}, over, [], SAND_ART, SAND_PUPPETS);
+
+test("with nobody to end the other turn, the player's drum goes off as theirs ends: it breaks, the wyrm comes up in the burst, and the blow lands on the enemies around it", async () => {
+  const { game, log, unit, clip, advance } = await dunes();
+  const planted = unit("drum");
+  game.endTurn();
+  const wyrm = unit("sc-wyrm");
+  deepEqual([wyrm.player, wyrm.hp, ...at(wyrm)], [0, 800, 4, 2]);
+  equal(game.game.units.includes(planted), false);
+  deepEqual(
+    [hpOn(game, 5, 2), hpOn(game, 8, 4), hpOn(game, 3, 2)],
+    [750, 1000, 1000],
+  );
+  equal(unit("crystal").hp, unit("crystal").maxHp, "crystals are spared");
+  ok(log.includes("A sc-wyrm comes up at (4,2), hitting 1."));
+  await settle();
+  let frame = advance(390);
+  equal(opacityIn(frame, wyrm), 0, "not up yet");
+  ok(frame.units.includes(planted));
+  deepEqual(effectsIn(frame), []);
+  frame = advance(20); // 0.41s
+  equal(opacityIn(frame, wyrm), 1);
+  equal(clip(wyrm), "Deploy");
+  deepEqual(effectsIn(frame), [["erupt-hd.png", 4, 2, 1]]);
+  const orc = game.game.units.find((u) => u.x === 5 && u.y === 2)!;
+  notEqual(clip(orc), "Damaged", "the blow's still to come");
+  advance(450); // 0.86s
+  equal(clip(orc), "Damaged");
+});
+
+test("online, a drum waits for the opponent: it's still there on the board its planter sends, and goes off at the end of theirs, played back", async () => {
+  const sent = await crouchTurn(DUNES, (game) => {
+    game.handleTileClick(3, 2);
+    game.handleTileClick(3, 3);
+  });
+  ok(sent.board.units.some((u) => u.typeName === "drum"));
+
+  // The watcher's drum, over the opponent's turn.
+  const theirs = DUNES.map((u) => ({ ...u, player: 1 - u.player! }));
+  const watch = async (tamper: (board: SavedBoard) => void = () => {}) => {
+    const turn = await crouchTurn(theirs, (game) => {
+      game.handleTileClick(8, 4);
+      game.handleTileClick(8, 3);
+    });
+    tamper(turn.board);
+    const b = await awayBoard(theirs, {}, SAND_PUPPETS, SAND_ART);
+    b.game.prepareReplay(turn);
+    b.game.startReplay();
+    for (let i = 0; i < 100 && b.game.replaying; i++) b.advance(50);
+    equal(b.game.replaying, false);
+    await settle();
+    return b;
+  };
+  const { game, log, unit, clip, advance } = await watch();
+  const wyrm = unit("sc-wyrm");
+  deepEqual([wyrm.player, ...at(wyrm)], [1, 4, 2]);
+  equal(hpOn(game, 5, 2), 750);
+  ok(log.includes("A sc-wyrm comes up at (4,2), hitting 1."));
+  const frame = advance(410);
+  deepEqual(effectsIn(frame), [["erupt-hd.png", 4, 2, 1]]);
+  equal(clip(wyrm), "Deploy");
+
+  // One the board that was sent doesn't have isn't shown.
+  const without = await watch((board) => {
+    board.units = board.units.filter((u) => u.typeName !== "sc-wyrm");
+  });
+  equal(
+    without.log.some((line) => line.includes("comes up")),
+    false,
+  );
+  deepEqual(effectsIn(without.advance(410)), []);
+});
+
+test("a drum can be planted only beside the unit it's bound to", async () => {
+  const { game, unit } = await dunes([placed("digger", 4, 2)], {
+    hand: ["drum"],
+  });
+  game.handleHandClick(0);
+  deepEqual([...game.deployTargets].sort(), ["3,2", "4,1", "4,3", "5,2"]);
+  game.handleTileClick(5, 2);
+  deepEqual(at(unit("drum")), [5, 2]);
+});
+
+test("a Siltblade digs in as the turn ends, in its Ability clip, keeping its own look", async () => {
+  const { game, log, unit, clip, advance } = await dunes([
+    placed("digger", 4, 2),
+  ]);
+  game.endTurn();
+  deepEqual(buffNames(unit("digger")), ["buried"]);
+  ok(log.includes("digger digs in."));
+  advance(10);
+  equal(clip(unit("digger")), "Ability");
+});
+
+test("a Sunscour hero can strike its own side's crystal, and its eyes burn for it", async () => {
+  const { game, unit } = await dunes([
+    placed("digger", 4, 2),
+    placed("crystal", 5, 2),
+    placed("orc", 8, 4, 1),
+  ]);
+  const crystal = unit("crystal");
+  const before = crystal.hp;
+  game.handleTileClick(4, 2);
+  deepEqual(game.attackTargets, [crystal]);
+  game.handleTileClick(5, 2);
+  ok(crystal.hp < before);
+  deepEqual(buffNames(unit("digger")), ["glint"]);
+});
+
+/** The whisperer at 2,2 hits the enemy cleric at 4,2, which has a hurt friend at 5,2. */
+const COURT = [
+  placed("whisperer", 2, 2),
+  placed("cleric", 4, 2, 1),
+  placed("orc", 5, 2, 1, { healthFraction: 0.5 }),
+];
+const whisper = (game: GameController) => {
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+};
+
+test("an enemy the Whisperer hits is the player's to pick up: it can move or strike its own side, once, but not heal them", async () => {
+  const { game, unit } = await dunes(COURT);
+  const [cleric, orc] = [unit("cleric"), unit("orc")];
+  game.handleTileClick(4, 2);
+  equal(game.selectedUnit, null, "not before");
+  whisper(game);
+  deepEqual(buffNames(cleric), ["hold"]);
+  game.handleTileClick(4, 2);
+  equal(game.selectedUnit, cleric);
+  ok(game.moveRange.size > 0);
+  deepEqual(game.attackTargets, [orc]);
+  deepEqual([game.healTargets, game.allyAbilityTargets], [[], []]);
+  const { hp } = orc;
+  const { ap } = game.game;
+  game.handleTileClick(5, 2);
+  ok(orc.hp < hp);
+  equal(game.game.ap, ap - 1);
+  deepEqual([cleric.player, buffNames(cleric)], [1, []]);
+  game.handleTileClick(4, 2);
+  equal(game.selectedUnit, null, "and it's let go");
+
+  game.undo();
+  const again = unit("cleric");
+  deepEqual(buffNames(again), ["hold"], "undone, it's held again");
+  game.handleTileClick(4, 2);
+  game.handleTileClick(4, 3);
+  deepEqual(at(again), [4, 3]);
+  deepEqual(buffNames(again), []);
+});
+
+test("played back, a held unit moves and strikes as it was made to", async () => {
+  const turn = await crouchTurn(COURT, (game) => {
+    whisper(game);
+    game.handleTileClick(4, 2);
+    game.handleTileClick(5, 2);
+    whisper(game);
+    game.handleTileClick(4, 2);
+    game.handleTileClick(4, 3);
+  });
+  equal(turn.actions.length, 4);
+  const warned: unknown[] = [];
+  mock.method(console, "warn", (message: unknown) => warned.push(message));
+  const b = await awayBoard(COURT);
+  b.game.prepareReplay(turn);
+  b.game.startReplay();
+  let struck = false;
+  for (let i = 0; i < 400 && b.game.replaying; i++) {
+    b.advance(50);
+    if (b.game.replaying && b.unit("orc").hp < 500) struck = true;
+  }
+  equal(b.game.replaying, false);
+  ok(struck, "during the replay, not just on the board it ends on");
+  deepEqual(at(b.unit("cleric")), [4, 3]);
+  equal(
+    warned.some((message) => String(message).includes("replayed")),
+    false,
+  );
+});
+
+test("a Kiterider trades places only with its wyrm, in a swirl of sand with sounds of its own", async () => {
+  const { game, unit, advance } = await dunes([
+    placed("rider", 0, 0),
+    placed("knight", 3, 0),
+    placed("sc-wyrm", 6, 3),
+    placed("orc", 8, 4, 1),
+  ]);
+  game.handleTileClick(0, 0);
+  deepEqual(game.allyAbilityTargets, [unit("sc-wyrm")]);
+  game.handleTileClick(6, 3);
+  deepEqual(
+    [at(unit("rider")), at(unit("sc-wyrm"))],
+    [
+      [6, 3],
+      [0, 0],
+    ],
+  );
+  await settle();
+  deepEqual(effectsIn(advance(530)), [["sand-hd.png", 0, 0, 1]]);
+  advance(550);
+  ok(heard("sound/Civ_Ninja_Deploy_SmokeBomb_Vanish.mp3"));
+  ok(heard("sound/DWF_Teleport_Core.mp3"));
+  equal(heard("sound/JiangHu_Bamboo_Pickup.mp3"), false);
+});
+
+test("a board loads a drum's wyrm and its burst before it goes off", async () => {
+  const fetched = recordFetches();
+  await dunes([placed("knight", 0, 0)], { hand: ["drum"] });
+  for (const name of ["sc-wyrm", "Erupt"]) {
+    ok(
+      fetched.some((url) => url.endsWith(`/${name}.Puppet`)),
+      name,
+    );
+  }
 });

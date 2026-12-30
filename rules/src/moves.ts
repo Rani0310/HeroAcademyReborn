@@ -18,6 +18,7 @@ import {
 import { stompUnder } from "./stomp.js";
 import { positionsOf, sendTrains } from "./train.js";
 import { regrow, sprout } from "./growth.js";
+import { hatch, hatchEvents, isCommanded } from "./sands.js";
 import {
   attachTurnEndBuffs,
   consumeMoveBuffs,
@@ -53,7 +54,11 @@ export function generateMoves(state: GameState): Move[] {
 
   const moves: Move[] = [{ kind: "endTurn" }];
   for (const unit of state.units) {
-    if (unit.knockedOut || unit.player !== state.activePlayer) continue;
+    // One of the other side's under the Whisperer's hold can move or attack
+    // for the side whose turn it is, but not heal or use an ability.
+    const commanded = isCommanded(state, unit);
+    if (unit.knockedOut) continue;
+    if (unit.player !== state.activePlayer && !commanded) continue;
 
     for (const key of computeMoveRange(state, unit)) {
       const [x, y] = key.split(",").map(Number);
@@ -62,6 +67,7 @@ export function generateMoves(state: GameState): Move[] {
     for (const target of computeAttackTargets(state, unit)) {
       moves.push({ kind: "attack", unitId: unit.id, targetId: target.id });
     }
+    if (commanded) continue;
     for (const target of computeHealTargets(state, unit)) {
       moves.push({ kind: "heal", unitId: unit.id, targetId: target.id });
     }
@@ -182,7 +188,8 @@ export function applyMoveVerbose(
  * `state`, and its events: the Wildwood's healing (growth.ts regrow), then
  * the bodies whose time is up go (expireBodies), and what grows on their
  * squares (growth.ts sprout) - which is too late to heal anyone until that
- * side's next turn end.
+ * side's next turn end. Last, the other side's drums go off (sands.ts
+ * hatch): whoever they knock out lies there until that side's next turn end.
  */
 function growAtTurnEnd(state: GameState, player: number): GameEvent[] {
   const healed = regrow(state, player);
@@ -194,6 +201,7 @@ function growAtTurnEnd(state: GameState, player: number): GameEvent[] {
       unitId: unit.id,
       bodyId,
     })),
+    ...hatchEvents(hatch(state, player)),
   ];
 }
 

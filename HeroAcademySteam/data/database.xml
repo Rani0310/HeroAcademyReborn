@@ -2558,4 +2558,318 @@
       </BuffInfo>
       <ReplaceEquip/>
    </entity>
+   <!-- The Sunscour: the remake's own team too. Their art is made by re/scripts/build_sunscour.py. Glint, Hatches, DeployNear and Commands are the remake's own tags, for them. -->
+   <entity name="sc-siltblade">
+      <Type>unit</Type>
+      <Class>Fighter</Class>
+      <Puppet>Civ/Sunscour/Siltblade/SC-Siltblade</Puppet>
+      <Portrait>UI/Avatars/SC-Siltblade.jpg</Portrait>
+      <LargePortrait>UI/SC-RaceStats_Siltblade-hd.png</LargePortrait>
+      <AnchorPoint x="0.4" y="0.22"/>
+      <Hitpoints>1000</Hitpoints>
+      <Defense>20</Defense>
+      <Power>200</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>1</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo/>
+      <ShowMeleeSlashEffect/>
+      <AutoAttach attachProto="sc-buried" endOfMyTurn="true"/>
+      <Glint>sc-glint</Glint>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="sc-kiterider">
+      <Type>unit</Type>
+      <Class>Shooter</Class>
+      <Puppet>Civ/Sunscour/Kiterider/SC-Kiterider</Puppet>
+      <Portrait>UI/Avatars/SC-Kiterider.jpg</Portrait>
+      <LargePortrait>UI/SC-RaceStats_Kiterider-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <Defense>0</Defense>
+      <Power>200</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>3</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>3</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo meleeDamageMultiplier="0.5" meleeAnim="AttackMelee"/>
+      <ShowMeleeSlashEffect/>
+      <EffectOverride category="ImpactRanged" timeOffset="-0.1">Effects/FX-ImpactPiercingAtk01</EffectOverride>
+      <EffectOverride category="ImpactRangedBig" timeOffset="-0.1">Effects/FX-ImpactPiercingAtkBig01</EffectOverride>
+      <ProjectileInfo>
+         <Art>Civ/Sunscour/Kiterider/Textures/SC-Quill.png</Art>
+         <MoveType>Arc</MoveType>
+         <ArcHeight>10.0f</ArcHeight>
+         <OrientType>Direction</OrientType>
+         <Speed>450.0</Speed>
+         <HideForBigAttack/>
+      </ProjectileInfo>
+      <AllyAbility>TeleportSwap
+         <SwapWithAlly/>
+         <OnlyType>sc-wyrm</OnlyType>
+         <RangeModifier>100</RangeModifier>
+         <Cost>0</Cost>
+         <RequiredTargetState>DeployedToGameBoard</RequiredTargetState>
+      </AllyAbility>
+      <Glint>sc-glint</Glint>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="sc-drummer">
+      <Type>unit</Type>
+      <Class>Support</Class>
+      <Puppet>Civ/Sunscour/Drummer/SC-Drummer</Puppet>
+      <Portrait>UI/Avatars/SC-Drummer.jpg</Portrait>
+      <LargePortrait>UI/SC-RaceStats_Drummer-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <Defense>0</Defense>
+      <Power>200</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>2</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>1.5</RoleBonus>
+      <AttackInfo/>
+      <CanHeal/>
+      <CanRevive hpMultiplier="0.25"/>
+      <Glint>sc-glint</Glint>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="sc-glasswright">
+      <Type>unit</Type>
+      <Class>Caster</Class>
+      <Puppet>Civ/Sunscour/Glasswright/SC-Glasswright</Puppet>
+      <Portrait>UI/Avatars/SC-Glasswright.jpg</Portrait>
+      <LargePortrait>UI/SC-RaceStats_Glasswright-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <Defense>0</Defense>
+      <Power>200</Power>
+      <DamageType>Magic</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>2</MaxRange>
+      <AOERadius>1</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo AOEDamageConservation="0.5" AOEUsesGridDistance="true"/>
+      <EffectOverride category="ImpactMagic">Civ/Sunscour/Effects/FX-Shatter</EffectOverride>
+      <EffectOverride category="ImpactMagicBig">Civ/Sunscour/Effects/FX-ShatterBig</EffectOverride>
+      <Glint>sc-glint</Glint>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="sc-whisperer">
+      <Type>unit</Type>
+      <Class>Super Unit</Class>
+      <Puppet>Civ/Sunscour/Whisperer/SC-Whisperer</Puppet>
+      <Portrait>UI/Avatars/SC-Whisperer.jpg</Portrait>
+      <LargePortrait>UI/SC-RaceStats_Whisperer-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>900</Hitpoints>
+      <Defense>0</Defense>
+      <Power>250</Power>
+      <DamageType>Magic</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>2</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo>
+         <AttachProto>sc-hold</AttachProto>
+      </AttackInfo>
+      <EffectOverride category="ImpactMagic">Civ/Sunscour/Effects/FX-Whisper</EffectOverride>
+      <EffectOverride category="ImpactMagicBig">Civ/Sunscour/Effects/FX-WhisperBig</EffectOverride>
+      <Glint>sc-glint</Glint>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="sc-wyrm">
+      <Type>unit</Type>
+      <Class>Beast</Class>
+      <Puppet>Civ/Sunscour/Wyrm/SC-Wyrm</Puppet>
+      <Portrait>UI/Avatars/SC-Wyrm.jpg</Portrait>
+      <LargePortrait>UI/SC-RaceStats_Wyrm-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <Defense>0</Defense>
+      <Power>300</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>3</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>1</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo/>
+      <ShowMeleeSlashEffect/>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/DWF_Teleport_Core.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <NotKnockbackable/>
+      <NotEquippable/>
+      <DiesOnKnockOut/>
+   </entity>
+   <entity name="sc-drum">
+      <Type>unit</Type>
+      <Class>Trap</Class>
+      <Puppet>Civ/Sunscour/Drum/SC-Drum</Puppet>
+      <Portrait>UI/Avatars/SC-Drum.jpg</Portrait>
+      <LargePortrait>UI/SC-RaceStats_Drum-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>300</Hitpoints>
+      <Defense>0</Defense>
+      <Power>200</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>0</MoveRange>
+      <MinRange>1000</MinRange>
+      <MaxRange>0</MaxRange>
+      <AOERadius>1</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo/>
+      <Hatches>sc-wyrm</Hatches>
+      <DeployNear range="3">sc-drummer</DeployNear>
+      <DeployInfo DisallowDeployZone="">GameBoard</DeployInfo>
+      <DeploySound>sound/JiangHu_Bamboo_Deploy.mp3</DeploySound>
+      <SelectSound>sound/JiangHu_Bamboo_Drop.mp3</SelectSound>
+      <PickUpSound>sound/JiangHu_Bamboo_Pickup.mp3</PickUpSound>
+      <SelectableOnlyOnTileRack/>
+      <NotHealable/>
+      <NotKnockbackable/>
+      <NotEquippable/>
+      <CantTeleportWith/>
+      <Inanimate/>
+      <DiesOnKnockOut/>
+   </entity>
+   <entity name="sc-sandstriders">
+      <Type>gear</Type>
+      <Class>Gear: Armor</Class>
+      <Puppet>Civ/Sunscour/Gear/SC-Sandstriders</Puppet>
+      <Portrait>UI/Avatars/SC-Sandstriders.jpg</Portrait>
+      <LargePortrait>UI/SC-RaceStats_Sandstriders-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.2"/>
+      <HelperIconInfo offsetX="-22.0" offsetY="-15.0" scale="0.5"/>
+      <DeployInfo relation="ally">Unit</DeployInfo>
+      <DeploySound>sound/Deploy_Shield.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Touch_Shield.mp3</PickUpSound>
+      <DeployCost>1</DeployCost>
+      <EquipCategory>armor</EquipCategory>
+      <EquipAnim>UpgradeArmor</EquipAnim>
+      <BuffInfo>
+         <Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect>
+         <Effect type="modifyStat" target="MoveRange" relativity="absolute">1</Effect>
+      </BuffInfo>
+   </entity>
+   <entity name="sc-glimmerbrew">
+      <Type>buff</Type>
+      <Class>Consumable</Class>
+      <Puppet>Civ/Sunscour/Gear/SC-Glimmerbrew</Puppet>
+      <Portrait>UI/Avatars/SC-Glimmerbrew.jpg</Portrait>
+      <LargePortrait>UI/SC-RaceStats_Glimmerbrew-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.2"/>
+      <HelperIconInfo offsetX="22.0" offsetY="-15.0" scale="0.5"/>
+      <DeployInfo relation="ally">Unit</DeployInfo>
+      <DeploySound>sound/JiangHu_Heal.mp3</DeploySound>
+      <SelectSound>sound/Touch_Potion.mp3</SelectSound>
+      <PickUpSound>sound/Touch_Potion.mp3</PickUpSound>
+      <DeployCost>1</DeployCost>
+      <EquipCategory>Glint</EquipCategory>
+      <CanHeal/>
+      <BuffInfo>
+         <Effect type="heal" target="Hitpoints" relativity="absolute">600</Effect>
+         <Effect type="modifyStat" target="Power" relativity="multiply">1.5</Effect>
+         <ConsumeType>PowerUsingAction</ConsumeType>
+         <Aura>Glint</Aura>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
+   <entity name="sc-sandstorm">
+      <Type>power</Type>
+      <Class>Spell</Class>
+      <Puppet>Civ/Sunscour/Gear/SC-Sandstorm</Puppet>
+      <Portrait>UI/Avatars/SC-Sandstorm.jpg</Portrait>
+      <LargePortrait>UI/SC-RaceStats_Sandstorm-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.2"/>
+      <Power>200</Power>
+      <AttackInfo>
+         <AttachProto>sc-blinded</AttachProto>
+      </AttackInfo>
+      <AOERadius>1</AOERadius>
+      <DamageType>Magic</DamageType>
+      <DeployInfo>GameBoard</DeployInfo>
+      <DeployEffect>Civ/Sunscour/Effects/FX-Sandstorm</DeployEffect>
+      <DeploySound>sound/Game_Use_Scroll.mp3</DeploySound>
+      <SelectSound>sound/Touch_Ring.mp3</SelectSound>
+      <PickUpSound>sound/Touch_Ring.mp3</PickUpSound>
+   </entity>
+   <entity name="sc-glint">
+      <Type>buff</Type>
+      <Class>Buff</Class>
+      <AnchorPoint x="0.5" y="0.25"/>
+      <EquipCategory>Glint</EquipCategory>
+      <BuffInfo>
+         <Aura>Glint</Aura>
+         <Effect type="modifyStat" target="Power" relativity="multiply">1.5</Effect>
+         <ConsumeType>PowerUsingAction</ConsumeType>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
+   <entity name="sc-buried">
+      <Type>buff</Type>
+      <Class>Buff</Class>
+      <AnchorPoint x="0.5" y="0.25"/>
+      <BuffInfo>
+         <Aura>Buried</Aura>
+         <Effect type="untargettableAtRangeIfAlive"/>
+         <Effect type="modifyStat" target="Defense" relativity="absolute">20</Effect>
+         <ConsumeType>ActionOrMoveOrDamage</ConsumeType>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
+   <entity name="sc-hold">
+      <Type>buff</Type>
+      <Class>Buff</Class>
+      <AnchorPoint x="0.5" y="0.25"/>
+      <BuffInfo>
+         <Aura>Hold</Aura>
+         <Commands/>
+         <ConsumeType>EndOfTurn</ConsumeType>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
+   <entity name="sc-blinded">
+      <Type>buff</Type>
+      <Class>Buff</Class>
+      <AnchorPoint x="0.5" y="0.25"/>
+      <BuffInfo>
+         <Aura>SwordGirlDebuff</Aura>
+         <Effect type="modifyStat" target="AttackRange" relativity="decreaseTo">1</Effect>
+         <ConsumeType>PowerUsingAction</ConsumeType>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
 </database>

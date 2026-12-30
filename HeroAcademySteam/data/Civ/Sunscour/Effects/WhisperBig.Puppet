@@ -1,0 +1,19 @@
+<!-- Written by re/scripts/build_sunscour.py. -->
+<puppet>
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+   <Attachments>
+      <Attachment name='Violet' textureName='Civ/Sunscour/Effects/Textures/SC-Violet.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Ringlet' textureName='Civ/Sunscour/Effects/Textures/SC-Ringlet.png' rotation='0.0' translationX='0' translationY='0'/>
+   </Attachments>
+   <Part type='Bit1' bone='Bone1' defaultAttachment='Violet'/>
+   <Part type='Bit2' bone='Bone2' defaultAttachment='Ringlet'/>
+   <Part type='Bit3' bone='Bone3' defaultAttachment='Ringlet'/>
+   <Part type='Bit4' bone='Bone4' defaultAttachment='Ringlet'/>
+   <Part type='Bit5' bone='Bone5' defaultAttachment='Ringlet'/>
+   <Part type='Bit6' bone='Bone6' defaultAttachment='Ringlet'/>
+   <Part type='Bit7' bone='Bone7' defaultAttachment='Ringlet'/>
+   <Anim type='Play' name='Civ/Sunscour/Effects/WhisperBig'/>
+</puppet>

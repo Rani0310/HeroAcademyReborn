@@ -316,6 +316,8 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     diesWithCaster: false,
     overrideEquippable: false,
     sprouts: null,
+    commands: false,
+    hides: false,
   });
   deepEqual(buffs.get("poison"), {
     name: "poison",
@@ -337,6 +339,8 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     diesWithCaster: false,
     overrideEquippable: false,
     sprouts: null,
+    commands: false,
+    hides: false,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -351,6 +355,8 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     diesWithCaster: false,
     overrideEquippable: false,
     sprouts: null,
+    commands: false,
+    hides: false,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -526,6 +532,45 @@ test("the Wildwood's own: <Sprouts> on a unit, a buff and a power, <Regrowth> as
   const powerups = await loadPowerups("db.xml", buffs);
   equal(powerups.get("growth")!.sprouts, "sapling");
   equal(powerups.get("blast")!.sprouts, null);
+});
+
+test("the Sunscour's own: <Glint>, <Hatches>, <DeployNear>, and a buff's <Commands/> and cloak", async () => {
+  restore = mockFetch({
+    "db.xml": `<database>
+      <entity name="hero"><Glint>glint</Glint></entity>
+      <entity name="drum"><Hatches>wyrm</Hatches><DeployNear range="3">drummer</DeployNear></entity>
+      <entity name="close"><DeployNear>drummer</DeployNear></entity>
+      <entity name="wyrm"><Hitpoints>800</Hitpoints></entity>
+      <entity name="lost"><Glint>nothing</Glint><Hatches>nothing</Hatches></entity>
+      <entity name="glint"><Type>buff</Type><BuffInfo/></entity>
+      <entity name="hold"><Type>buff</Type><BuffInfo><Commands/></BuffInfo></entity>
+      <entity name="buried"><Type>buff</Type><BuffInfo><Effect type="untargettableAtRangeIfAlive"/></BuffInfo></entity>
+    </database>`,
+  });
+  const buffs = await loadBuffs("db.xml");
+  const db = await loadDatabase("db.xml", buffs);
+  equal(db.get("hero")!.glint, buffs.get("glint"));
+  equal(db.get("lost")!.glint, null);
+  equal(db.get("drum")!.glint, null);
+  deepEqual(db.get("drum")!.hatches, {
+    typeName: "wyrm",
+    stats: db.get("wyrm")!,
+  });
+  equal(db.get("lost")!.hatches, null);
+  deepEqual(db.get("drum")!.deploysNear, { typeName: "drummer", range: 3 });
+  deepEqual(db.get("close")!.deploysNear, { typeName: "drummer", range: 1 });
+  equal(db.get("hero")!.deploysNear, null);
+  deepEqual(
+    ["glint", "hold", "buried"].map((name) => {
+      const { commands, hides } = buffs.get(name)!;
+      return [commands, hides];
+    }),
+    [
+      [false, false],
+      [true, false],
+      [false, true],
+    ],
+  );
 });
 
 test("the TF2 sniper's crouch: <AutoAttach> gives its unit the buff itself, at its own turn's end only, and <UpgradesPuppet/> marks the buff that changes its look", async () => {
@@ -721,6 +766,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       diesWithCaster: false,
       overrideEquippable: false,
       sprouts: null,
+      commands: false,
+      hides: false,
     },
     range: 1,
     includesSelf: false,
@@ -951,6 +998,8 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     diesWithCaster: false,
     overrideEquippable: false,
     sprouts: null,
+    commands: false,
+    hides: false,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some

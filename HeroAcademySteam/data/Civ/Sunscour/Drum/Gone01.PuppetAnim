@@ -1,0 +1,92 @@
+<anim name='Gone01'>
+   <node name='BoneShadow'>
+      <frame time='0' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.04167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.08333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.125' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.1667' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2083' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.25' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2917' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.3333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.375' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4583' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.5' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+   </node>
+   <node name='BoneMound'>
+      <frame time='0' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.04167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.08333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.125' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.1667' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2083' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.25' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2917' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.3333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.375' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4583' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.5' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+   </node>
+   <node name='BoneDrum'>
+      <frame time='0' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.04167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.08333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.125' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.1667' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2083' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.25' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2917' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.3333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.375' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4583' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.5' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+   </node>
+   <node name='BoneBeater'>
+      <frame time='0' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.04167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.08333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.125' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.1667' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2083' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.25' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2917' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.3333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.375' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4583' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.5' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+   </node>
+   <node name='BoneRipple1'>
+      <frame time='0' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.04167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.08333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.125' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.1667' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2083' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.25' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2917' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.3333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.375' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4583' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.5' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+   </node>
+   <node name='BoneRipple2'>
+      <frame time='0' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.04167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.08333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.125' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.1667' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2083' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.25' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.2917' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.3333' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.375' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4167' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.4583' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+      <frame time='0.5' rotation='0' translationX='0' translationY='0' scaleX='1' scaleY='1' alpha='0'/>
+   </node>
+</anim>

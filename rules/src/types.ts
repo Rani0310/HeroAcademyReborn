@@ -154,10 +154,29 @@ export interface BuffSpec {
    * other buff.
    */
   sprouts: SproutSpec | null;
+  /**
+   * `<Commands/>` in a `<BuffInfo>`, only the Sunscour's `sc-hold` (the
+   * remake's own): the side whose turn it is can have an enemy that wears it
+   * act once, a move or an attack, which takes it off - see sands.ts.
+   */
+  commands: boolean;
+  /**
+   * An `<Effect type="untargettableAtRangeIfAlive"/>` in a buff, only the
+   * Sunscour's `sc-buried`: its wearer is hidden as the TF2 spy is (see
+   * UnitStats.untargettableAtRangeIfAlive). The original tests a target's
+   * buffs for it too (0x444cb9), though no shipped buff has it.
+   */
+  hides: boolean;
 }
 
 /** What a body grows into: the Wildwood's Sapling (see growth.ts). */
 export interface SproutSpec {
+  typeName: string;
+  stats: UnitStats;
+}
+
+/** What comes up through a drum: the Sunscour's wyrm (see sands.ts). */
+export interface HatchSpec {
   typeName: string;
   stats: UnitStats;
 }
@@ -831,6 +850,27 @@ export interface UnitStats {
    * deploy-targets.ts. Null for a unit without it.
    */
   deploysOntoType: string | null;
+  /**
+   * `<Glint>sc-glint</Glint>`: Glint, the Sunscour's team bonus - the
+   * remake's own. An attack of the unit's that hurts a crystal, either
+   * side's, leaves it with this buff, and it can aim at its own side's
+   * crystals (see sands.ts). Null for a unit without it.
+   */
+  glint: BuffSpec | null;
+  /**
+   * `<Hatches>sc-wyrm</Hatches>`: what comes up through this unit as the
+   * other side's turn ends, its own Power hitting whoever of theirs is
+   * around it - the Sunscour's Buried Drum (see sands.ts hatch). Null for a
+   * unit without it.
+   */
+  hatches: HatchSpec | null;
+  /**
+   * `<DeployNear range="3">sc-drummer</DeployNear>`: it can only be deployed
+   * within `range` squares (Manhattan) of a standing unit of its side's of
+   * that type - the Buried Drum, by the Drummer who plants it. See the
+   * client's deploy-targets.ts. Null for a unit without it.
+   */
+  deploysNear: { typeName: string; range: number } | null;
 }
 
 export interface GameSettings {

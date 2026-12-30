@@ -27,6 +27,10 @@ from build_shardbound import DATA, blank_card, load, load_mask, on_card, save, s
 from ink import SS, Art, glow, leaf, mushroom, oval, ribbon, thorn
 
 OUT = "Civ/Wildwood"
+# What this team's files are named by and which script made them: build_sunscour.py
+# draws its own team with the same tools, and sets these (and OUT) for itself.
+PREFIX = "WW"
+SCRIPT = "build_wildwood.py"
 BLUE = (80, 150, 230)
 
 # Brightness (0-1) to colour, for dyeing shipped parts. Dark ends stay near
@@ -65,7 +69,7 @@ class Puppet:
         self.folder = f"{OUT}/{name}/Textures"
         text = (DATA / f"{source}.Puppet").read_text("utf-8", "replace").replace("\r", "")
         self.xml = re.sub(r"[ \t]*<!--.*?-->[ \t]*\n?", "", text, flags=re.S)
-        self.path = f"{OUT}/{name}/WW-{name}"
+        self.path = f"{OUT}/{name}/{PREFIX}-{name}"
 
     def looks(self):
         """{attachment: (texture, rotation, x, y)}"""
@@ -108,7 +112,7 @@ class Puppet:
         name = self.full(short)
         _, rot, _, _ = self.looks()[name]
         px, py = [c * art.zoom for c in pivot] if pivot else [c + pad for c in self.pivot(short)]
-        new = f"{self.folder}/WW-{short}.png"
+        new = f"{self.folder}/{PREFIX}-{short}.png"
         picture, mask = art.done()
         save(picture, new, mask)
         a = np.radians(-rot)
@@ -132,7 +136,7 @@ class Puppet:
 
     def add(self, part, bone, art, pivot, before=None, turn=0):
         """A part no shipped hero has, drawn just before the part `before` (or right on the shadow)."""
-        name, new = f"WW_{part}", f"{self.folder}/WW-{part}.png"
+        name, new = f"{PREFIX}_{part}", f"{self.folder}/{PREFIX}-{part}.png"
         picture, mask = art.done()
         save(picture, new, mask)
         x, y = art.w / 2 - pivot[0] * art.zoom, pivot[1] * art.zoom - art.h / 2
@@ -157,7 +161,7 @@ class Puppet:
             if name not in used:
                 self.xml = re.sub(rf"[ \t]*<Attachment\s+name='{re.escape(name)}'[^>]*/>[ \t]*\n?", "", self.xml)
         header = (
-            "<!-- Written by re/scripts/build_wildwood.py. The clips are the\n"
+            f"<!-- Written by re/scripts/{SCRIPT}. The clips are the\n"
             "     shipped hero's own; the pictures are this team's. -->\n"
         )
         path = DATA / f"{self.path}.Puppet"
@@ -225,7 +229,7 @@ def write_puppet(rel, pictures, parts, anims, corner=(0, 0), scale=None):
     picture)] back to front, or with a {category: picture} of replacements
     fourth; `anims`: {type: clip} or {type: (clip, [(time, sound), ...])}.
     """
-    rows = ["<!-- Written by re/scripts/build_wildwood.py. -->", "<puppet>", "   <SizeX>100</SizeX>", "   <SizeY>120</SizeY>"]
+    rows = [f"<!-- Written by re/scripts/{SCRIPT}. -->", "<puppet>", "   <SizeX>100</SizeX>", "   <SizeY>120</SizeY>"]
     rows += [f"   <CornerOffsetX>{corner[0]}</CornerOffsetX>", f"   <CornerOffsetY>{corner[1]}</CornerOffsetY>"]
     if scale:
         rows += [f"   <ScaleX>{scale}</ScaleX>", f"   <ScaleY>{scale}</ScaleY>"]
@@ -1146,7 +1150,7 @@ class Effect:
         self.looks, self.parts, self.bones = {}, [], {}
 
     def bit(self, look, *poses):
-        key = look[0].rsplit("/", 1)[1][:-4].replace("WW-", "")
+        key = look[0].rsplit("/", 1)[1][:-4].replace(f"{PREFIX}-", "")
         bone = f"Bone{len(self.parts) + 1}"
         self.looks[key] = look
         self.parts.append((f"Bit{len(self.parts) + 1}", bone, key))
@@ -1425,8 +1429,8 @@ def growth_scroll():
 
 
 def gear(name, art):
-    look = picture(f"{OUT}/Gear/Textures/WW-{name}.png", art)
-    path = f"{OUT}/Gear/WW-{name}"
+    look = picture(f"{OUT}/Gear/Textures/{PREFIX}-{name}.png", art)
+    path = f"{OUT}/Gear/{PREFIX}-{name}"
     write_puppet(path, {name: (look[0], 0, 8)}, [(name, "BoneGear", name)], {k: "Gear/Gear01" for k in ("Idle", "IdleFull", "IdleWeak")}, (-5, -40))
     full = DATA / f"{path}.Puppet"
     full.write_text(full.read_text("utf-8").replace("<SizeX>100<", "<SizeX>30<").replace("<SizeY>120<", "<SizeY>40<"), "utf-8")
@@ -1468,14 +1472,14 @@ def glade(side=256, seed=1):
     return out
 
 
-def portrait(name, figure, seed, foot=0):
-    out = glade(seed=seed)
+def portrait(name, figure, seed, foot=0, behind=glade):
+    out = behind(seed=seed)
     out.alpha_composite(figure, ((256 - figure.width) // 2, 256 - figure.height + foot)) if figure.width <= 256 and figure.height <= 256 else out.alpha_composite(
         figure.crop((max(0, (figure.width - 256) // 2), max(0, figure.height - foot - 256), max(0, (figure.width - 256) // 2) + min(256, figure.width), figure.height - foot)),
         (max(0, (256 - figure.width) // 2), max(0, 256 - figure.height + foot)),
     )
     ImageDraw.Draw(out).rectangle([0, 0, 255, 255], outline=(0, 0, 0, 255), width=6)
-    save_ui(out, f"Avatars/WW-{name}.jpg")
+    save_ui(out, f"Avatars/{PREFIX}-{name}.jpg")
 
 
 def layered(*arts):

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Gear/powerup test sandbox - not a real puzzle. See sandbox.html.
+     Every Sunscour unit type is already preplaced (player 0), with a dock of
+     the team's own items and two Buried Drums. Both sides have a crystal:
+     strike either one and the striker's eyes burn. A drum goes within 3
+     squares of the Drummer, outside both deploy zones, and goes off as you
+     end the turn, there being nobody here to end theirs. Hit the knight with
+     the Whisperer and he's yours to move or attack with, once. The Kiterider
+     can trade places with the Wyrm. -->
+<puzzle>
+   <includeTeam>sunscour</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_Shaolin.pvr</Art>
+      <preplace name="sc-siltblade" x="3" y="2" player="0"/>
+      <preplace name="sc-kiterider" x="0" y="3" player="0"/>
+      <preplace name="sc-drummer" x="4" y="3" player="0"/>
+      <preplace name="sc-glasswright" x="2" y="4" player="0"/>
+      <preplace name="sc-whisperer" x="4" y="1" player="0"/>
+      <preplace name="sc-wyrm" x="6" y="4" player="0"/>
+      <preplace name="MediumCrystal" x="2" y="2" player="0"/>
+      <preplace name="MediumCrystal" x="7" y="3" player="1"/>
+      <preplace name="knight" x="5" y="1" player="1">
+         <equip>scroll</equip>
+      </preplace>
+      <preplace name="archer" x="6" y="1" player="1"/>
+      <preplace name="wizard" x="8" y="1" player="1"/>
+      <preplace name="cleric" x="7" y="1" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="sc-drum">2</tile>
+      <tile name="sc-sandstriders">1</tile>
+      <tile name="sc-glimmerbrew">1</tile>
+      <tile name="sc-sandstorm">1</tile>
+      <tile name="scroll">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

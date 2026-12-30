@@ -1,0 +1,39 @@
+<!-- Written by re/scripts/build_sunscour.py. -->
+<puppet>
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+   <Attachments>
+      <Attachment name='Shadow' textureName='Civ/Sunscour/Drum/Textures/SC-DrumShadow.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Ripple' textureName='Civ/Sunscour/Drum/Textures/SC-DrumRipple.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Drum' textureName='Civ/Sunscour/Drum/Textures/SC-DrumBody.png' rotation='0.0' translationX='0' translationY='34'/>
+      <Attachment name='DrumWeak' textureName='Civ/Sunscour/Drum/Textures/SC-DrumBodyWeak.png' rotation='0.0' translationX='0' translationY='34'/>
+      <Attachment name='Beater' textureName='Civ/Sunscour/Drum/Textures/SC-DrumBeater.png' rotation='0.0' translationX='0' translationY='25'/>
+      <Attachment name='Mound' textureName='Civ/Sunscour/Drum/Textures/SC-DrumMound.png' rotation='0.0' translationX='0' translationY='9'/>
+   </Attachments>
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow'/>
+   <Part type='Ripple1' bone='BoneRipple1' defaultAttachment='Ripple'/>
+   <Part type='Ripple2' bone='BoneRipple2' defaultAttachment='Ripple'/>
+   <Part type='Beater' bone='BoneBeater' defaultAttachment='Beater'/>
+   <Part type='Drum' bone='BoneDrum' defaultAttachment='Drum'>
+      <Replacement category="HealthWeak" attachment="DrumWeak"/>
+   </Part>
+   <Part type='Mound' bone='BoneMound' defaultAttachment='Mound'/>
+   <Anim type='PickedUp' name='Civ/Sunscour/Drum/Beat01'/>
+   <Anim type='Sleep' name='Civ/Sunscour/Drum/Beat01'/>
+   <Anim type='Select' name='Civ/Sunscour/Drum/Beat01'/>
+   <Anim type='Idle' name='Civ/Sunscour/Drum/Beat01'/>
+   <Anim type='IdleActive' name='Civ/Sunscour/Drum/Beat01'/>
+   <Anim type='IdleFull' name='Civ/Sunscour/Drum/Beat01'/>
+   <Anim type='IdleWeak' name='Civ/Sunscour/Drum/Beat01'/>
+   <Anim type='Deploy' name='Civ/Sunscour/Drum/Plant01'/>
+   <Anim type='Damaged' name='Civ/Sunscour/Drum/Damaged01'>
+      <Tag Time="0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+   </Anim>
+   <Anim type='KnockedOut' name='Civ/Sunscour/Drum/Break01'>
+      <Tag Time="0" Type="PlaySound" Filename="sound/JiangHu_Bamboo_Drop.mp3"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Sunscour/Drum/Gone01'/>
+   <Anim type='Death' name='Civ/Sunscour/Drum/Break01'/>
+</puppet>

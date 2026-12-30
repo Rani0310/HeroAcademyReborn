@@ -93,6 +93,7 @@ describe("readGameData", () => {
         "shaolin",
         "shardbound",
         "wildwood",
+        "sunscour",
       ],
       rackSize: 6,
       boards: 7,
@@ -104,17 +105,17 @@ describe("readGameData", () => {
       },
     });
     // Every pack's avatars, free or once for sale: 18 for each team but the
-    // Team Fortress one's, which are a pair of nines - and the Shardbound
-    // and the Wildwood, the remake's own, who have none.
+    // Team Fortress one's, which are a pair of nines - and the Shardbound,
+    // the Wildwood and the Sunscour, the remake's own, who have none.
     assert.equal(avatars.size, 108);
     for (const avatar of ["Knight_v0.jpg", "Priestess_v1.jpg", "Spy_v1.jpg"])
       assert.ok(avatars.has(avatar), avatar);
     // In no pack, though the art's there.
     assert.ok(!avatars.has("Knight_v2.jpg"));
     // The units an opening rack is forced to hold: every hero, the bamboo,
-    // the spire and the Sapling (which the deal itself leaves out), but no
-    // gear, buff or power.
-    assert.equal(units.size, 56);
+    // the spire, the Buried Drum, and the Sapling and the Wyrm (which the
+    // deal itself leaves out), but no gear, buff or power.
+    assert.equal(units.size, 63);
     for (const unit of ["knight", "tf2a-spy", "bamboo", "sb-spire", "ww-elder"])
       assert.ok(units.has(unit), unit);
     assert.ok(units.has("ww-sapling"));
@@ -122,7 +123,7 @@ describe("readGameData", () => {
       assert.ok(!units.has(other), other);
     // Every hero keeps its side in - each deck's units among them - and
     // the crystals are the victory units.
-    assert.equal(keepsPlayerInGame.size, 46);
+    assert.equal(keepsPlayerInGame.size, 51);
     for (const hero of ["knight", "wraith", "tf2a-spy", "sb-guard", "ww-elder"])
       assert.ok(keepsPlayerInGame.has(hero), hero);
     for (const other of ["potion", "MediumCrystal", "bamboo", "ww-sapling"])

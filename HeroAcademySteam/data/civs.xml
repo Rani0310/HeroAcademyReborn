@@ -255,4 +255,31 @@
       <playerCardEmblemImage>UI/WW-Symbol.png</playerCardEmblemImage>
       <teamBonusIcon>UI/WW-RaceStats_SecondGrowth-hd.png</teamBonusIcon>
    </civ>
+   <!-- And another. -->
+   <civ name="sunscour" ID="8">
+      <iconName>UI/SC-RaceIcon-hd.png</iconName>
+      <actionsPerTurn>5</actionsPerTurn>
+
+      <tileAllocation>
+         <tile name="sc-siltblade">3</tile>
+         <tile name="sc-kiterider">3</tile>
+         <tile name="sc-drummer">3</tile>
+         <tile name="sc-glasswright">3</tile>
+         <tile name="sc-whisperer">1</tile>
+         <tile name="weapon">3</tile>
+         <tile name="resistHelm">3</tile>
+         <tile name="sc-sandstriders">3</tile>
+         <tile name="sc-glimmerbrew">2</tile>
+         <tile name="sc-drum">2</tile>
+         <tile name="sc-sandstorm">2</tile>
+      </tileAllocation>
+
+      <backgroundR>215</backgroundR>
+      <backgroundG>150</backgroundG>
+      <backgroundB>70</backgroundB>
+      <largeEmblemImage>UI/SC-Emblem-hd.png</largeEmblemImage>
+      <emblemImage>UI/SC-Symbol-hd.png</emblemImage>
+      <playerCardEmblemImage>UI/SC-Symbol.png</playerCardEmblemImage>
+      <teamBonusIcon>UI/SC-RaceStats_Glint-hd.png</teamBonusIcon>
+   </civ>
 </civs>

@@ -4,7 +4,7 @@
 // three.
 
 import type { GameState, Unit } from "@heroacademy/rules";
-import { enemyUnitsOf, inAttackReach } from "@heroacademy/rules";
+import { enemyUnitsOf, inAttackReach, isCommanded } from "@heroacademy/rules";
 import { HUMAN_PLAYER } from "./config.js";
 
 /**
@@ -59,7 +59,13 @@ export function computeBlockedTargets(
   attackTargets: Unit[],
 ): Unit[] {
   const attackableIds = new Set(attackTargets.map((u) => u.id));
-  return enemyUnitsOf(game, unit.player).filter((enemy) => {
-    return !attackableIds.has(enemy.id) && inAttackReach(unit, enemy);
+  // One under the Whisperer's hold strikes for the side whose turn it is.
+  const side = isCommanded(game, unit) ? game.activePlayer : unit.player;
+  return enemyUnitsOf(game, side).filter((enemy) => {
+    return (
+      enemy.id !== unit.id &&
+      !attackableIds.has(enemy.id) &&
+      inAttackReach(unit, enemy)
+    );
   });
 }

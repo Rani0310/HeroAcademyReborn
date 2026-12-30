@@ -1727,3 +1727,58 @@ The Shardbound are hard to break when they fight side by side, and leave their e
 The Wildwood do not mind falling. Where one of them lies a Sapling grows, and what grows heals the ones still standing. Leave them alone for long enough and you will be fighting in a forest.";
 "Civ_wildwood_TeamBonusDescription" = "A Wildwood hero who is neither revived nor stomped leaves a Sapling where they fell. Saplings heal the allies next to them as your turn ends.";
 "Civ_wildwood_TeamBonusTitle" = "Second Growth";
+
+/* The Sunscour - the remake's own team */
+"Entity_sc-siltblade_DisplayName" = "Siltblade";
+"Entity_sc-siltblade_ShortHelp" = "Digs in as your turn ends: 20% more Defense, and enemies more than one square away can't attack him, until he acts or is hurt.";
+"Entity_sc-siltblade_PowerAttackDisplayName" = "Undertow";
+"Entity_sc-siltblade_ClassDisplayName" = "Fighter";
+
+"Entity_sc-kiterider_DisplayName" = "Kiterider";
+"Entity_sc-kiterider_ShortHelp" = "Strikes from range. Rides your wyrms: can trade places with one, wherever it is.";
+"Entity_sc-kiterider_PowerAttackDisplayName" = "Death from Above";
+"Entity_sc-kiterider_ClassDisplayName" = "Shooter";
+
+"Entity_sc-drummer_DisplayName" = "Drummer";
+"Entity_sc-drummer_ShortHelp" = "Heals allies and revives the fallen. Buried Drums can only be planted within 3 squares of him.";
+"Entity_sc-drummer_PowerAttackDisplayName" = "Solo";
+"Entity_sc-drummer_ClassDisplayName" = "Support";
+
+"Entity_sc-glasswright_DisplayName" = "Glasswright";
+"Entity_sc-glasswright_ShortHelp" = "Bursts of molten glass hit an area.";
+"Entity_sc-glasswright_PowerAttackDisplayName" = "Full Pour";
+"Entity_sc-glasswright_ClassDisplayName" = "Caster";
+
+"Entity_sc-whisperer_DisplayName" = "Whisperer";
+"Entity_sc-whisperer_ShortHelp" = "An enemy hero she hits is hers until your turn ends: have it move or attack once, with everything it carries, for 1 action. It attacks its own side.";
+"Entity_sc-whisperer_PowerAttackDisplayName" = "Final Word";
+"Entity_sc-whisperer_ClassDisplayName" = "Super Unit";
+
+"Entity_sc-wyrm_DisplayName" = "Wyrm";
+"Entity_sc-wyrm_ShortHelp" = "Comes up through a Buried Drum. Can't be equipped or knocked back, and leaves no body.";
+"Entity_sc-wyrm_PowerAttackDisplayName" = "Swallow";
+"Entity_sc-wyrm_ClassDisplayName" = "Beast";
+
+"Entity_sc-drum_DisplayName" = "Buried Drum";
+"Entity_sc-drum_ShortHelp" = "Goes within 3 squares of a Drummer. As your opponent's next turn ends, a Wyrm bursts out, hurting enemies around it - unless they break the drum.";
+"Entity_sc-drum_ClassDisplayName" = "Trap";
+
+"Entity_sc-sandstriders_DisplayName" = "Sandstriders";
+"Entity_sc-sandstriders_ShortHelp" = "Increases health by 10% and movement by 1.";
+"Entity_sc-sandstriders_ClassDisplayName" = "Gear: Armor";
+
+"Entity_sc-glimmerbrew_DisplayName" = "Glimmerbrew";
+"Entity_sc-glimmerbrew_ShortHelp" = "Heals an ally for 600 health and powers up their next attack by 50%.";
+"Entity_sc-glimmerbrew_ClassDisplayName" = "Consumable";
+
+"Entity_sc-sandstorm_DisplayName" = "Sandstorm";
+"Entity_sc-sandstorm_ShortHelp" = "Damages every enemy in an area and blinds them: their next attack only reaches the squares beside them.";
+"Entity_sc-sandstorm_ClassDisplayName" = "Spell";
+
+"Civ_sunscour_DisplayName" = "The Sunscour";
+"Civ_sunscour_ShortDescription" = "Mind your crystals. Mind the drums. Mind your own heroes.";
+"Civ_sunscour_LongDescription" = "Past the last well there is a desert, and past the desert there are the Sunscour: lizards, buzzards and one very patient snake, who heard the Academy was built on crystal and came to see how it tastes.
+
+The Sunscour strike crystals, their own or yours, until their eyes burn gold. They bury drums, and wait for what the drums call. And whatever you were saving your best hero for, the Whisperer has other plans.";
+"Civ_sunscour_TeamBonusDescription" = "A Sunscour hero who damages a crystal, even one of your own, deals 50% more damage with their next attack. Your own crystals take a quarter of the hit, and are never destroyed by it.";
+"Civ_sunscour_TeamBonusTitle" = "Glint";

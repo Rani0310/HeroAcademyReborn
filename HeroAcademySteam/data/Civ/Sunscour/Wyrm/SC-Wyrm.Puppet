@@ -1,0 +1,63 @@
+<!-- Written by re/scripts/build_sunscour.py. -->
+<puppet>
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+   <Attachments>
+      <Attachment name='Shadow' textureName='Civ/Sunscour/Wyrm/Textures/SC-WyrmShadow.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Head' textureName='Civ/Sunscour/Wyrm/Textures/SC-WyrmHead.png' rotation='0.0' translationX='16' translationY='22'/>
+      <Attachment name='HeadOpen' textureName='Civ/Sunscour/Wyrm/Textures/SC-WyrmHeadOpen.png' rotation='0.0' translationX='16' translationY='22'/>
+      <Attachment name='Mound' textureName='Civ/Sunscour/Wyrm/Textures/SC-WyrmMound.png' rotation='0.0' translationX='0' translationY='16'/>
+      <Attachment name='Grain' textureName='Civ/Sunscour/Wyrm/Textures/SC-WyrmGrain.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Ring0' textureName='Civ/Sunscour/Wyrm/Textures/SC-WyrmRing0.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Ring1' textureName='Civ/Sunscour/Wyrm/Textures/SC-WyrmRing1.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Ring2' textureName='Civ/Sunscour/Wyrm/Textures/SC-WyrmRing2.png' rotation='0.0' translationX='0' translationY='0'/>
+   </Attachments>
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow'/>
+   <Part type='Ring2' bone='BoneRing2' defaultAttachment='Ring2'/>
+   <Part type='Ring1' bone='BoneRing1' defaultAttachment='Ring1'/>
+   <Part type='Ring0' bone='BoneRing0' defaultAttachment='Ring0'/>
+   <Part type='Head' bone='BoneHead' defaultAttachment='Head'/>
+   <Part type='HeadOpen' bone='BoneHeadOpen' defaultAttachment='HeadOpen'/>
+   <Part type='Mound' bone='BoneMound' defaultAttachment='Mound'/>
+   <Part type='Grain0' bone='BoneGrain0' defaultAttachment='Grain'/>
+   <Part type='Grain1' bone='BoneGrain1' defaultAttachment='Grain'/>
+   <Part type='Grain2' bone='BoneGrain2' defaultAttachment='Grain'/>
+   <Part type='Grain3' bone='BoneGrain3' defaultAttachment='Grain'/>
+   <Anim type='PickedUp' name='Civ/Sunscour/Wyrm/Idle01'/>
+   <Anim type='Sleep' name='Civ/Sunscour/Wyrm/Idle01'/>
+   <Anim type='Select' name='Civ/Sunscour/Wyrm/Idle01'/>
+   <Anim type='Idle' name='Civ/Sunscour/Wyrm/Idle01'/>
+   <Anim type='IdleFull' name='Civ/Sunscour/Wyrm/Idle01'/>
+   <Anim type='Bored' name='Civ/Sunscour/Wyrm/Idle01'/>
+   <Anim type='IdleActive' name='Civ/Sunscour/Wyrm/IdleActive01'/>
+   <Anim type='Cheer' name='Civ/Sunscour/Wyrm/IdleActive01'/>
+   <Anim type='Taunt' name='Civ/Sunscour/Wyrm/IdleActive01'/>
+   <Anim type='Ability' name='Civ/Sunscour/Wyrm/IdleActive01'/>
+   <Anim type='IdleWeak' name='Civ/Sunscour/Wyrm/IdleWeak01'/>
+   <Anim type='Defeated' name='Civ/Sunscour/Wyrm/IdleWeak01'/>
+   <Anim type='Deploy' name='Civ/Sunscour/Wyrm/Rise01'>
+      <Tag Time="0.1" Type="PlaySound" Filename="sound/Orc_Thorn_Fire.mp3"/>
+   </Anim>
+   <Anim type='Move' name='Civ/Sunscour/Wyrm/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DWF_Teleport_Core.mp3"/>
+   </Anim>
+   <Anim type='Attack' name='Civ/Sunscour/Wyrm/Bite01'>
+      <Tag Time="0.44" Type="Attack"/>
+      <Tag Time="0.3" Type="PlaySound" Filename="sound/Orc_Thorn_Fire.mp3"/>
+   </Anim>
+   <Anim type='AttackBig' name='Civ/Sunscour/Wyrm/BiteBig01'>
+      <Tag Time="0.9" Type="Attack"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DWF_Teleport_Core.mp3"/>
+      <Tag Time="0.55" Type="PlaySound" Filename="sound/Orc_Thorn_Fire.mp3"/>
+   </Anim>
+   <Anim type='Damaged' name='Civ/Sunscour/Wyrm/Damaged01'>
+      <Tag Time="0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+   </Anim>
+   <Anim type='KnockedOut' name='Civ/Sunscour/Wyrm/Sink01'>
+      <Tag Time="0" Type="PlaySound" Filename="sound/Orc_Thorn_Fire.mp3"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Sunscour/Wyrm/Gone01'/>
+   <Anim type='Death' name='Civ/Sunscour/Wyrm/Gone01'/>
+</puppet>

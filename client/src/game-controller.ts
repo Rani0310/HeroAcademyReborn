@@ -1,4 +1,5 @@
 import type {
+  Hatched,
   ActiveBuff,
   BuffSpec,
   GameState,
@@ -40,6 +41,8 @@ import {
   growthOf,
   regrow,
   sprout,
+  hatch,
+  isCommanded,
   attachBuff,
   equipGear,
   applyStartingHealth,
@@ -893,6 +896,30 @@ const LEAF_SWIRL_SOUNDS = [
   "sound/JiangHu_Bamboo_Pickup.mp3",
   "sound/JiangHu_Bamboo_Drop.mp3",
 ];
+/**
+ * The Sunscour's, the remake's own too (re/scripts/build_sunscour.py): what a
+ * wyrm comes up through, over the squares it hurts; and what a Kiterider
+ * trading places with one goes in, with its two sounds.
+ */
+const ERUPT_EFFECT = "Civ/Sunscour/Effects/Erupt";
+const SAND_SWIRL_EFFECT = "Civ/Sunscour/Effects/SandSwirl";
+const SAND_SWIRL_SOUNDS = [
+  "sound/Civ_Ninja_Deploy_SmokeBomb_Vanish.mp3",
+  "sound/DWF_Teleport_Core.mp3",
+];
+/** How far into a turn's end the drums go off, and how long after that the wyrm's through and its hits land, in seconds. */
+const ERUPT_SECONDS = 0.4;
+const ERUPT_HIT_SECONDS = 0.45;
+/** What a swap with one of a side's own (`<OnlyType>`) goes in, and its two sounds, by the type swapped with: the Foxglove's Sapling, the Kiterider's wyrm. */
+const SWAP_LOOKS: Readonly<
+  Record<string, { effect: string; sounds: readonly string[] }>
+> = {
+  "ww-sapling": { effect: LEAF_SWIRL_EFFECT, sounds: LEAF_SWIRL_SOUNDS },
+  "sc-wyrm": { effect: SAND_SWIRL_EFFECT, sounds: SAND_SWIRL_SOUNDS },
+};
+/** The look of a swap with `onlyType`, or null for a ninja's, which can be with anyone and goes in smoke. */
+const swapLook = (onlyType: string | null | undefined) =>
+  onlyType ? (SWAP_LOOKS[onlyType] ?? SWAP_LOOKS["ww-sapling"]!) : null;
 /** How far into a turn's end the Wildwood's healing shows, and then its Saplings come up, in seconds: once the bodies they grow from are fading. */
 const REGROWTH_SECONDS = 0.1;
 const SPROUT_SECONDS = 0.35;
@@ -2498,6 +2525,7 @@ export class GameController {
       this.#database.get(typeName)?.sprouts?.typeName,
       this.#powerups.get(typeName)?.sprouts,
       ...this.#buffsLeftBy(typeName).map((buff) => buff.sprouts?.typeName),
+      this.#database.get(typeName)?.hatches?.typeName,
     ].filter((grown): grown is string => !!grown);
   }
 
@@ -2534,9 +2562,8 @@ export class GameController {
         item?.selectSound,
         item?.pickUpSound,
         item?.deploySound,
-        ...(this.#database.get(typeName)?.allyAbility?.onlyType
-          ? LEAF_SWIRL_SOUNDS
-          : []),
+        ...(swapLook(this.#database.get(typeName)?.allyAbility?.onlyType)
+          ?.sounds ?? []),
       ]) {
         if (sound) names.add(sound);
       }
@@ -2583,9 +2610,11 @@ export class GameController {
       ) {
         directPaths.add(SPROUT_EFFECT);
       }
-      if (this.#database.get(typeName)?.allyAbility?.onlyType) {
-        directPaths.add(LEAF_SWIRL_EFFECT);
-      }
+      const swap = swapLook(
+        this.#database.get(typeName)?.allyAbility?.onlyType,
+      );
+      if (swap) directPaths.add(swap.effect);
+      if (this.#database.get(typeName)?.hatches) directPaths.add(ERUPT_EFFECT);
       if (this.#database.get(typeName)?.apForStomp) {
         directPaths.add(AP_STOMP_EFFECT);
         directPaths.add(AP_REGEN_EFFECT);
@@ -3146,7 +3175,7 @@ export class GameController {
     return names;
   }
 
-  /** What tile `typeName` leaves on a unit when it acts: what its hits attach, what its heals attach, and what its heal leaves on an ally it links to (the TF2 medic's ubercharge). */
+  /** What tile `typeName` leaves on a unit when it acts: what its hits attach, what its heals attach, what its heal leaves on an ally it links to (the TF2 medic's ubercharge), and what it gives itself, by striking a crystal (the Sunscour's Glint) or as its turn ends. */
   #buffsLeftBy(typeName: string): BuffSpec[] {
     const stats = this.#database.get(typeName);
     const linked = stats?.heal?.linkedFullHealthAttach;
@@ -3155,6 +3184,8 @@ export class GameController {
       ...(stats?.heal?.attachOnHeal ?? []),
       ...(this.#powerups.get(typeName)?.attack.attachOnHit ?? []),
       ...(linked ? [linked] : []),
+      ...(stats?.glint ? [stats.glint] : []),
+      ...(stats?.autoAttach ? [stats.autoAttach] : []),
     ];
   }
 
@@ -4683,7 +4714,7 @@ export class GameController {
       return held != null && !this.#database.get(held)?.notSelectable;
     }
     const unit = unitAt(this.game, x, y);
-    if (unit?.player !== this.#me) return false;
+    if (!unit || !this.#mine(unit)) return false;
     const stats = this.#database.get(unit.typeName);
     return !stats?.notSelectable && !stats?.selectableOnlyOnTileRack;
   }
@@ -5748,6 +5779,17 @@ export class GameController {
     const crouched = new Set(
       this.game.units.filter((u) => this.#crouched(u)).map((u) => u.id),
     );
+    // The drums that went off at it, worked out the same way: their hits and
+    // their wyrms, those the board it sent has.
+    const erupted = hatch(ahead, ahead.activePlayer).flatMap((h) => {
+      const unit = end.units.find(
+        (u) =>
+          u.typeName === h.unit.typeName &&
+          u.x === h.drum.x &&
+          u.y === h.drum.y,
+      );
+      return unit ? [{ ...h, unit: { ...h.unit, id: unit.id } }] : [];
+    });
     this.loadBoard(end);
     this.#showRegrowth(
       regrown.flatMap(({ ev, at }) => {
@@ -5768,6 +5810,7 @@ export class GameController {
     for (const unit of this.game.units) {
       if (this.#crouched(unit) && !crouched.has(unit.id)) this.#kneel(unit);
     }
+    this.#showHatched(erupted);
     // A finished game's ending waited for this (endMatch).
     if (this.#matchEnding) this.game.gameOver = this.#matchEnding;
   }
@@ -6685,7 +6728,7 @@ export class GameController {
     const allyTarget = this.allyAbilityTargets.find((u) => u === clickedUnit);
 
     if (!selected) {
-      if (clickedUnit?.player === this.#me) this.#select(clickedUnit);
+      if (clickedUnit && this.#mine(clickedUnit)) this.#select(clickedUnit);
     } else if (clickedUnit === selected) {
       this.#deselect();
     } else if (target) {
@@ -6696,12 +6739,17 @@ export class GameController {
       this.#allyAbility(selected, allyTarget);
     } else if (this.moveRange.has(`${x},${y}`)) {
       this.#move(selected, x, y);
-    } else if (clickedUnit?.player === this.#me) {
+    } else if (clickedUnit && this.#mine(clickedUnit)) {
       this.#select(clickedUnit);
     } else {
       this.#deselect();
     }
     this.#refresh();
+  }
+
+  /** Whether the player can pick `unit` up: one of theirs, or one of the opponent's under their Whisperer's hold (rules' isCommanded). */
+  #mine(unit: Unit): boolean {
+    return unit.player === this.#me || isCommanded(this.game, unit);
   }
 
   /**
@@ -6785,6 +6833,9 @@ export class GameController {
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
     this.#growAtTurnEnd();
+    // There's no other player here to end a turn of theirs, so this
+    // player's own drums go off as if they had.
+    this.#showHatched(hatch(this.game, 1 - this.game.activePlayer));
     refillCharges(this.game, this.game.activePlayer);
     this.#crouch();
     dropEndOfTurnBuffs(this.game);
@@ -6823,6 +6874,36 @@ export class GameController {
       sprout(this.game, expired).map((s) => s.unit),
       SPROUT_SECONDS,
     );
+    this.#showHatched(hatch(this.game, activePlayer));
+  }
+
+  /**
+   * Each drum that went off as the turn ended (rules' hatch): it shakes
+   * apart as the ground opens over the squares it hits, its wyrm comes up
+   * out of it, and whoever's around takes the blow as it's through.
+   */
+  #showHatched(hatched: readonly Hatched[]): void {
+    for (const { unit, drum, cast, died } of hatched) {
+      const through = ERUPT_SECONDS + ERUPT_HIT_SECONDS;
+      this.#fadeExpired([drum], ERUPT_SECONDS);
+      this.#raisedAppearMs.set(unit.id, this.#animMs + ERUPT_SECONDS * 1000);
+      this.#playAnim(unit, "Deploy", undefined, ERUPT_SECONDS);
+      void this.#loadAndPushCastEffect(
+        ERUPT_EFFECT,
+        unit.x,
+        unit.y,
+        ERUPT_SECONDS,
+        "front",
+        true,
+      );
+      this.#playEventReactions(cast.events, () => through, {
+        died,
+        flinchOf: this.#flinches(cast.hits, drum.stats.damageType, false),
+      });
+      this.ui.log(
+        `A ${unit.typeName} comes up at (${unit.x},${unit.y}), hitting ${cast.hits.length}.`,
+      );
+    }
   }
 
   /** Each of `bodies`, already off the board, plays its Death clip from where it lies, `delaySeconds` from now, while it fades out (#fadingBodies). */
@@ -7266,6 +7347,7 @@ export class GameController {
       !!stats?.deploysOntoBodies,
       !!stats?.deploysOnBoard,
       stats?.deploysOntoType,
+      stats?.deploysNear,
     );
   }
 
@@ -7868,12 +7950,16 @@ export class GameController {
     this.blockedTargets = canAttack
       ? computeBlockedTargets(this.game, unit, this.attackTargets)
       : [];
-    this.healTargets = this.#canAfford("Heal")
-      ? computeHealTargets(this.game, unit)
-      : [];
-    this.allyAbilityTargets = this.#canAfford("AllyAbility")
-      ? computeAllyAbilityTargets(this.game, unit)
-      : [];
+    // A held unit moves or strikes for the player, and that's all.
+    const commanded = isCommanded(this.game, unit);
+    this.healTargets =
+      this.#canAfford("Heal") && !commanded
+        ? computeHealTargets(this.game, unit)
+        : [];
+    this.allyAbilityTargets =
+      this.#canAfford("AllyAbility") && !commanded
+        ? computeAllyAbilityTargets(this.game, unit)
+        : [];
   }
 
   /** Whether there's AP left for one `action` - its settings.xml actionCosts entry, 1 when it has none (the same default every AP spend here uses). */
@@ -7979,6 +8065,13 @@ export class GameController {
   /** The acting player's snipers crouch (rules' attachTurnEndBuffs), each kneeling once the last action is done (#kneel). */
   #crouch(): void {
     for (const unit of attachTurnEndBuffs(this.game, this.game.activePlayer)) {
+      // Only the sniper has another look to go down into: a Siltblade digs
+      // in where it stands, its buff's aura over it.
+      if (!this.#crouched(unit)) {
+        this.ui.log(`${unit.typeName} digs in.`);
+        this.#playAnim(unit, "Ability");
+        continue;
+      }
       this.ui.log(`${unit.typeName} crouches.`);
       this.#kneel(unit);
     }
@@ -9037,13 +9130,13 @@ export class GameController {
         schedule: unitId === caster.id ? timeline.caster : timeline.ally,
       });
     }
-    // The remake's own Foxglove goes in leaves, not smoke.
-    const leafy = !!caster.stats.allyAbility!.onlyType;
+    // The remake's own go in leaves or sand, not smoke.
+    const look = swapLook(caster.stats.allyAbility!.onlyType);
     for (const puff of timeline.smoke) {
       const tile = puff.tile === "caster" ? casterTile : targetTile;
-      if (leafy) {
+      if (look) {
         void this.#loadAndPushCastEffect(
-          LEAF_SWIRL_EFFECT,
+          look.effect,
           tile.x,
           tile.y,
           puff.at,
@@ -9056,7 +9149,7 @@ export class GameController {
     }
     timeline.sounds.forEach((cue, i) => {
       this.#scheduledSounds.push({
-        filename: leafy ? LEAF_SWIRL_SOUNDS[i] : cue.filename,
+        filename: look?.sounds[i] ?? cue.filename,
         atMs: startMs + cue.at * 1000,
       });
     });

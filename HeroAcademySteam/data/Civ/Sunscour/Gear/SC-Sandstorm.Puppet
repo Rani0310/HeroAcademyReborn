@@ -1,0 +1,14 @@
+<!-- Written by re/scripts/build_sunscour.py. -->
+<puppet>
+   <SizeX>30</SizeX>
+   <SizeY>40</SizeY>
+   <CornerOffsetX>-5</CornerOffsetX>
+   <CornerOffsetY>-40</CornerOffsetY>
+   <Attachments>
+      <Attachment name='Sandstorm' textureName='Civ/Sunscour/Gear/Textures/SC-Sandstorm.png' rotation='0.0' translationX='0' translationY='8'/>
+   </Attachments>
+   <Part type='Sandstorm' bone='BoneGear' defaultAttachment='Sandstorm'/>
+   <Anim type='Idle' name='Gear/Gear01'/>
+   <Anim type='IdleFull' name='Gear/Gear01'/>
+   <Anim type='IdleWeak' name='Gear/Gear01'/>
+</puppet>

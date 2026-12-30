@@ -312,5 +312,10 @@ export function consumeBuffs(unit: Unit, ...triggers: BuffConsume[]): string[] {
  * (0x450d25), which only takes the crouch (see combat.ts pushedOut).
  */
 export function consumeMoveBuffs(unit: Unit): string[] {
-  return consumeBuffs(unit, "onMove", "onActionMoveOrDamage");
+  const used = consumeBuffs(unit, "onMove", "onActionMoveOrDamage");
+  // The Whisperer's hold goes too: a unit it moves has done its one thing
+  // (see sands.ts). Nobody wears one on their own side's turn.
+  const held = unit.buffs.filter((b) => b.spec.commands);
+  unit.buffs = unit.buffs.filter((b) => !b.spec.commands);
+  return [...used, ...held.map((b) => b.spec.name)];
 }

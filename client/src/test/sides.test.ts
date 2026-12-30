@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { deepEqual, equal } from "node:assert/strict";
 
 import { createUnit } from "@heroacademy/rules";
-import type { GameState, Unit, UnitStats } from "@heroacademy/rules";
+import type { BuffSpec, GameState, Unit, UnitStats } from "@heroacademy/rules";
 import {
   computeBlockedTargets,
   teamFacing,
@@ -119,4 +119,16 @@ test("computeBlockedTargets: nothing is blocked when every enemy in range can be
   const knight = createUnit("knight", stats(), 0, 2, 2);
   const enemy = createUnit("knight", stats(), 1, 3, 2);
   deepEqual(computeBlockedTargets(game([knight, enemy]), knight, [enemy]), []);
+});
+
+test("computeBlockedTargets: for a unit under the Whisperer's hold, its own side are the enemies, and it isn't one itself", () => {
+  const archer = createUnit("archer", stats(0, 3), 1, 0, 0);
+  archer.buffs.push({
+    spec: { name: "hold", commands: true, effects: [] } as unknown as BuffSpec,
+    sourceUnitId: 0,
+  });
+  const friend = createUnit("knight", stats(), 1, 2, 0);
+  const holder = createUnit("knight", stats(), 0, 1, 0);
+  const state = { ...game([archer, friend, holder]), activePlayer: 0 };
+  deepEqual(computeBlockedTargets(state, archer, []), [friend]);
 });
