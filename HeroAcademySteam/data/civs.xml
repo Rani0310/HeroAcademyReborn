@@ -228,4 +228,31 @@
       <playerCardEmblemImage>UI/SB-Symbol.png</playerCardEmblemImage>
       <teamBonusIcon>UI/SB-RaceStats_Resonance-hd.png</teamBonusIcon>
    </civ>
+   <!-- Another of the remake's own. -->
+   <civ name="wildwood" ID="7">
+      <iconName>UI/WW-RaceIcon-hd.png</iconName>
+      <actionsPerTurn>5</actionsPerTurn>
+
+      <tileAllocation>
+         <tile name="ww-thornhart">3</tile>
+         <tile name="ww-foxglove">3</tile>
+         <tile name="ww-sporecap">3</tile>
+         <tile name="ww-petalmender">3</tile>
+         <tile name="ww-elder">1</tile>
+         <tile name="weapon">3</tile>
+         <tile name="resistHelm">3</tile>
+         <tile name="ww-mosscloak">3</tile>
+         <tile name="ww-honey">2</tile>
+         <tile name="ww-sapling">2</tile>
+         <tile name="ww-wildgrowth">2</tile>
+      </tileAllocation>
+
+      <backgroundR>120</backgroundR>
+      <backgroundG>165</backgroundG>
+      <backgroundB>70</backgroundB>
+      <largeEmblemImage>UI/WW-Emblem-hd.png</largeEmblemImage>
+      <emblemImage>UI/WW-Symbol-hd.png</emblemImage>
+      <playerCardEmblemImage>UI/WW-Symbol.png</playerCardEmblemImage>
+      <teamBonusIcon>UI/WW-RaceStats_SecondGrowth-hd.png</teamBonusIcon>
+   </civ>
 </civs>

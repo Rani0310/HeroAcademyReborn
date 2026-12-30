@@ -1,0 +1,42 @@
+<!-- Written by re/scripts/build_wildwood.py. -->
+<puppet>
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+   <Attachments>
+      <Attachment name='SporeLight' textureName='Civ/Wildwood/Effects/Textures/WW-SporeLight.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Spore2' textureName='Civ/Wildwood/Effects/Textures/WW-Spore2.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Spore1' textureName='Civ/Wildwood/Effects/Textures/WW-Spore1.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Spore0' textureName='Civ/Wildwood/Effects/Textures/WW-Spore0.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Mote' textureName='Civ/Wildwood/Effects/Textures/WW-Mote.png' rotation='0.0' translationX='0' translationY='0'/>
+   </Attachments>
+   <Part type='Bit1' bone='Bone1' defaultAttachment='SporeLight'/>
+   <Part type='Bit2' bone='Bone2' defaultAttachment='Spore2'/>
+   <Part type='Bit3' bone='Bone3' defaultAttachment='Spore1'/>
+   <Part type='Bit4' bone='Bone4' defaultAttachment='Spore0'/>
+   <Part type='Bit5' bone='Bone5' defaultAttachment='Spore2'/>
+   <Part type='Bit6' bone='Bone6' defaultAttachment='Spore0'/>
+   <Part type='Bit7' bone='Bone7' defaultAttachment='Spore1'/>
+   <Part type='Bit8' bone='Bone8' defaultAttachment='Spore2'/>
+   <Part type='Bit9' bone='Bone9' defaultAttachment='Spore1'/>
+   <Part type='Bit10' bone='Bone10' defaultAttachment='Spore0'/>
+   <Part type='Bit11' bone='Bone11' defaultAttachment='Spore2'/>
+   <Part type='Bit12' bone='Bone12' defaultAttachment='Mote'/>
+   <Part type='Bit13' bone='Bone13' defaultAttachment='Mote'/>
+   <Part type='Bit14' bone='Bone14' defaultAttachment='Mote'/>
+   <Part type='Bit15' bone='Bone15' defaultAttachment='Mote'/>
+   <Part type='Bit16' bone='Bone16' defaultAttachment='Mote'/>
+   <Part type='Bit17' bone='Bone17' defaultAttachment='Mote'/>
+   <Part type='Bit18' bone='Bone18' defaultAttachment='Mote'/>
+   <Part type='Bit19' bone='Bone19' defaultAttachment='Mote'/>
+   <Part type='Bit20' bone='Bone20' defaultAttachment='Mote'/>
+   <Part type='Bit21' bone='Bone21' defaultAttachment='Mote'/>
+   <Part type='Bit22' bone='Bone22' defaultAttachment='Mote'/>
+   <Part type='Bit23' bone='Bone23' defaultAttachment='Mote'/>
+   <Part type='Bit24' bone='Bone24' defaultAttachment='Mote'/>
+   <Part type='Bit25' bone='Bone25' defaultAttachment='Mote'/>
+   <Part type='Bit26' bone='Bone26' defaultAttachment='Mote'/>
+   <Part type='Bit27' bone='Bone27' defaultAttachment='Mote'/>
+   <Anim type='Play' name='Civ/Wildwood/Effects/SporesBig'/>
+</puppet>

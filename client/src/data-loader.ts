@@ -13,6 +13,7 @@ import type {
   BuffEffect,
   BuffConsume,
   BuffStatKey,
+  SproutSpec,
 } from "@heroacademy/rules";
 import {
   fetchXML,
@@ -133,15 +134,36 @@ export async function loadDatabase(
       comboCapable: hasChild(entityEl, "ComboCapable"),
       autoAttach: parseAutoAttach(entityEl, buffs),
       resonance: resonanceOf(entityEl),
+      // Filled in below too.
+      sprouts: null,
+      regrowth: childInt(entityEl, "Regrowth", 0),
+      deploysOntoType: childText(entityEl, "DeployOnto"),
     });
   }
   for (const entityEl of children(doc.documentElement, "entity")) {
+    const name = requiredAttr(entityEl, "name");
+    byName.get(name)!.sprouts = sproutSpec(entityEl, byName);
+    // A buff's, `<Sprouts>` in its `<BuffInfo>`: loadBuffs had no units to
+    // look it up in.
+    const info = entityEl.querySelector(":scope > BuffInfo");
+    const buff = buffs.get(name);
+    if (info && buff) buff.sprouts = sproutSpec(info, byName);
     const raiseEl = entityEl.querySelector(":scope > RaiseDead");
     if (!raiseEl) continue;
     const stats = byName.get(requiredAttr(entityEl, "name"))!;
     stats.raiseDead = raiseDeadSpec(raiseEl, byName);
   }
   return byName;
+}
+
+/** The type a `<Sprouts>` in `el` names, with its stats - what grows from a body (rules' SproutSpec) - or null without one. */
+function sproutSpec(
+  el: Element,
+  byName: Map<string, UnitStats>,
+): SproutSpec | null {
+  const typeName = childText(el, "Sprouts");
+  const stats = byName.get(typeName ?? "");
+  return typeName && stats ? { typeName, stats } : null;
 }
 
 /** The `strength` of an entity's `<Resonance>`, 1 when the tag leaves it out, or 0 without the tag (see rules' UnitStats.resonance). */
@@ -276,24 +298,25 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     onePerCaster: info ? hasChild(info, "OnePerCaster") : false,
     diesWithCaster: info ? hasChild(info, "DiesWithCaster") : false,
     overrideEquippable: hasChild(entityEl, "OverrideEquippableFlag"),
+    // Filled in by loadDatabase, once every unit is in.
+    sprouts: null,
   };
 }
 
 /**
  * A unit's own `<BuffInfo Range="n">` - its aura (the paladin's Defiance):
  * the same buff fields an item's has, plus how far it reaches (`Range`,
- * 0 when left out, as the original's BuffInfo starts - 0x48fb43). Null for
+ * 0 when left out, as the original's BuffInfo starts - 0x48fb43), and
+ * whether the unit gets it too (`IncludesSelf`, the remake's own). Null for
  * an entity without one.
  */
-function parseUnitAura(
-  entityEl: Element,
-  name: string,
-): { spec: BuffSpec; range: number } | null {
+function parseUnitAura(entityEl: Element, name: string): UnitStats["aura"] {
   const info = entityEl.querySelector(":scope > BuffInfo");
   if (!info) return null;
   return {
     spec: parseBuffSpec(entityEl, name),
     range: attrInt(info, "Range", 0),
+    includesSelf: attrBool(info, "IncludesSelf", false),
   };
 }
 
@@ -307,6 +330,7 @@ const STAT_BY_TARGET: Record<string, BuffStatKey> = {
   UnmodifiedPower: "unmodifiedPower",
   AttackRange: "attackRange",
   RangedSpikes: "rangedSpikes",
+  Regrowth: "regrowth",
 };
 
 /** An `<Effect>`'s `relativity`: how it bends its stat. */
@@ -449,6 +473,7 @@ function parseAllyAbility(entityEl: Element): AllyAbilitySpec | null {
   return {
     swapWithAlly: hasChild(el, "SwapWithAlly"),
     rangeModifier: childInt(el, "RangeModifier", 0),
+    onlyType: childText(el, "OnlyType"),
   };
 }
 
@@ -670,6 +695,7 @@ export async function loadPowerups(
           .querySelector(":scope > CanRevive")
           ?.hasAttribute("RespawnRevive") ?? false,
       vaporize: hasChild(entityEl, "Vaporize"),
+      sprouts: childText(entityEl, "Sprouts"),
       // The very one loadBuffs made of this entity: a buff is the same
       // object wherever it came from (a unit's attack, the dock), so a
       // saved board's buffs, kept by name, are looked up as themselves.

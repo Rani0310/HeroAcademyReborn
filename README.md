@@ -173,8 +173,8 @@ compiled into `HeroAcademy.exe` (`RT_GROUP_CURSOR` 113, 32x32, hotspot at
 the fingertip, top-left). `re/scripts/extract_cursor.py` pulls it out into
 `HeroAcademySteam/data/Extracted/Cursor.png`. `data/Extracted/` is the
 one folder under the Steam extraction holding files that didn't ship.
-Everything else there is exactly as it came, but for the Shardbound's
-files (below), and the folder's own
+Everything else there is exactly as it came, but for the Shardbound's and
+the Wildwood's files (below), and the folder's own
 `README.md` lists what each file was derived from.
 
 The original only shows it on its splash screen and popups; its main
@@ -211,6 +211,43 @@ To try them: `sandbox.html?id=sandbox-shardbound`,
 `sandbox.html?id=sandbox-attacks-shardbound`,
 `heal-sandbox.html?id=sandbox-heal-shardbound` and
 `deck-sandbox.html?civ=shardbound`.
+
+### The Wildwood
+
+The Wildwood are the remake's own eighth team: a forest that fights back.
+They're in the same data files as the Shardbound - `civs.xml` (`wildwood`),
+`database.xml` (the `ww-` entities), `settings.xml` (four auras) and the
+English `Localizable.strings` - each under a comment saying so.
+
+Their team bonus is Second Growth: a Wildwood hero left lying, neither
+revived nor stomped, leaves a Sapling where it fell when its body's time
+runs out. A Sapling is a blocker (300 HP) that heals its side's units on
+the eight squares around it for 100 as that side's turn ends; more than one
+adds up. The rules are in `rules/src/growth.ts`, and the tags they read are
+the remake's own, not the original's:
+
+- `<Sprouts>`: what a body grows into. On a unit, its own body; in a
+  `<BuffInfo>`, any enemy that falls with the buff on (the Sporecap's
+  spores); on a power, every body in the blast (Wild Growth);
+- `<Regrowth>`: the HP a unit gives its neighbours as its turn ends. As a
+  buff's stat, what its wearer gets back;
+- `<DeployOnto>`: a unit that can also be deployed onto one named type of
+  its own side (the Elder Oak, out of a Sapling);
+- `<OnlyType>`: an ally ability that works on one named type (Foxglove, who
+  trades places with a Sapling anywhere on the board);
+- `IncludesSelf`: an aura its own unit has too (Thornhart's Spikes).
+
+Their art is made by `re/scripts/build_wildwood.py` (needs Pillow and
+numpy), into `data/Civ/Wildwood/` and `data/UI/WW-*`. The heroes are put
+together from the shipped teams' parts, repainted and added to; the
+Sapling, the auras and the spells are drawn from nothing with
+`re/scripts/ink.py`. Change the script and rerun it rather than editing the
+pictures.
+
+To try them: `sandbox.html?id=sandbox-wildwood`,
+`sandbox.html?id=sandbox-attacks-wildwood`,
+`heal-sandbox.html?id=sandbox-heal-wildwood` and
+`deck-sandbox.html?civ=wildwood`.
 
 ## Screens
 

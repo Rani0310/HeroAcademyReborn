@@ -32,7 +32,8 @@ export function allyAbilityRange(unit: Unit): number {
  * side's units other than itself, standing (the ninja's
  * `<RequiredTargetState>DeployedToGameBoard`, which a knocked-out unit
  * isn't), within `allyAbilityRange` (Manhattan distance, as FUN_0044e6e0
- * measures it), and - for a swap - not `cantTeleportWith`.
+ * measures it), and - for a swap - not `cantTeleportWith`. The Wildwood's
+ * Foxglove only reaches one type of them, `onlyType`.
  *
  * An ability that doesn't swap has no effect this engine models, so like a
  * heal that would do nothing (see computeHealTargets) it's never offered.
@@ -50,6 +51,7 @@ export function computeAllyAbilityTargets(
       ally.player === unit.player &&
       !ally.knockedOut &&
       !ally.stats.cantTeleportWith &&
+      (!ability.onlyType || ally.typeName === ability.onlyType) &&
       manhattanDistance(unit, ally) <= range,
   );
 }

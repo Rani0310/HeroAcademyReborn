@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Attack demo - not a real puzzle. See sandbox.html ("Wildwood
+     attacks"). Every attacking unit in the wildwood deck (civs.xml), player
+     0, each with an enemy knight in range, and a second one beside it where
+     its attack hits an area: for the Sporecap and the Elder Oak. The dock is
+     all scrolls (Power x3, enough for every unit's big attack threshold). -->
+<puzzle>
+   <includeTeam>wildwood</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_Shaolin.pvr</Art>
+      <preplace name="ww-thornhart" x="1" y="4" player="0"/>
+      <preplace name="knight" x="2" y="4" player="1"/>
+      <preplace name="ww-foxglove" x="5" y="4" player="0"/>
+      <preplace name="knight" x="8" y="4" player="1"/>
+      <preplace name="ww-sporecap" x="1" y="2" player="0"/>
+      <preplace name="knight" x="3" y="2" player="1"/>
+      <preplace name="knight" x="4" y="2" player="1"/>
+      <preplace name="ww-petalmender" x="6" y="2" player="0"/>
+      <preplace name="knight" x="8" y="2" player="1"/>
+      <preplace name="ww-elder" x="2" y="0" player="0"/>
+      <preplace name="knight" x="3" y="0" player="1"/>
+      <preplace name="knight" x="4" y="0" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="scroll">6</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

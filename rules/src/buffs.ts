@@ -95,23 +95,8 @@ export function effectiveStat(
     value = Math.trunc(applyStatEffects(value, spec, stat));
   }
 
-  // Then every ally aura reaching it, in board order: each living unit on
-  // its side but itself whose own <BuffInfo Range> covers it - the
-  // paladin's Defiance. The original's Power/Defense/Resist getters run
-  // this step (FUN_00447b90) right after the unit's own buffs.
-  for (const source of state.units) {
-    const aura = source.stats.aura;
-    if (
-      !aura ||
-      source.id === unit.id ||
-      source.player !== unit.player ||
-      source.knockedOut ||
-      Math.max(Math.abs(source.x - unit.x), Math.abs(source.y - unit.y)) >
-        aura.range
-    ) {
-      continue;
-    }
-    value = Math.trunc(applyStatEffects(value, aura.spec, stat));
+  for (const spec of aurasOn(state, unit)) {
+    value = Math.trunc(applyStatEffects(value, spec, stat));
   }
 
   if (stat !== "power") {
@@ -125,6 +110,32 @@ export function effectiveStat(
     value += unit.stats.attack.repeatedAttackBonus * run.count;
   }
   return Math.max(0, roundToFive(value));
+}
+
+/**
+ * The aura of every ally that reaches `unit`, in board order: each standing
+ * unit of its side whose own `<BuffInfo Range>` covers it - and its own, if
+ * that `includesSelf` (the Wildwood's Thornhart). The original's Power/
+ * Defense/Resist getters run this step for the paladin's Defiance
+ * (FUN_00447b90) right after the unit's own buffs.
+ */
+export function aurasOn(state: GameState, unit: Unit): BuffSpec[] {
+  const specs: BuffSpec[] = [];
+  for (const source of state.units) {
+    const aura = source.stats.aura;
+    if (
+      !aura ||
+      (source.id === unit.id && !aura.includesSelf) ||
+      source.player !== unit.player ||
+      source.knockedOut ||
+      Math.max(Math.abs(source.x - unit.x), Math.abs(source.y - unit.y)) >
+        aura.range
+    ) {
+      continue;
+    }
+    specs.push(aura.spec);
+  }
+  return specs;
 }
 
 /** The Defense and Resist each resonating neighbour is worth, in percent. */

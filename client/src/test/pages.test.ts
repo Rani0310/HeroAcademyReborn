@@ -215,7 +215,7 @@ test("the team picker's art, and every team's emblem civs.xml names, are files s
   const emblems = [...civs.matchAll(/<largeEmblemImage>([^<]+)</g)].map(
     ([, path]) => `HeroAcademySteam/data/${path!}`,
   );
-  equal(emblems.length, 7);
+  equal(emblems.length, 8);
   for (const file of [
     ...emblems,
     "HeroAcademySteam/data/UI/Random-Emblem-hd.png",
@@ -314,7 +314,7 @@ test("every games-list row art games.ts can pick has its rule in index.html's st
   const symbols = [...civs.matchAll(/<emblemImage>([^<]+)</g)].map(
     ([, path]) => `HeroAcademySteam/data/${path!}`,
   );
-  equal(symbols.length, 7);
+  equal(symbols.length, 8);
   for (const file of [
     ...symbols,
     UNKNOWN_SYMBOL,

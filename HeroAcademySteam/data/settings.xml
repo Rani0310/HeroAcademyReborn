@@ -252,4 +252,25 @@
       <ZOrder>-10</ZOrder>
       <OffsetY>0</OffsetY>
    </Aura>
+   <!-- And for the Wildwood. -->
+   <Aura type="Briar">
+      <Effect>Civ/Wildwood/Effects/Briar</Effect>
+      <ZOrder>-10</ZOrder>
+      <OffsetY>0</OffsetY>
+   </Aura>
+   <Aura type="SporeDebuff">
+      <Effect>Civ/Wildwood/Effects/SporeDebuff</Effect>
+      <ZOrder>1000</ZOrder>
+      <OffsetY>0</OffsetY>
+   </Aura>
+   <Aura type="Barkskin">
+      <Effect>Civ/Wildwood/Effects/Barkskin</Effect>
+      <ZOrder>100</ZOrder>
+      <OffsetY>0</OffsetY>
+   </Aura>
+   <Aura type="WildHoney">
+      <Effect>Civ/Wildwood/Effects/Honey</Effect>
+      <ZOrder>100</ZOrder>
+      <OffsetY>0</OffsetY>
+   </Aura>
 </settings>

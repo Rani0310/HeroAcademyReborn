@@ -184,3 +184,18 @@ test("applyAllyAbilityResult: skips a unit that isn't in the state", () => {
   });
   deepEqual({ x: knight.x, y: knight.y }, { x: 0, y: 0 });
 });
+
+test("onlyType: the Wildwood's Foxglove trades places with a Sapling and nobody else", () => {
+  const fox = createUnit(
+    "fox",
+    unitStats({ allyAbility: allyAbilitySpec({ onlyType: "sapling" }) }),
+    0,
+    0,
+    0,
+  );
+  const sapling = createUnit("sapling", unitStats(), 0, 8, 4);
+  const knight = createUnit("knight", unitStats(), 0, 1, 0);
+  const theirs = createUnit("sapling", unitStats(), 1, 4, 4);
+  const state = gameState([fox, sapling, knight, theirs]);
+  deepEqual(computeAllyAbilityTargets(state, fox), [sapling]);
+});

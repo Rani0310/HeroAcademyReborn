@@ -315,6 +315,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCaster: false,
     diesWithCaster: false,
     overrideEquippable: false,
+    sprouts: null,
   });
   deepEqual(buffs.get("poison"), {
     name: "poison",
@@ -335,6 +336,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCaster: false,
     diesWithCaster: false,
     overrideEquippable: false,
+    sprouts: null,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -348,6 +350,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCaster: false,
     diesWithCaster: false,
     overrideEquippable: false,
+    sprouts: null,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -486,6 +489,43 @@ test("the Shardbound's own: <Resonance>, a reach that's raised or cut to a cap, 
   equal(db.get("resonator")!.resonance, 2);
   equal(db.get("guard")!.resonance, 1);
   equal(db.get("plain")!.resonance, 0);
+});
+
+test("the Wildwood's own: <Sprouts> on a unit, a buff and a power, <Regrowth> as a unit's and as a stat, <DeployOnto>, <OnlyType> and an aura's IncludesSelf", async () => {
+  restore = mockFetch({
+    "db.xml": `<database>
+      <entity name="hero"><Sprouts>sapling</Sprouts><BuffInfo Range="1" IncludesSelf="true"/></entity>
+      <entity name="lost"><Sprouts>nosuchthing</Sprouts></entity>
+      <entity name="oak"><DeployOnto>sapling</DeployOnto></entity>
+      <entity name="fox"><AllyAbility><SwapWithAlly/><OnlyType>sapling</OnlyType></AllyAbility></entity>
+      <entity name="sapling"><Hitpoints>300</Hitpoints><Regrowth>100</Regrowth></entity>
+      <entity name="spores"><Type>buff</Type><BuffInfo><Sprouts>sapling</Sprouts></BuffInfo></entity>
+      <entity name="cloak"><Type>gear</Type><BuffInfo>
+        <Effect type="modifyStat" target="Regrowth" relativity="absolute">100</Effect>
+      </BuffInfo></entity>
+      <entity name="growth"><Type>power</Type><Sprouts>sapling</Sprouts></entity>
+      <entity name="blast"><Type>power</Type></entity>
+    </database>`,
+  });
+  const buffs = await loadBuffs("db.xml");
+  const db = await loadDatabase("db.xml", buffs);
+  const grown = { typeName: "sapling", stats: db.get("sapling")! };
+  deepEqual(db.get("hero")!.sprouts, grown);
+  equal(db.get("lost")!.sprouts, null, "no type of that name");
+  equal(db.get("oak")!.sprouts, null);
+  deepEqual(buffs.get("spores")!.sprouts, grown);
+  equal(buffs.get("cloak")!.sprouts, null);
+  deepEqual(buffs.get("cloak")!.effects, [
+    { kind: "modifyStat", stat: "regrowth", mode: "add", value: 100 },
+  ]);
+  deepEqual([grown.stats.regrowth, db.get("hero")!.regrowth], [100, 0]);
+  equal(db.get("oak")!.deploysOntoType, "sapling");
+  equal(db.get("hero")!.deploysOntoType, null);
+  equal(db.get("fox")!.allyAbility!.onlyType, "sapling");
+  equal(db.get("hero")!.aura!.includesSelf, true);
+  const powerups = await loadPowerups("db.xml", buffs);
+  equal(powerups.get("growth")!.sprouts, "sapling");
+  equal(powerups.get("blast")!.sprouts, null);
 });
 
 test("the TF2 sniper's crouch: <AutoAttach> gives its unit the buff itself, at its own turn's end only, and <UpgradesPuppet/> marks the buff that changes its look", async () => {
@@ -641,10 +681,12 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   deepEqual(db.get("ninjalike")!.allyAbility, {
     swapWithAlly: true,
     rangeModifier: 100,
+    onlyType: null,
   });
   deepEqual(db.get("bareability")!.allyAbility, {
     swapWithAlly: false,
     rangeModifier: 0,
+    onlyType: null,
   });
   // A hero keeps its player in the game; a crystal doesn't.
   equal(db.get("ninjalike")!.keepsPlayerInGame, true);
@@ -678,8 +720,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       onePerCaster: false,
       diesWithCaster: false,
       overrideEquippable: false,
+      sprouts: null,
     },
     range: 1,
+    includesSelf: false,
   });
   equal(db.get("spylike")!.aura!.range, 0);
   // The cloak in a unit's own <BuffInfo>, and the pyro's tag to see past
@@ -906,6 +950,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     onePerCaster: false,
     diesWithCaster: false,
     overrideEquippable: false,
+    sprouts: null,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some

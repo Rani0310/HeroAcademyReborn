@@ -1677,3 +1677,53 @@ With a wide variety of heroes and flexible advanced weaponry, they have an answe
 The Shardbound are hard to break when they fight side by side, and leave their enemies slow, short-sighted and exactly where they want them.";
 "Civ_shardbound_TeamBonusDescription" = "Shardbound units gain 10% Defense and Resist for each Shardbound ally or friendly crystal next to them, up to 30%.";
 "Civ_shardbound_TeamBonusTitle" = "Resonance";
+
+/* The Wildwood - the remake's own team */
+"Entity_ww-thornhart_DisplayName" = "Thornhart";
+"Entity_ww-thornhart_ShortHelp" = "A coat of briar covers him and the allies next to him: 25% of the damage they take goes back to the attacker.";
+"Entity_ww-thornhart_PowerAttackDisplayName" = "Buck Wild";
+"Entity_ww-thornhart_ClassDisplayName" = "Fighter";
+
+"Entity_ww-foxglove_DisplayName" = "Foxglove";
+"Entity_ww-foxglove_ShortHelp" = "Strikes from range. Can trade places with any of your Saplings, wherever it stands.";
+"Entity_ww-foxglove_PowerAttackDisplayName" = "Wildfire";
+"Entity_ww-foxglove_ClassDisplayName" = "Shooter";
+
+"Entity_ww-sporecap_DisplayName" = "Sporecap";
+"Entity_ww-sporecap_ShortHelp" = "Bursts of spores hit an area and cling to everyone in it: an enemy that falls with them on grows a Sapling for you.";
+"Entity_ww-sporecap_PowerAttackDisplayName" = "Fruiting Season";
+"Entity_ww-sporecap_ClassDisplayName" = "Caster";
+
+"Entity_ww-petalmender_DisplayName" = "Petalmender";
+"Entity_ww-petalmender_ShortHelp" = "Heals allies, revives the fallen, and leaves bark over whoever she heals: 20% Defense and Resist until they are next hurt.";
+"Entity_ww-petalmender_PowerAttackDisplayName" = "Full Bloom";
+"Entity_ww-petalmender_ClassDisplayName" = "Support";
+
+"Entity_ww-elder_DisplayName" = "Elder Oak";
+"Entity_ww-elder_ShortHelp" = "Hits an area, and heals the allies next to him for 100 as your turn ends. Can be deployed onto any of your Saplings. Can't be knocked back.";
+"Entity_ww-elder_PowerAttackDisplayName" = "Timber";
+"Entity_ww-elder_ClassDisplayName" = "Super Unit";
+
+"Entity_ww-sapling_DisplayName" = "Sapling";
+"Entity_ww-sapling_ShortHelp" = "Heals each ally next to it for 100 as your turn ends. It doesn't block a deploy tile it stands on.";
+"Entity_ww-sapling_ClassDisplayName" = "Blocker";
+
+"Entity_ww-mosscloak_DisplayName" = "Moss Cloak";
+"Entity_ww-mosscloak_ShortHelp" = "Increases health by 10%, and heals its wearer for 100 as your turn ends.";
+"Entity_ww-mosscloak_ClassDisplayName" = "Gear: Armor";
+
+"Entity_ww-honey_DisplayName" = "Wild Honey";
+"Entity_ww-honey_ShortHelp" = "Heals an ally for 800 health, then for 200 more as each of your turns ends, until they are next hurt.";
+"Entity_ww-honey_ClassDisplayName" = "Consumable";
+
+"Entity_ww-wildgrowth_DisplayName" = "Wild Growth";
+"Entity_ww-wildgrowth_ShortHelp" = "Damages every enemy in an area, then turns every fallen hero in it, from either side, into a Sapling of yours.";
+"Entity_ww-wildgrowth_ClassDisplayName" = "Spell";
+
+"Civ_wildwood_DisplayName" = "The Wildwood";
+"Civ_wildwood_ShortDescription" = "Lose a hero, gain a tree. Outgrow whatever is left.";
+"Civ_wildwood_LongDescription" = "The forest behind the Academy put up with a great deal: stray fireballs, lost arrows, orcs. One morning it stood up and walked in through the front gate.
+
+The Wildwood do not mind falling. Where one of them lies a Sapling grows, and what grows heals the ones still standing. Leave them alone for long enough and you will be fighting in a forest.";
+"Civ_wildwood_TeamBonusDescription" = "A Wildwood hero who is neither revived nor stomped leaves a Sapling where they fell. Saplings heal the allies next to them as your turn ends.";
+"Civ_wildwood_TeamBonusTitle" = "Second Growth";

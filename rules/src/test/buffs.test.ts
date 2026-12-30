@@ -3,6 +3,7 @@ import { equal, deepEqual } from "node:assert/strict";
 
 import {
   effectiveStat,
+  aurasOn,
   barrierCharges,
   consumeBuffs,
   consumeMoveBuffs,
@@ -395,6 +396,7 @@ const DEFIANCE = {
     ],
   }),
   range: 1,
+  includesSelf: false,
 };
 const paladin = (x: number, y: number, player = 0) =>
   createUnit("paladin", unitStats({ aura: DEFIANCE }), player, x, y);
@@ -456,6 +458,7 @@ test("effectiveStat: an aura applies after the unit's own buffs", () => {
       effects: [{ kind: "modifyStat", stat: "power", mode: "add", value: 10 }],
     }),
     range: 1,
+    includesSelf: false,
   };
   const source = createUnit("s", unitStats({ aura: plus10 }), 0, 0, 0);
   const unit = createUnit("u", unitStats({ power: 100 }), 0, 1, 0);
@@ -541,6 +544,18 @@ test("attachTurnEndBuffs: every standing sniper of the player's crouches, once, 
     [1, 1, 0, 0, 0],
   );
   deepEqual(attachTurnEndBuffs(state, 0), [], "a second go adds none");
+});
+
+test("aurasOn: an aura that includesSelf reaches its own unit, any other only the allies round it", () => {
+  const briar = { ...DEFIANCE, includesSelf: true };
+  const stag = createUnit("stag", unitStats({ aura: briar }), 0, 4, 2);
+  const beside = ally(5, 3);
+  const far = ally(6, 2);
+  const state = gameState([stag, beside, far, paladin(3, 2)]);
+  deepEqual(aurasOn(state, stag), [briar.spec, DEFIANCE.spec]);
+  deepEqual(aurasOn(state, beside), [briar.spec]);
+  deepEqual(aurasOn(state, far), []);
+  deepEqual(aurasOn(state, state.units[3]), [briar.spec]);
 });
 
 // --- Resonance (the Shardbound's team bonus, the remake's own) --------------

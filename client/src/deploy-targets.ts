@@ -91,7 +91,10 @@ function canEquip(
  * `onBoard` - the bamboo's `<DeployInfo DisallowDeployZone="">GameBoard`,
  * the only unit deployed that way - the zone tiles give way to every
  * tile on the board nobody's standing on (but a phantom) and that's in
- * neither side's deploy zone (0x445848-0x445895).
+ * neither side's deploy zone (0x445848-0x445895). With `ontoType` - the
+ * Wildwood's Elder Oak and its Sapling, the remake's own - also every tile
+ * where a unit of `player`'s of that type stands, but in the other side's
+ * zone.
  */
 export function unitDeployTiles(
   game: GameState,
@@ -99,6 +102,7 @@ export function unitDeployTiles(
   deployZone: readonly { x: number; y: number; player: number }[],
   ontoBodies: boolean,
   onBoard = false,
+  ontoType: string | null = null,
 ): Set<string> {
   const tiles = new Set<string>();
   const standing = (x: number, y: number) =>
@@ -121,14 +125,17 @@ export function unitDeployTiles(
       if (!standing(tile.x, tile.y)) tiles.add(`${tile.x},${tile.y}`);
     }
   }
+  const inTheirZone = ({ x, y }: Unit) =>
+    deployZone.some((t) => t.player !== player && t.x === x && t.y === y);
+  for (const unit of game.units) {
+    if (unit.typeName !== ontoType || unit.player !== player) continue;
+    if (!inTheirZone(unit)) tiles.add(`${unit.x},${unit.y}`);
+  }
   if (!ontoBodies) return tiles;
   for (const body of game.units) {
     if (!body.knockedOut || body.stats.victoryUnit) continue;
     if (standing(body.x, body.y)) continue;
-    const theirZone = deployZone.some(
-      (t) => t.player !== player && t.x === body.x && t.y === body.y,
-    );
-    if (!theirZone) tiles.add(`${body.x},${body.y}`);
+    if (!inTheirZone(body)) tiles.add(`${body.x},${body.y}`);
   }
   return tiles;
 }

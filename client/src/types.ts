@@ -99,6 +99,8 @@ export interface PowerupInfo {
   respawn: boolean;
   /** `<Vaporize/>`: a power whose blast stomps every body lying in it (rules' AreaCastSpec.vaporize) - the Council's inferno, "destroys knocked-out units". */
   vaporize: boolean;
+  /** `<Sprouts>`: the type of unit a power grows for its caster from every fallen hero in its blast (rules' AreaCastSpec.sprouts) - the Wildwood's Wild Growth, the remake's own. Null for any other. */
+  sprouts: string | null;
   /** The `<BuffInfo>` to equip onto the target unit - gear/buff only, null for a "power". */
   buff: BuffSpec | null;
   power: number;

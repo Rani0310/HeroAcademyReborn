@@ -1,4 +1,10 @@
-import type { GridPos, BuffSpec, ChainSpec, BonusRange } from "./types.js";
+import type {
+  GridPos,
+  BuffSpec,
+  ChainSpec,
+  BonusRange,
+  SproutSpec,
+} from "./types.js";
 import type { GameState, Unit, ActiveBuff } from "./state.js";
 import {
   inBounds,
@@ -19,12 +25,15 @@ import {
 } from "./queries.js";
 import {
   effectiveStat,
+  aurasOn,
   barrierCharges,
   attachBuff,
   crystalDamageBonus,
   unmodifiedPower,
 } from "./buffs.js";
 import { stompAt, bloodrageFor, apForStomp } from "./stomp.js";
+import type { Sprouted } from "./growth.js";
+import { sproutAt } from "./growth.js";
 import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 
 // The combat pipeline: turns one "unit A attacks unit B" intent into a
@@ -63,8 +72,8 @@ export type GameEvent =
       amount: number;
       hpBefore: number;
       hpAfter: number;
-      /** `leech` - the attacker's own drain; `heal` - a healer's target; `binding` - the healer's cut of a heal it cast (paladin); `transfer` - an ally's share of a power's damage (Soul Harvest, see TransferToAllies). */
-      source: "leech" | "heal" | "binding" | "transfer";
+      /** `leech` - the attacker's own drain; `heal` - a healer's target; `binding` - the healer's cut of a heal it cast (paladin); `transfer` - an ally's share of a power's damage (Soul Harvest, see TransferToAllies); `regrowth` - what a Wildwood turn's end gives back (see growth.ts). */
+      source: "leech" | "heal" | "binding" | "transfer" | "regrowth";
     }
   /** A knocked-out unit stood back up at `hpAfter` (a revive). */
   | { type: "revive"; unitId: number; hpAfter: number }
@@ -80,6 +89,8 @@ export type GameEvent =
   | { type: "stomp"; unitId: number }
   /** `unitId` was raised where the stomped body `bodyId` lay - see AttackResult.raised. */
   | { type: "raise"; unitId: number; bodyId: number }
+  /** `unitId` grew where the body `bodyId` lay - the Wildwood's Sapling, see growth.ts. */
+  | { type: "sprout"; unitId: number; bodyId: number }
   /**
    * A unit whose type `<DiesOnKnockOut/>` (the phantom, the bamboo) was
    * just knocked out, and so left the board for good on the spot, leaving no
@@ -250,6 +261,13 @@ export interface AreaCastSpec {
   /** `<Vaporize/>` on the caster type (see UnitStats.vaporize): every body in the blast is stomped. */
   vaporize?: boolean;
   /**
+   * `<Sprouts>` on the power, only the Wildwood's Wild Growth (the remake's
+   * own): every body in the blast, either side's but a crystal's, is
+   * stomped, and so is whoever the blast knocks out - and each leaves one of
+   * these on its square for the caster's side.
+   */
+  sprouts?: SproutSpec | null;
+  /**
    * For a power with `<CanRevive RespawnRevive="">` (the TF2 respawn
    * token, type `+0x198 & 4` and `+0x19d & 8`, 0x490175-0x4901a6): it
    * sends the caster's units in its blast back to the dock instead of
@@ -314,8 +332,8 @@ export interface AreaCastResult {
   /**
    * The units the cast stomps off the board for good (see stomp.ts): the
    * bodies a `vaporize` cast finds in its blast (or an `autoStomp` cast on
-   * its impact square), then those an `autoStomp` cast knocks out. Empty
-   * for every dock power.
+   * its impact square), then those an `autoStomp` cast knocks out. A
+   * `sprouts` cast (Wild Growth) stomps both, either side's.
    */
   stomped: number[];
   /** The Bloodrage those stomps set off, the caster's side stomping (see stomp.ts bloodrageFor). */
@@ -325,6 +343,8 @@ export interface AreaCastResult {
   respawned: Respawn[];
   /** The bodies a push moved (see sweepAside): knocked out before the cast, so no hit carries their square. */
   pushedBodies: { unitId: number; to: GridPos }[];
+  /** What a `sprouts` cast grew where the ones it `stomped` lay. Empty for every other cast. */
+  sprouted: Sprouted[];
 }
 
 /**
@@ -1069,6 +1089,7 @@ function resolveHits(
         spikesFraction(
           { buffs: buffsAfter(unit.buffs, removedHere, attachedHere) },
           !!striker && manhattanDistance(striker, unit) > 1,
+          aurasOn(state, unit),
         ) * taken,
       );
     }
@@ -1853,6 +1874,17 @@ export function resolveAreaCast(
       (cast.vaporize ||
         (cast.autoStomp && u.x === impact.x && u.y === impact.y)),
   );
+  const { sprouts } = cast;
+  if (sprouts) {
+    bodies.push(
+      ...state.units.filter(
+        (u) =>
+          u.knockedOut &&
+          !u.stats.victoryUnit &&
+          withinBlast(u, impact, radius, box, cast.aoeUsesGridDistance),
+      ),
+    );
+  }
 
   const resolved = resolveHits(state, targets, {
     power: cast.power,
@@ -1881,10 +1913,15 @@ export function resolveAreaCast(
   const knockedOut = targets
     .map((t) => t.unit)
     .filter((u) => hits.find((h) => h.unitId === u.id)!.knockedOut);
-  const autoStomped = cast.autoStomp
-    ? knockedOut.filter((u) => !u.stats.diesOnKnockOut)
-    : [];
+  const autoStomped = knockedOut.filter(
+    (u) =>
+      !u.stats.diesOnKnockOut &&
+      (cast.autoStomp || (sprouts && !u.stats.victoryUnit)),
+  );
   const stomped = [...bodies, ...autoStomped];
+  const sprouted = sprouts
+    ? stomped.map((body) => sproutAt(body, sprouts, cast.casterPlayer))
+    : [];
   const events: GameEvent[] = [
     ...bodies.map((u): GameEvent => ({ type: "stomp", unitId: u.id })),
     ...resolved.events.flatMap((e): GameEvent[] =>
@@ -1893,6 +1930,9 @@ export function resolveAreaCast(
         : [e],
     ),
   ];
+  for (const { unit, bodyId } of sprouted) {
+    events.push({ type: "sprout", unitId: unit.id, bodyId });
+  }
   // The stomps set off Bloodrage with the caster's side as the stomper
   // (FUN_0044f810), on teammates still standing once the cast is over.
   const down = new Set(knockedOut.map((u) => u.id));
@@ -1981,6 +2021,7 @@ export function resolveAreaCast(
     events,
     respawned: [],
     pushedBodies,
+    sprouted,
   };
 }
 
@@ -2040,6 +2081,7 @@ function respawnCast(
     events: [],
     respawned,
     pushedBodies: [],
+    sprouted: [],
   };
 }
 
@@ -2250,6 +2292,8 @@ export function applyAreaCastResult(
   for (const body of state.units.filter((u) => result.stomped.includes(u.id))) {
     stompAt(state, body.x, body.y);
   }
+  // A copy, so applying the plan again grows them afresh.
+  for (const { unit } of result.sprouted) state.units.push({ ...unit });
   for (const { unitId, spec, sourceUnitId } of result.enraged) {
     attachBuff(
       state.units.find((u) => u.id === unitId)!,

@@ -17,6 +17,7 @@ import {
 } from "./ally-ability.js";
 import { stompUnder } from "./stomp.js";
 import { positionsOf, sendTrains } from "./train.js";
+import { regrow, sprout } from "./growth.js";
 import {
   attachTurnEndBuffs,
   consumeMoveBuffs,
@@ -85,9 +86,10 @@ export function applyMove(state: GameState, move: Move): GameState {
 /**
  * `applyMove` plus the flat list of what happened (damage, knockback,
  * leech, KOs, heals, revives, teleports, stomps, the Bloodrage a stomp sets
- * off, the trains it sends - see train.ts). `events` is empty for
- * `endTurn`, and for a `move` unless it stomps someone, uses up a buff or
- * sends a train.
+ * off, the trains it sends - see train.ts), and the Wildwood's healing and
+ * growing if it ended the turn (see growAtTurnEnd). `events` is empty for
+ * any other `endTurn`, and for a `move` unless it stomps someone, uses up a
+ * buff or sends a train.
  * The client's
  * animation layer and the puzzle engine's triggers consume this instead
  * of diffing states; AI search can ignore it and call `applyMove`.
@@ -162,7 +164,7 @@ export function applyMoveVerbose(
   }
 
   if (next.ap <= 0) {
-    expireBodies(next, next.activePlayer);
+    events = [...events, ...growAtTurnEnd(next, next.activePlayer)];
     refillCharges(next, next.activePlayer);
     attachTurnEndBuffs(next, next.activePlayer);
     dropEndOfTurnBuffs(next);
@@ -173,6 +175,26 @@ export function applyMoveVerbose(
   }
 
   return { state: next, events };
+}
+
+/**
+ * What a turn's end does to `player`'s side before anything else, mutating
+ * `state`, and its events: the Wildwood's healing (growth.ts regrow), then
+ * the bodies whose time is up go (expireBodies), and what grows on their
+ * squares (growth.ts sprout) - which is too late to heal anyone until that
+ * side's next turn end.
+ */
+function growAtTurnEnd(state: GameState, player: number): GameEvent[] {
+  const healed = regrow(state, player);
+  const grown = sprout(state, expireBodies(state, player));
+  return [
+    ...healed,
+    ...grown.map(({ unit, bodyId }): GameEvent => ({
+      type: "sprout",
+      unitId: unit.id,
+      bodyId,
+    })),
+  ];
 }
 
 /**

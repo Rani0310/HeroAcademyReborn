@@ -1,4 +1,4 @@
-import type { GridPos } from "./types.js";
+import type { BuffSpec, GridPos } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import type { Hit } from "./combat.js";
 import {
@@ -401,14 +401,17 @@ export function mitigate(
  *
  * `ranged` is for a hit from more than one square away, which its
  * RangedSpikes (the Prism Plate's 50) send back as well. The original only
- * has that stat on `blastPlate`, a piece of gear no team has.
+ * has that stat on `blastPlate`, a piece of gear no team has. `auras` are
+ * the allies' that reach it (buffs.ts aurasOn): only the Wildwood's
+ * Thornhart, the remake's own, has one with Spikes.
  */
 export function spikesFraction(
   unit: Pick<Unit, "buffs">,
   ranged = false,
+  auras: readonly BuffSpec[] = [],
 ): number {
   let spikes = 0;
-  for (const { spec } of unit.buffs) {
+  for (const spec of [...unit.buffs.map((b) => b.spec), ...auras]) {
     spikes = Math.trunc(applyStatEffects(spikes, spec, "spikes"));
     if (ranged) {
       spikes = Math.trunc(applyStatEffects(spikes, spec, "rangedSpikes"));

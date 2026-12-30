@@ -114,6 +114,9 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     comboCapable: false,
     autoAttach: null,
     resonance: 0,
+    sprouts: null,
+    regrowth: 0,
+    deploysOntoType: null,
     attack: {
       knockback: 0,
       leechPct: 0,
@@ -159,6 +162,7 @@ const buff = (name: string): BuffSpec => ({
   onePerCaster: false,
   diesWithCaster: false,
   overrideEquippable: false,
+  sprouts: null,
 });
 /** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
 const UBER: BuffSpec = {
@@ -232,6 +236,19 @@ const PHANTOM = stats({
   hitpoints: 100,
   diesOnKnockOut: true,
   canBeDeployedTo: true,
+});
+
+/** The Wildwood's Sapling: it heals its side's neighbours as their turn ends, and an Elder Oak grows out of it. */
+const SAPLING = stats({
+  name: "sapling",
+  hitpoints: 300,
+  moveRange: 0,
+  regrowth: 100,
+  inanimate: true,
+  diesOnKnockOut: true,
+  canBeDeployedTo: true,
+  notHealable: true,
+  notEquippable: true,
 });
 
 /** A healer whose heal links it to an ally at full health instead, leaving UBER on it while the link lasts - the TF2 medic. */
@@ -434,12 +451,54 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   // A Shardbound unit: it resonates with its own kind beside it.
   ["shard", stats({ name: "shard", resonance: 1 })],
+  // The Wildwood: what grows from their bodies, one whose body does, the
+  // one that grows out of a Sapling, the one that trades places with one,
+  // and one whose hit leaves spores.
+  ["sapling", SAPLING],
+  [
+    "sprouter",
+    stats({
+      name: "sprouter",
+      sprouts: { typeName: "sapling", stats: SAPLING },
+    }),
+  ],
+  ["oak", stats({ name: "oak", deploysOntoType: "sapling" })],
+  [
+    "vixen",
+    stats({
+      name: "vixen",
+      allyAbility: {
+        swapWithAlly: true,
+        rangeModifier: 100,
+        onlyType: "sapling",
+      },
+    }),
+  ],
+  [
+    "sporer",
+    stats({
+      name: "sporer",
+      attack: {
+        ...stats().attack,
+        attachOnHit: [
+          {
+            ...buff("spores"),
+            sprouts: { typeName: "sapling", stats: SAPLING },
+          },
+        ],
+      },
+    }),
+  ],
   // Her Defiance reaches the squares around her.
   [
     "paladin",
     stats({
       name: "paladin",
-      aura: { spec: { ...buff("paladin"), aura: "Defiance" }, range: 1 },
+      aura: {
+        spec: { ...buff("paladin"), aura: "Defiance" },
+        range: 1,
+        includesSelf: false,
+      },
     }),
   ],
   [
@@ -891,6 +950,7 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     deployCost: 1,
     respawn: false,
     vaporize: false,
+    sprouts: null,
     buff: null,
     power: 0,
     aoeRadius: 0,
@@ -1084,6 +1144,19 @@ const POWERUPS = new Map<string, PowerupInfo>([
       damageType: "magic",
       deploySound: "sound/Inferno.mp3",
       vaporize: true,
+    }),
+  ],
+  // The Wildwood's Wild Growth: what lies in its blast grows into Saplings.
+  [
+    "overgrowth",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 200,
+      aoeRadius: 1,
+      damageType: "magic",
+      sprouts: "sapling",
     }),
   ],
   // database.xml's dragon: 600 at the square aimed at and the three before
@@ -2394,7 +2467,7 @@ beforeEach(() => {
       }
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
-      if (/\/test\/(necromancer|stabber)\.Puppet$/.test(url)) {
+      if (/\/test\/(necromancer|stabber|sapling)\.Puppet$/.test(url)) {
         return NECRO_XML;
       }
       if (/\/test\/(chieftain|puller|reckless)\.Puppet$/.test(url)) {
@@ -2423,6 +2496,14 @@ beforeEach(() => {
       if (url.endsWith("/Effects/WraithSpawn01.Puppet")) {
         return fxXml("wraithSpawn");
       }
+      if (url.endsWith("/Civ/Wildwood/Effects/Sprout.Puppet")) {
+        return fxXml("sprout").replace("test/body.png", "test/sprout.png");
+      }
+      if (url.endsWith("/Civ/Wildwood/Effects/LeafSwirl.Puppet")) {
+        return fxXml("leafSwirl").replace("test/body.png", "test/leaves.png");
+      }
+      if (url.endsWith("/test/oak.Puppet")) return wraithXml(1);
+      if (url.endsWith("/test/sprouter.Puppet")) return CHAMPION_XML;
       if (url.endsWith("/Effects/Teleport01.Puppet")) {
         return fxXml("teleport");
       }
@@ -3033,6 +3114,7 @@ test("a hit that changes no health shows no health bar", async () => {
       onePerCaster: false,
       diesWithCaster: false,
       overrideEquippable: false,
+      sprouts: null,
     },
     sourceUnitId: orc.id,
   });
@@ -7134,6 +7216,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       onePerCaster: false,
       diesWithCaster: false,
       overrideEquippable: false,
+      sprouts: null,
     },
     sourceUnitId: orc.id,
   });
@@ -17288,4 +17371,245 @@ test("played back, the sniper kneels where the sender's did: as the turn ends if
   };
   deepEqual(await watch(1), { kneltDuring: false, knelt: 1 });
   deepEqual(await watch(5), { kneltDuring: true, knelt: 1 });
+});
+
+// --- the Wildwood -----------------------------------------------------------
+
+const WILD_ART = {
+  ...PUPPET_ART,
+  ...CROSS_ART,
+  "test/sprout.png": { w: 10, h: 10 },
+  "test/leaves.png": { w: 10, h: 10 },
+  "wraith/w1.png": { w: 10, h: 10 },
+};
+const WILD_PUPPETS = ["sprouter", "sapling", "oak", "vixen", "knight"];
+/** The effects `frame` draws: each one's picture, tile and scale. */
+const effectsIn = (frame: RenderState) =>
+  frame.castEffects.map((e) => [pictureOf(e.pose), e.x, e.y, e.scale]);
+/** A Wildwood hero's body at 4,4, and a Sapling at 5,1 with a hurt knight either side of it - one the enemy's - and one too far off. */
+const GROVE = [
+  placed("sprouter", 4, 4, 0, { knockedOut: true }),
+  placed("target", 6, 4, 0, { knockedOut: true }),
+  placed("sapling", 5, 1),
+  placed("knight", 4, 1, 0, { healthFraction: 0.5 }),
+  placed("knight", 6, 1, 1, { healthFraction: 0.5 }),
+  placed("knight", 1, 1, 0, { healthFraction: 0.5 }),
+  // Another hero's, with someone standing on it: nothing grows there.
+  placed("sprouter", 8, 3, 0, { knockedOut: true }),
+  placed("archer", 8, 3),
+];
+const grove = (over: Partial<PuzzleData> = {}, preplace = GROVE) =>
+  board(preplace, {}, over, [], WILD_ART, WILD_PUPPETS);
+const typeAt = (game: GameController, x: number, y: number) =>
+  game.game.units.find((u) => u.x === x && u.y === y)?.typeName;
+const hpOn = (game: GameController, x: number, y: number) =>
+  game.game.units.find((u) => u.x === x && u.y === y)!.hp;
+
+test("as a turn ends, a Sapling heals its side's neighbours, stretching as it does, with a plus-signed number for each", async () => {
+  const { game, log, unit, clip, advance } = await grove();
+  game.endTurn();
+  deepEqual(
+    [hpOn(game, 4, 1), hpOn(game, 6, 1), hpOn(game, 1, 1)],
+    [600, 500, 500],
+  );
+  ok(log.includes("knight grows back 100 HP."));
+  equal(crossesOn(advance(90), 4, 1), 0, "a moment in");
+  ok(crossesOn(advance(20), 4, 1) > 0);
+  equal(clip(unit("sapling")), "Ability");
+});
+
+test("as a turn ends, a Wildwood body fades and a Sapling of its side comes up where it lay; anyone else's just goes", async () => {
+  const { game, log, unit, clip, advance } = await grove();
+  const body = unit("sprouter");
+  game.endTurn();
+  equal(game.game.units.includes(body), false);
+  const grown = game.game.units.find((u) => u.x === 4 && u.y === 4)!;
+  deepEqual([grown.typeName, grown.player, grown.hp], ["sapling", 0, 300]);
+  equal(typeAt(game, 6, 4), undefined);
+  ok(log.includes("A sapling grows at (4,4)."));
+  await settle();
+  let frame = advance(340);
+  ok(frame.units.includes(body) && opacityIn(frame, body) < 1, "fading");
+  equal(opacityIn(frame, grown), 0, "not up yet");
+  deepEqual(effectsIn(frame), []);
+  frame = advance(20); // 0.36s
+  equal(opacityIn(frame, grown), 1);
+  equal(clip(grown), "Deploy");
+  deepEqual(effectsIn(frame), [["sprout-hd.png", 4, 4, 1]]);
+});
+
+/** What the Wildwood's turn's end does to the watcher's board after the replay, once `tamper` has been at the board that was sent. */
+async function groveReplay(tamper: (board: SavedBoard) => void = () => {}) {
+  const turn = await crouchTurn(GROVE, (game) => {
+    game.handleTileClick(1, 1);
+    game.handleTileClick(1, 2);
+  });
+  tamper(turn.board);
+  const b = await awayBoard(GROVE, {}, WILD_PUPPETS, WILD_ART);
+  b.game.prepareReplay(turn);
+  b.game.startReplay();
+  for (let i = 0; i < 100 && b.game.replaying; i++) b.advance(50);
+  equal(b.game.replaying, false);
+  await settle();
+  return b;
+}
+
+test("played back, the turn's end heals and grows on the watcher's board as it did on the sender's", async () => {
+  const { game, log, clip, advance } = await groveReplay();
+  deepEqual([hpOn(game, 4, 1), typeAt(game, 4, 4)], [600, "sapling"]);
+  const grown = game.game.units.find((u) => u.x === 4 && u.y === 4)!;
+  equal(log.filter((line) => line === "knight grows back 100 HP.").length, 1);
+  ok(crossesOn(advance(110), 4, 1) > 0);
+  const frame = advance(250);
+  deepEqual(effectsIn(frame), [["sprout-hd.png", 4, 4, 1]]);
+  equal(clip(grown), "Deploy");
+});
+
+test("played back, a heal or a Sapling the board that was sent doesn't have isn't shown", async () => {
+  const { log, advance } = await groveReplay((sent) => {
+    sent.units = sent.units.filter((u) => u.x !== 4 || u.y !== 4);
+    sent.units.find((u) => u.x === 4 && u.y === 1)!.hp = 450;
+  });
+  equal(log.includes("knight grows back 100 HP."), false);
+  equal(log.includes("A sapling grows at (4,4)."), false);
+  deepEqual(effectsIn(advance(360)), []);
+});
+
+test("Wild Growth: every hero lying in its blast, either side's, and any it fells, becomes a Sapling of the caster's, coming up as the hit lands", async () => {
+  const { game, log, unit, advance } = await grove({ hand: ["overgrowth"] }, [
+    placed("sprouter", 4, 2, 0, { knockedOut: true }),
+    placed("target", 5, 1, 1, { knockedOut: true }),
+    placed("orc", 5, 2, 1, { healthFraction: 0.1 }),
+    placed("mage", 5, 3, 1),
+    placed("knight", 0, 0),
+    placed("orc", 8, 4, 1),
+  ]);
+  const [body, felled] = [unit("target"), unit("orc")];
+  game.handleHandClick(0);
+  game.handleTileClick(5, 2);
+  deepEqual(
+    game.game.units
+      .filter((u) => u.typeName === "sapling")
+      .map((u) => [u.x, u.y, u.player])
+      .sort(),
+    [
+      [4, 2, 0],
+      [5, 1, 0],
+      [5, 2, 0],
+    ],
+  );
+  equal(hpOn(game, 5, 3), 800, "one it doesn't fell is only hurt");
+  equal(game.game.koCount, 3, "the two that began down, and the orc");
+  await settle();
+  /** How many Saplings can be seen. */
+  const up = () =>
+    frame.units.filter(
+      (u) => u.typeName === "sapling" && opacityIn(frame, u) === 1,
+    ).length;
+  let frame = advance(1040); // the hit at 0.7s, the Saplings 0.35s on
+  equal(up(), 0);
+  deepEqual(effectsIn(frame), []);
+  ok(opacityIn(frame, body) < 1, "the body's fading");
+  ok(frame.units.includes(felled), "and the orc's fall is still showing");
+  frame = advance(20);
+  equal(up(), 3);
+  equal(effectsIn(frame).length, 3);
+  equal(heard("sound/KO_Player_Stomp.mp3"), false, "nothing's stomped");
+  equal(log.filter((line) => line.startsWith("A sapling grows")).length, 3);
+
+  game.undo();
+  equal(typeAt(game, 5, 1), "target");
+  equal(game.game.units.filter((u) => u.typeName === "sapling").length, 0);
+});
+
+test("an Elder Oak grows out of its own Sapling anywhere on the board, marked with the ability reticle: its Birth clip, a bigger burst of leaves, and no stomp", async () => {
+  const { game, log, frames, unit, clip, advance } = await grove({
+    hand: ["oak", "knight"],
+    deployZone: ZONE,
+  });
+  const host = unit("sapling");
+  game.handleHandClick(0);
+  ok(game.deployTargets.has("5,1"));
+  deepEqual(frames.at(-1)!.bodyDeployTargets, [host]);
+  game.handleTileClick(5, 1);
+  const oak = unit("oak");
+  deepEqual(at(oak), [5, 1]);
+  equal(game.game.units.includes(host), false);
+  await settle();
+  const frame = advance(10);
+  equal(clip(oak), "Birth");
+  deepEqual(effectsIn(frame), [["sprout-hd.png", 5, 1, 1.6]]);
+  ok(frame.units.includes(host), "the Sapling fades under it");
+  equal(log.includes("sapling is stomped!"), false);
+  equal(heard("sound/KO_Player_Stomp.mp3"), false);
+});
+
+test("no one else can be deployed onto a Sapling out on the board, nor an Elder Oak onto the enemy's; in its own zone it stomps one like anyone", async () => {
+  const { game, log, unit, clip, advance } = await grove(
+    { hand: ["oak", "knight"], deployZone: ZONE },
+    [
+      placed("knight", 8, 4),
+      placed("sapling", 3, 3),
+      placed("sapling", 5, 1, 1),
+      placed("sapling", 0, 1, 1),
+    ],
+  );
+  game.handleHandClick(1);
+  equal(game.deployTargets.has("3,3"), false);
+  game.handleHandClick(0);
+  deepEqual(
+    ["3,3", "5,1", "0,1"].map((tile) => game.deployTargets.has(tile)),
+    [true, false, true],
+  );
+  game.handleTileClick(0, 1);
+  await settle();
+  advance(10);
+  notEqual(clip(unit("oak")), "Birth");
+  ok(log.includes("sapling is stomped!"));
+});
+
+test("a Foxglove trades places only with a Sapling, in a swirl of leaves with sounds of its own", async () => {
+  const { game, unit, advance } = await grove({}, [
+    placed("vixen", 0, 0),
+    placed("knight", 3, 0),
+    placed("sapling", 6, 3),
+    placed("orc", 8, 4, 1),
+  ]);
+  game.handleTileClick(0, 0);
+  deepEqual(game.allyAbilityTargets, [unit("sapling")]);
+  game.handleTileClick(6, 3);
+  deepEqual(at(unit("vixen")), [6, 3]);
+  deepEqual(at(unit("sapling")), [0, 0]);
+  await settle();
+  let frame = advance(530);
+  deepEqual(effectsIn(frame), [["leaves-hd.png", 0, 0, 1]]);
+  frame = advance(550); // 1.08s
+  // As it left, and one on each square as it lands.
+  deepEqual(effectsIn(frame), [
+    ["leaves-hd.png", 0, 0, 1],
+    ["leaves-hd.png", 6, 3, 1],
+    ["leaves-hd.png", 0, 0, 1],
+  ]);
+  deepEqual(frame.smokePuffs, []);
+  ok(heard("sound/JiangHu_Bamboo_Pickup.mp3"));
+  ok(heard("sound/JiangHu_Bamboo_Drop.mp3"));
+  equal(heard(VANISH_SOUND) || heard(REAPPEAR_SOUND), false);
+});
+
+test("a board loads what can grow on it before anything has: a body's Sapling, a spell's, and a hit's", async () => {
+  /** Which of the Sapling's puppet, its leaves and a Foxglove's a board with `preplace` and `hand` fetches as it starts. */
+  const loads = async (preplace: PreplacedUnit[], hand: string[] = []) => {
+    const fetched = recordFetches();
+    await grove({ hand }, preplace);
+    return ["sapling", "Sprout", "LeafSwirl"].filter((name) =>
+      fetched.some((url) => url.endsWith(`/${name}.Puppet`)),
+    );
+  };
+  deepEqual(await loads([placed("knight", 0, 0)]), []);
+  const grows = ["sapling", "Sprout"];
+  deepEqual(await loads([placed("sprouter", 0, 0)]), grows);
+  deepEqual(await loads([placed("sporer", 0, 0)]), grows);
+  deepEqual(await loads([placed("knight", 0, 0)], ["overgrowth"]), grows);
+  deepEqual(await loads([placed("oak", 0, 0)]), ["Sprout"]);
+  deepEqual(await loads([placed("vixen", 0, 0)]), ["LeafSwirl"]);
 });

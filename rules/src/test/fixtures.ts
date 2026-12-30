@@ -30,6 +30,7 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     onePerCaster: false,
     diesWithCaster: false,
     overrideEquippable: false,
+    sprouts: null,
     ...over,
   };
 }
@@ -83,7 +84,7 @@ export function ongoingSpec(over: Partial<OngoingSpec> = {}): OngoingSpec {
 export function allyAbilitySpec(
   over: Partial<AllyAbilitySpec> = {},
 ): AllyAbilitySpec {
-  return { swapWithAlly: true, rangeModifier: 100, ...over };
+  return { swapWithAlly: true, rangeModifier: 100, onlyType: null, ...over };
 }
 
 /** Like `Partial<UnitStats>`, but `attack` can be a partial too. */
@@ -146,6 +147,9 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     comboCapable: false,
     autoAttach: null,
     resonance: 0,
+    sprouts: null,
+    regrowth: 0,
+    deploysOntoType: null,
     ...rest,
     attack: {
       knockback: 0,

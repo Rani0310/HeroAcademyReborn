@@ -24,7 +24,7 @@ import {
 } from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
 import type { AttackSpec, BuffSpec } from "../types.js";
-import type { GameState } from "../state.js";
+import type { GameState, Unit } from "../state.js";
 
 const eventTypes = (evs: GameEvent[]) => evs.map((e) => e.type);
 const findUnit = (s: ReturnType<typeof gameState>, id: number) =>
@@ -5998,4 +5998,37 @@ test("pierce: a lance goes as far past its target as its wielder's range does wi
     struck(),
     line.map((u) => u.id),
   );
+});
+
+// --- the Wildwood (the remake's own team) ----------------------------------
+
+test("briar: the Thornhart's Spikes aura sends back a share of a hit on him, or on an ally beside him, while he stands", () => {
+  const briar = {
+    spec: buffSpec({
+      name: "ww-thornhart",
+      effects: [{ kind: "modifyStat", stat: "spikes", mode: "add", value: 25 }],
+    }),
+    range: 1,
+    includesSelf: true,
+  };
+  const stag = createUnit("stag", unitStats({ aura: briar }), 0, 4, 2);
+  const beside = createUnit("ally", unitStats(), 0, 4, 3);
+  const far = createUnit("ally", unitStats(), 0, 7, 2);
+  const enemy = (x: number, y: number) =>
+    createUnit("enemy", unitStats({ power: 200, hitpoints: 1000 }), 1, x, y);
+  const spikedBy = (target: Unit, striker: Unit) =>
+    resolveAttack(
+      gameState([stag, beside, far, striker]),
+      striker.id,
+      target.id,
+    ).spiked?.hit.damage;
+  equal(spikedBy(stag, enemy(5, 2)), 50);
+  equal(spikedBy(beside, enemy(5, 3)), 50);
+  equal(spikedBy(far, enemy(8, 2)), undefined);
+  // On top of what the unit wears: 33 + 25, of 200.
+  beside.buffs = [{ spec: spikePlate(), sourceUnitId: beside.id }];
+  equal(spikedBy(beside, enemy(5, 3)), 115);
+  beside.buffs = [];
+  stag.knockedOut = true;
+  equal(spikedBy(beside, enemy(5, 3)), undefined);
 });

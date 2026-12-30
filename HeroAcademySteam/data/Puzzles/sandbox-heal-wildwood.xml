@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Healing test sandbox - not a real puzzle. See heal-sandbox.html.
+     One of every Wildwood unit type (player 0), each at 5 HP
+     (healthFraction="0.005": the least it can start on standing), plus a
+     second ww-petalmender: the one at (4,1) is alive and can heal, the one at
+     (4,3) is knocked out so it can be revived - or left to grow. Ending the
+     turn has the Sapling and the Elder Oak heal whoever is beside them. One
+     dummy enemy (player 1) is parked in the corner. No dock tiles. -->
+<puzzle>
+   <includeTeam>wildwood</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_Shaolin.pvr</Art>
+      <preplace name="ww-petalmender" x="4" y="1" player="0" healthFraction="0.005"/>
+      <preplace name="ww-petalmender" x="4" y="3" player="0" healthFraction="0" knockedOut="true"/>
+      <preplace name="ww-thornhart" x="2" y="1" player="0" healthFraction="0.005"/>
+      <preplace name="ww-foxglove" x="3" y="2" player="0" healthFraction="0.005"/>
+      <preplace name="ww-sporecap" x="5" y="2" player="0" healthFraction="0.005"/>
+      <preplace name="ww-elder" x="6" y="1" player="0" healthFraction="0.005"/>
+      <preplace name="ww-sapling" x="2" y="2" player="0"/>
+      <preplace name="warrior" x="8" y="0" player="1"/>
+   </board>
+
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

@@ -604,7 +604,7 @@ def still(puppet, scale=1.0, colour=(70, 150, 200)):
         return matrix([np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0])
 
     for bone, name in re.findall(r"<Part type='[^']*' bone='(\w+)' defaultAttachment='([^']+)'", xml):
-        if name == "Shadow" or bone not in bones:
+        if name == "Shadow" or bone not in bones or not bones[bone]["scaleX"] * bones[bone]["scaleY"]:
             continue
         key, (tex, rot, ax, ay) = bones[bone], looks[name]
         picture, mask = load(tex), load_mask(tex)
@@ -629,7 +629,7 @@ def blank_card():
     cards = [
         np.array(Image.open(f).convert("RGBA"))
         for f in sorted((DATA / "UI").glob("*RaceStats*-hd.png"))
-        if not f.name.startswith("SB-")
+        if not f.name.startswith(("SB-", "WW-"))
     ]
     cards = [c for c in cards if c.shape == (150, 150, 4)]
     card = np.median(cards, axis=0)

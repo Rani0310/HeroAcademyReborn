@@ -89,6 +89,7 @@ function carrying(unit: Unit, ...names: string[]): Unit {
         onePerCaster: false,
         diesWithCaster: false,
         overrideEquippable: false,
+        sprouts: null,
       },
       sourceUnitId: unit.id,
     });
@@ -352,6 +353,22 @@ test("unitDeployTiles: a board-wide unit goes on any free tile in neither zone, 
   for (const shut of ["4,2", "6,0", "0,1", "8,1", "8,3"]) {
     ok(!tiles.has(shut), shut);
   }
+});
+
+test("unitDeployTiles: one that rises out of a unit (the Elder Oak, out of a Sapling) goes on its own side's anywhere outside the enemy's zone, and on no one else's", () => {
+  const sapling = (player: number, x: number, y: number) =>
+    createUnit("sapling", stats(), player, x, y);
+  const state = game([
+    sapling(0, 4, 2),
+    sapling(0, 0, 1),
+    sapling(0, 8, 1),
+    sapling(1, 5, 2),
+    createUnit("knight", stats(), 0, 6, 2),
+  ]);
+  const tiles = (ontoType?: string) =>
+    [...unitDeployTiles(state, 0, ZONE, false, false, ontoType)].sort();
+  deepEqual(tiles("sapling"), ["0,1", "0,3", "4,2"]);
+  deepEqual(tiles(), ["0,3"], "to anyone else a Sapling is in the way");
 });
 
 test("unitDeployTiles: a wraith also goes on any body outside the enemy's zone, not a crystal's", () => {

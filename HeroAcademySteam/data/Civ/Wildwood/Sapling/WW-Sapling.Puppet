@@ -1,0 +1,44 @@
+<!-- Written by re/scripts/build_wildwood.py. -->
+<puppet>
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-55</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+   <Attachments>
+      <Attachment name='Shadow' textureName='Civ/Wildwood/Sapling/Textures/WW-SaplingShadow.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Glow' textureName='Civ/Wildwood/Sapling/Textures/WW-SaplingGlow.png' rotation='0.0' translationX='0' translationY='0'/>
+      <Attachment name='Trunk' textureName='Civ/Wildwood/Sapling/Textures/WW-SaplingTrunk.png' rotation='0.0' translationX='0' translationY='21'/>
+      <Attachment name='TrunkWeak' textureName='Civ/Wildwood/Sapling/Textures/WW-SaplingTrunkWeak.png' rotation='0.0' translationX='0' translationY='21'/>
+      <Attachment name='Crown' textureName='Civ/Wildwood/Sapling/Textures/WW-SaplingCrown.png' rotation='0.0' translationX='0' translationY='31'/>
+      <Attachment name='CrownWeak' textureName='Civ/Wildwood/Sapling/Textures/WW-SaplingCrownWeak.png' rotation='0.0' translationX='0' translationY='31'/>
+      <Attachment name='Leaf' textureName='Civ/Wildwood/Sapling/Textures/WW-SaplingLeaf.png' rotation='0.0' translationX='0' translationY='0'/>
+   </Attachments>
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow'/>
+   <Part type='Glow' bone='BoneGlow' defaultAttachment='Glow'/>
+   <Part type='Crown' bone='BoneCrown' defaultAttachment='Crown'>
+      <Replacement category="HealthWeak" attachment="CrownWeak"/>
+   </Part>
+   <Part type='Trunk' bone='BoneTrunk' defaultAttachment='Trunk'>
+      <Replacement category="HealthWeak" attachment="TrunkWeak"/>
+   </Part>
+   <Part type='Leaf' bone='BoneLeaf1' defaultAttachment='Leaf'/>
+   <Part type='Leaf' bone='BoneLeaf2' defaultAttachment='Leaf'/>
+   <Part type='Leaf' bone='BoneLeaf3' defaultAttachment='Leaf'/>
+   <Anim type='PickedUp' name='Civ/Wildwood/Sapling/Idle01'/>
+   <Anim type='Sleep' name='Civ/Wildwood/Sapling/Idle01'/>
+   <Anim type='Select' name='Civ/Wildwood/Sapling/Idle01'/>
+   <Anim type='Idle' name='Civ/Wildwood/Sapling/Idle01'/>
+   <Anim type='IdleActive' name='Civ/Wildwood/Sapling/Idle01'/>
+   <Anim type='IdleFull' name='Civ/Wildwood/Sapling/Idle01'/>
+   <Anim type='IdleWeak' name='Civ/Wildwood/Sapling/Idle01'/>
+   <Anim type='Deploy' name='Civ/Wildwood/Sapling/Grow01'/>
+   <Anim type='Damaged' name='Civ/Wildwood/Sapling/Damaged01'>
+      <Tag Time="0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+   </Anim>
+   <Anim type='Ability' name='Civ/Wildwood/Sapling/Bloom01'/>
+   <Anim type='KnockedOut' name='Civ/Wildwood/Sapling/Death01'>
+      <Tag Time="0" Type="PlaySound" Filename="sound/JiangHu_Bamboo_Drop.mp3"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Wildwood/Sapling/DeathIdle01'/>
+   <Anim type='Death' name='Civ/Wildwood/Sapling/DeathIdle01'/>
+</puppet>

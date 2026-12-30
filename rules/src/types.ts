@@ -22,6 +22,8 @@ export type StatKey = "power" | "defense" | "resist";
  * (`target="AttackRange"`) is how far its attacks reach (see queries.ts
  * attackRange), and `rangedSpikes` (`target="RangedSpikes"`) is `spikes`
  * for a hit from more than one square away (see queries.ts spikesFraction).
+ * `regrowth` (`target="Regrowth"`), the remake's for its Wildwood, is HP the
+ * wearer gets back as its side's turn ends (see growth.ts regrowthOf).
  */
 export type BuffStatKey =
   | StatKey
@@ -30,7 +32,8 @@ export type BuffStatKey =
   | "spikes"
   | "unmodifiedPower"
   | "attackRange"
-  | "rangedSpikes";
+  | "rangedSpikes"
+  | "regrowth";
 
 /**
  * One line of a buff's effect. `modifyStat` bends a base stat (all `add`
@@ -144,6 +147,19 @@ export interface BuffSpec {
    * Poisoner's and Priestess's can't (FUN_0044b7d0 at 0x44b818-0x44b82b).
    */
   overrideEquippable: boolean;
+  /**
+   * `<Sprouts>` in a `<BuffInfo>`, only the Wildwood's `ww-sporeDebuff` (the
+   * remake's own): a unit that falls with it on and is left lying grows
+   * into this for the other side - see growth.ts growthOf. Null for every
+   * other buff.
+   */
+  sprouts: SproutSpec | null;
+}
+
+/** What a body grows into: the Wildwood's Sapling (see growth.ts). */
+export interface SproutSpec {
+  typeName: string;
+  stats: UnitStats;
 }
 
 /**
@@ -286,6 +302,12 @@ export interface AllyAbilitySpec {
    * reach. The ninja's 100 covers the whole board.
    */
   rangeModifier: number;
+  /**
+   * `<OnlyType>`: the one type it can be aimed at, or null for any. Only
+   * the Wildwood's Foxglove has it (the remake's own): she trades places
+   * with a Sapling.
+   */
+  onlyType: string | null;
 }
 
 /**
@@ -723,9 +745,10 @@ export interface UnitStats {
    * allies within `range` squares - counted the long way, diagonals as 1 -
    * get on their stats, the paladin's Defiance. It never reaches the unit
    * itself, and stops while it's knocked out (FUN_00447b90). Null when the
-   * entity has no `<BuffInfo>`.
+   * entity has no `<BuffInfo>`. With `includesSelf` (`IncludesSelf="true"`,
+   * the remake's, for the Wildwood's Thornhart) the unit gets it too.
    */
-  aura: { spec: BuffSpec; range: number } | null;
+  aura: { spec: BuffSpec; range: number; includesSelf: boolean } | null;
   /**
    * The buff this unit gets when the other side stomps a teammate's body
    * (see stomp.ts bloodrageFor): `bloodrageBuff`, for a type with
@@ -787,6 +810,27 @@ export interface UnitStats {
    * Resonator is 2. 0 for a unit without it.
    */
   resonance: number;
+  /**
+   * `<Sprouts>ww-sapling</Sprouts>`: Second Growth, the Wildwood's team
+   * bonus - the remake's own too. Left lying until its body goes, the unit
+   * leaves this on its square, for its own side (see growth.ts). Null for a
+   * unit without it.
+   */
+  sprouts: SproutSpec | null;
+  /**
+   * `<Regrowth>`: the HP every other unit of its side beside it gets back as
+   * that side's turn ends (see growth.ts regrowthOf) - the Wildwood's
+   * Sapling and Elder Oak. 0 for a unit without it.
+   */
+  regrowth: number;
+  /**
+   * `<DeployOnto>ww-sapling</DeployOnto>`: the type of its own side's unit it
+   * can also be deployed onto, anywhere on the board, taking its place - the
+   * Wildwood's Elder Oak, out of a Sapling. The type must be
+   * `canBeDeployedTo`, which has the deploy stomp it. See the client's
+   * deploy-targets.ts. Null for a unit without it.
+   */
+  deploysOntoType: string | null;
 }
 
 export interface GameSettings {

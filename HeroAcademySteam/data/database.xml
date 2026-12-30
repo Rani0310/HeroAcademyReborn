@@ -2296,4 +2296,266 @@
       </BuffInfo>
       <ReplaceEquip/>
    </entity>
+   <!-- The Wildwood: the remake's own team, not one of the original game's. Their art is made by re/scripts/build_wildwood.py. Sprouts, Regrowth, DeployOnto, OnlyType and IncludesSelf are the remake's own tags, for them. -->
+   <entity name="ww-thornhart">
+      <Type>unit</Type>
+      <Class>Fighter</Class>
+      <Puppet>Civ/Wildwood/Thornhart/WW-Thornhart</Puppet>
+      <Portrait>UI/Avatars/WW-Thornhart.jpg</Portrait>
+      <LargePortrait>UI/WW-RaceStats_Thornhart-hd.png</LargePortrait>
+      <AnchorPoint x="0.35" y="0.22"/>
+      <Hitpoints>1000</Hitpoints>
+      <Defense>20</Defense>
+      <Power>200</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>1</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo/>
+      <ShowMeleeSlashEffect/>
+      <BuffInfo Range="1" IncludesSelf="true">
+         <Aura>Briar</Aura>
+         <Effect type="modifyStat" target="Spikes" relativity="absolute">25</Effect>
+      </BuffInfo>
+      <Sprouts>ww-sapling</Sprouts>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="ww-foxglove">
+      <Type>unit</Type>
+      <Class>Shooter</Class>
+      <Puppet>Civ/Wildwood/Foxglove/WW-Foxglove</Puppet>
+      <Portrait>UI/Avatars/WW-Foxglove.jpg</Portrait>
+      <LargePortrait>UI/WW-RaceStats_Foxglove-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <Defense>0</Defense>
+      <Power>250</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>3</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo meleeDamageMultiplier="0.5" meleeAnim="AttackMelee"/>
+      <ShowMeleeSlashEffect/>
+      <EffectOverride category="ImpactRanged" timeOffset="-0.1">Effects/FX-ImpactPiercingAtk01</EffectOverride>
+      <EffectOverride category="ImpactRangedBig" timeOffset="-0.1">Effects/FX-ImpactPiercingAtkBig01</EffectOverride>
+      <ProjectileInfo>
+         <Art>Civ/Wildwood/Foxglove/Textures/WW-Arrow.png</Art>
+         <MoveType>Arc</MoveType>
+         <ArcHeight>10.0f</ArcHeight>
+         <OrientType>Direction</OrientType>
+         <Speed>450.0</Speed>
+         <HideForBigAttack/>
+      </ProjectileInfo>
+      <AllyAbility>TeleportSwap
+         <SwapWithAlly/>
+         <OnlyType>ww-sapling</OnlyType>
+         <RangeModifier>100</RangeModifier>
+         <Cost>0</Cost>
+         <RequiredTargetState>DeployedToGameBoard</RequiredTargetState>
+      </AllyAbility>
+      <Sprouts>ww-sapling</Sprouts>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="ww-sporecap">
+      <Type>unit</Type>
+      <Class>Caster</Class>
+      <Puppet>Civ/Wildwood/Sporecap/WW-Sporecap</Puppet>
+      <Portrait>UI/Avatars/WW-Sporecap.jpg</Portrait>
+      <LargePortrait>UI/WW-RaceStats_Sporecap-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <Defense>0</Defense>
+      <Power>200</Power>
+      <DamageType>Magic</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>2</MaxRange>
+      <AOERadius>1</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo AOEDamageConservation="0.5" AOEUsesGridDistance="true" AOEAttach="true">
+         <AttachProto>ww-sporeDebuff</AttachProto>
+      </AttackInfo>
+      <EffectOverride rotate="false" offsetZ="-10" timeOffset="-0.2" category="ImpactMagic">Civ/Wildwood/Effects/FX-Spores</EffectOverride>
+      <EffectOverride rotate="false" offsetZ="-10" timeOffset="-0.2" category="ImpactMagicBig">Civ/Wildwood/Effects/FX-SporesBig</EffectOverride>
+      <Sprouts>ww-sapling</Sprouts>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="ww-petalmender">
+      <Type>unit</Type>
+      <Class>Support</Class>
+      <Puppet>Civ/Wildwood/Petalmender/WW-Petalmender</Puppet>
+      <Portrait>UI/Avatars/WW-Petalmender.jpg</Portrait>
+      <LargePortrait>UI/WW-RaceStats_Petalmender-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <Defense>0</Defense>
+      <Power>200</Power>
+      <DamageType>Magic</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>2</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>1.5</RoleBonus>
+      <AttackInfo/>
+      <EffectOverride category="ImpactMagic">Civ/Wildwood/Effects/FX-Petals</EffectOverride>
+      <EffectOverride category="ImpactMagicBig">Civ/Wildwood/Effects/FX-PetalsBig</EffectOverride>
+      <CanHeal AttachHealProto="ww-barkskin"/>
+      <CanRevive hpMultiplier="0.25"/>
+      <Sprouts>ww-sapling</Sprouts>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="ww-elder">
+      <Type>unit</Type>
+      <Class>Super Unit</Class>
+      <Puppet>Civ/Wildwood/Elder/WW-Elder</Puppet>
+      <Portrait>UI/Avatars/WW-Elder.jpg</Portrait>
+      <LargePortrait>UI/WW-RaceStats_Elder-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.35"/>
+      <Hitpoints>1200</Hitpoints>
+      <Defense>0</Defense>
+      <Power>300</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>1</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>1</MaxRange>
+      <AOERadius>1</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo AOEDamageConservation="0.5" AOEUsesGridDistance="true"/>
+      <ShowMeleeSlashEffect/>
+      <Regrowth>100</Regrowth>
+      <DeployOnto>ww-sapling</DeployOnto>
+      <NotKnockbackable/>
+      <Sprouts>ww-sapling</Sprouts>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="ww-sapling">
+      <Type>unit</Type>
+      <Class>Blocker</Class>
+      <Puppet>Civ/Wildwood/Sapling/WW-Sapling</Puppet>
+      <Portrait>UI/Avatars/WW-Sapling.jpg</Portrait>
+      <LargePortrait>UI/WW-RaceStats_Sapling-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>300</Hitpoints>
+      <MoveRange>0</MoveRange>
+      <MinRange>1000</MinRange>
+      <MaxRange>0</MaxRange>
+      <Regrowth>100</Regrowth>
+      <DeployInfo DisallowDeployZone="">GameBoard</DeployInfo>
+      <DeploySound>sound/JiangHu_Bamboo_Deploy.mp3</DeploySound>
+      <SelectSound>sound/JiangHu_Bamboo_Drop.mp3</SelectSound>
+      <PickUpSound>sound/JiangHu_Bamboo_Pickup.mp3</PickUpSound>
+      <SelectableOnlyOnTileRack/>
+      <CanBeDeployedTo/>
+      <NotHealable/>
+      <NotKnockbackable/>
+      <NotEquippable/>
+      <Inanimate/>
+      <DiesOnKnockOut/>
+   </entity>
+   <entity name="ww-mosscloak">
+      <Type>gear</Type>
+      <Class>Gear: Armor</Class>
+      <Puppet>Civ/Wildwood/Gear/WW-MossCloak</Puppet>
+      <Portrait>UI/Avatars/WW-MossCloak.jpg</Portrait>
+      <LargePortrait>UI/WW-RaceStats_MossCloak-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.2"/>
+      <HelperIconInfo offsetX="-22.0" offsetY="-15.0" scale="0.5"/>
+      <DeployInfo relation="ally">Unit</DeployInfo>
+      <DeploySound>sound/Deploy_Shield.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Touch_Shield.mp3</PickUpSound>
+      <DeployCost>1</DeployCost>
+      <EquipCategory>armor</EquipCategory>
+      <EquipAnim>UpgradeArmor</EquipAnim>
+      <BuffInfo>
+         <Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect>
+         <Effect type="modifyStat" target="Regrowth" relativity="absolute">100</Effect>
+      </BuffInfo>
+   </entity>
+   <entity name="ww-honey">
+      <Type>buff</Type>
+      <Class>Consumable</Class>
+      <Puppet>Civ/Wildwood/Gear/WW-Honey</Puppet>
+      <Portrait>UI/Avatars/WW-Honey.jpg</Portrait>
+      <LargePortrait>UI/WW-RaceStats_Honey-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.2"/>
+      <HelperIconInfo offsetX="22.0" offsetY="-15.0" scale="0.5"/>
+      <DeployInfo relation="ally">Unit</DeployInfo>
+      <DeploySound>sound/JiangHu_Heal.mp3</DeploySound>
+      <SelectSound>sound/Touch_Potion.mp3</SelectSound>
+      <PickUpSound>sound/Touch_Potion.mp3</PickUpSound>
+      <DeployCost>1</DeployCost>
+      <CanHeal/>
+      <BuffInfo>
+         <Effect type="heal" target="Hitpoints" relativity="absolute">800</Effect>
+         <Effect type="modifyStat" target="Regrowth" relativity="absolute">200</Effect>
+         <ConsumeType>Damaged</ConsumeType>
+         <Aura>WildHoney</Aura>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
+   <entity name="ww-wildgrowth">
+      <Type>power</Type>
+      <Class>Spell</Class>
+      <Puppet>Civ/Wildwood/Gear/WW-WildGrowth</Puppet>
+      <Portrait>UI/Avatars/WW-WildGrowth.jpg</Portrait>
+      <LargePortrait>UI/WW-RaceStats_WildGrowth-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.2"/>
+      <Power>200</Power>
+      <AttackInfo/>
+      <AOERadius>1</AOERadius>
+      <DamageType>Magic</DamageType>
+      <Sprouts>ww-sapling</Sprouts>
+      <DeployInfo>GameBoard</DeployInfo>
+      <DeployEffect>Civ/Wildwood/Effects/FX-WildGrowth</DeployEffect>
+      <DeploySound>sound/Game_Use_Scroll.mp3</DeploySound>
+      <SelectSound>sound/Touch_Ring.mp3</SelectSound>
+      <PickUpSound>sound/Touch_Ring.mp3</PickUpSound>
+   </entity>
+   <entity name="ww-sporeDebuff">
+      <Type>buff</Type>
+      <Class>Buff</Class>
+      <AnchorPoint x="0.5" y="0.25"/>
+      <BuffInfo>
+         <Aura>SporeDebuff</Aura>
+         <Sprouts>ww-sapling</Sprouts>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
+   <entity name="ww-barkskin">
+      <Type>buff</Type>
+      <Class>Buff</Class>
+      <AnchorPoint x="0.5" y="0.25"/>
+      <BuffInfo>
+         <Aura>Barkskin</Aura>
+         <Effect type="modifyStat" target="Defense" relativity="absolute">20</Effect>
+         <Effect type="modifyStat" target="Resist" relativity="absolute">20</Effect>
+         <ConsumeType>Damaged</ConsumeType>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
 </database>

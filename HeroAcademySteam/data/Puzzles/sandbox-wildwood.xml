@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Gear/powerup test sandbox - not a real puzzle. See sandbox.html.
+     Every Wildwood unit type is already preplaced (player 0), with a dock of
+     the team's own items and an Elder Oak to deploy: on one of the deploy
+     tiles, or onto the Sapling. The Foxglove can trade places with it. The
+     hurt archer beside it heals as the turn ends. The Thornhart lying at 6,1
+     grows into a Sapling then too, unless it's revived or stomped; so do the
+     enemy bodies beside him if Wild Growth is dropped on them first. -->
+<puzzle>
+   <includeTeam>wildwood</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_Shaolin.pvr</Art>
+      <preplace name="ww-thornhart" x="2" y="2" player="0"/>
+      <preplace name="ww-foxglove" x="0" y="3" player="0"/>
+      <preplace name="ww-sporecap" x="2" y="3" player="0"/>
+      <preplace name="ww-petalmender" x="4" y="3" player="0"/>
+      <preplace name="ww-elder" x="1" y="0" player="0"/>
+      <preplace name="ww-sapling" x="4" y="1" player="0"/>
+      <preplace name="archer" x="5" y="1" player="0" healthFraction="0.25"/>
+      <preplace name="ww-thornhart" x="6" y="1" player="0" healthFraction="0" knockedOut="true"/>
+      <preplace name="knight" x="7" y="1" player="1" healthFraction="0" knockedOut="true"/>
+      <preplace name="warrior" x="7" y="2" player="1" healthFraction="0" knockedOut="true"/>
+      <preplace name="knight" x="3" y="2" player="1"/>
+      <preplace name="archer" x="7" y="0" player="1"/>
+      <preplace name="wizard" x="8" y="4" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="ww-elder">1</tile>
+      <tile name="ww-mosscloak">1</tile>
+      <tile name="ww-honey">1</tile>
+      <tile name="ww-sapling">1</tile>
+      <tile name="ww-wildgrowth">1</tile>
+      <tile name="scroll">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

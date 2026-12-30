@@ -37,6 +37,9 @@ import {
   applyAllyAbilityResult,
   resolveAreaCast,
   applyAreaCastResult,
+  growthOf,
+  regrow,
+  sprout,
   attachBuff,
   equipGear,
   applyStartingHealth,
@@ -877,6 +880,22 @@ const AP_REGEN_STEP_DEG = -72;
 const WRAITH = "wraith";
 /** What rises with it - a plain `.Puppet`, named in the binary at 0x51d29c. */
 const WRAITH_SPAWN_EFFECT = "Effects/WraithSpawn01";
+/**
+ * The Wildwood's, the remake's own team (re/scripts/build_wildwood.py), all
+ * plain `.Puppet`s: what a Sapling comes up with, and - twice its size - the
+ * Elder Oak out of one; and what a Foxglove trading places with one goes in,
+ * where the ninja has smoke (teleport-swap.ts), with its two sounds.
+ */
+const SPROUT_EFFECT = "Civ/Wildwood/Effects/Sprout";
+const LEAF_SWIRL_EFFECT = "Civ/Wildwood/Effects/LeafSwirl";
+const RISE_EFFECT_SCALE = 1.6;
+const LEAF_SWIRL_SOUNDS = [
+  "sound/JiangHu_Bamboo_Pickup.mp3",
+  "sound/JiangHu_Bamboo_Drop.mp3",
+];
+/** How far into a turn's end the Wildwood's healing shows, and then its Saplings come up, in seconds: once the bodies they grow from are fading. */
+const REGROWTH_SECONDS = 0.1;
+const SPROUT_SECONDS = 0.35;
 /**
  * The "+AP" that rises over a unit whose deploy cost nothing (the TF2
  * scout's `<DeployCost>0`): a plain `.Puppet` named in the binary at
@@ -1894,7 +1913,7 @@ export class GameController {
    * fading out over DEATH_FADE_SECONDS. That covers a stomped body, whose
    * stomper lands at `fadeStartMs` (see #stomp), a `<DiesOnKnockOut/>`
    * unit, hit at `fadeStartMs` (see #playEventReactions), and a body whose
-   * time ran out as its side's turn ended (see #expireBodies). `lying` says
+   * time ran out as its side's turn ended (see #growAtTurnEnd). `lying` says
    * which pose to hold until then: a body lies there, a unit about to die
    * is still standing.
    */
@@ -2465,7 +2484,21 @@ export class GameController {
       const raises = this.#database.get(typeName)?.raiseDead?.raises;
       if (raises) names.add(raises.typeName);
     }
+    // And what can grow from one: its own (the Wildwood's Second Growth), or
+    // by a hit or a spell.
+    for (const typeName of [...names]) {
+      for (const grown of this.#grownBy(typeName)) names.add(grown);
+    }
     return names;
+  }
+
+  /** The types `typeName` can have grow on the board: out of its own body, one its hit left spores on, or one its spell's cast over. */
+  #grownBy(typeName: string): string[] {
+    return [
+      this.#database.get(typeName)?.sprouts?.typeName,
+      this.#powerups.get(typeName)?.sprouts,
+      ...this.#buffsLeftBy(typeName).map((buff) => buff.sprouts?.typeName),
+    ].filter((grown): grown is string => !!grown);
   }
 
   /**
@@ -2501,6 +2534,9 @@ export class GameController {
         item?.selectSound,
         item?.pickUpSound,
         item?.deploySound,
+        ...(this.#database.get(typeName)?.allyAbility?.onlyType
+          ? LEAF_SWIRL_SOUNDS
+          : []),
       ]) {
         if (sound) names.add(sound);
       }
@@ -2541,6 +2577,15 @@ export class GameController {
     ]);
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
+      if (
+        this.#grownBy(typeName).length > 0 ||
+        this.#database.get(typeName)?.deploysOntoType
+      ) {
+        directPaths.add(SPROUT_EFFECT);
+      }
+      if (this.#database.get(typeName)?.allyAbility?.onlyType) {
+        directPaths.add(LEAF_SWIRL_EFFECT);
+      }
       if (this.#database.get(typeName)?.apForStomp) {
         directPaths.add(AP_STOMP_EFFECT);
         directPaths.add(AP_REGEN_EFFECT);
@@ -4441,8 +4486,10 @@ export class GameController {
         ? null
         : this.#hand[this.#selectedHandIndex];
     const readiedStats = readied == null ? null : this.#database.get(readied);
-    const ontoBodies =
-      !!readiedStats?.deploysOntoBodies && !readiedStats.deploysOnBoard;
+    // The remake's own Elder Oak marks what it can grow out of the same way.
+    const risesFrom = (u: Unit) =>
+      (!!readiedStats?.deploysOntoBodies && !readiedStats.deploysOnBoard) ||
+      u.typeName === readiedStats?.deploysOntoType;
     const replaying = this.#replay !== null;
     this.renderer.draw({
       units,
@@ -4455,9 +4502,9 @@ export class GameController {
         (t) => !lunges(t) && secondRing(t),
       ),
       lungeTargets: this.attackTargets.filter(lunges),
-      bodyDeployTargets: ontoBodies
-        ? this.game.units.filter((u) => this.deployTargets.has(`${u.x},${u.y}`))
-        : [],
+      bodyDeployTargets: this.game.units.filter(
+        (u) => risesFrom(u) && this.deployTargets.has(`${u.x},${u.y}`),
+      ),
       blockedTargets: this.blockedTargets,
       healTargets: this.healTargets,
       allyAbilityTargets: this.allyAbilityTargets,
@@ -5445,14 +5492,14 @@ export class GameController {
   /**
    * Ends the player's turn to send it, as the original's end of a turn does
    * (0x45a030, behind Submit's confirmation): their bodies whose time is
-   * up leave the board (#expireBodies), their units' charges grow
+   * up leave the board (#growAtTurnEnd), their units' charges grow
    * back (rules' refillCharges), their snipers crouch (#crouch), the
    * turn's combo debuffs come off (rules' dropEndOfTurnBuffs), and there's nothing left to undo. Answers with the
    * turn: the rack as it stands, the tiles that went back into the chest
    * through the door, the board, and what the turn did (#turnActions).
    */
   endTurnToSend(): Turn {
-    this.#expireBodies();
+    this.#growAtTurnEnd();
     refillCharges(this.game, this.game.activePlayer);
     this.#crouch();
     dropEndOfTurnBuffs(this.game);
@@ -5682,19 +5729,42 @@ export class GameController {
    * - the original starts the turn there (0x457e00), and puts the dock, the
    * door, the wheel and Submit back (0x484040). The bodies the turn's end
    * took off (#expiredBy) play their Death as they fade out, as they did
-   * on the sender's board (#expireBodies), and the snipers that crouched
-   * at it, their player having AP left, kneel (#crouch).
+   * on the sender's board (#growAtTurnEnd), what grew from them comes up
+   * and who it healed is, and the snipers that crouched at it, their
+   * player having AP left, kneel (#crouch).
    */
   #endReplay(): void {
     const { end } = this.#replay!;
     this.#replay = null;
     this.#fastForwardPressed = false;
     const expired = this.#expiredBy(end);
+    // Who the turn's end healed, worked out here as it was there, and found
+    // on the board it sent by where they stand.
+    const ahead = cloneState(this.game);
+    const regrown = regrow(ahead, ahead.activePlayer).map((ev) => ({
+      ev,
+      at: ahead.units.find((u) => u.id === ev.unitId)!,
+    }));
     const crouched = new Set(
       this.game.units.filter((u) => this.#crouched(u)).map((u) => u.id),
     );
     this.loadBoard(end);
+    this.#showRegrowth(
+      regrown.flatMap(({ ev, at }) => {
+        const unit = unitAt(this.game, at.x, at.y);
+        return unit?.hp === ev.hpAfter ? [{ ...ev, unitId: unit.id }] : [];
+      }),
+    );
     this.#fadeExpired(expired);
+    this.#showSprouts(
+      expired.flatMap((body) => {
+        const unit = unitAt(this.game, body.x, body.y);
+        return unit && unit.typeName === growthOf(body)?.spec.typeName
+          ? [unit]
+          : [];
+      }),
+      SPROUT_SECONDS,
+    );
     for (const unit of this.game.units) {
       if (this.#crouched(unit) && !crouched.has(unit.id)) this.#kneel(unit);
     }
@@ -6689,7 +6759,7 @@ export class GameController {
    * Ends the turn: tops the rack back up from the chest - not with the
    * tiles swapped away this turn, unless nothing else is left (rules'
    * refillHand) - refreshes AP,
-   * takes the side's bodies whose time is up off (#expireBodies), tops
+   * takes the side's bodies whose time is up off (#growAtTurnEnd), tops
    * the side's units back up to full charges (rules' refillCharges - a
    * Barbed Crystal grows its thorns back), has its snipers crouch
    * (#crouch), takes the turn's Shaolin combo
@@ -6714,7 +6784,7 @@ export class GameController {
     this.#dealtDeck = [...filled.deck];
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
-    this.#expireBodies();
+    this.#growAtTurnEnd();
     refillCharges(this.game, this.game.activePlayer);
     this.#crouch();
     dropEndOfTurnBuffs(this.game);
@@ -6740,18 +6810,67 @@ export class GameController {
    * they've lain out their time (rules' expireBodies), each playing its
    * Death clip while it fades out, from where it lies, as the original's
    * turn end plays it (anim type 0x15, 0x45a2af) - as a stomped body goes,
-   * minus the stomp.
+   * minus the stomp. Ahead of that the Wildwood's healing (rules' regrow),
+   * and after it their Saplings coming up where those bodies lay (rules'
+   * sprout).
    */
-  #expireBodies(): void {
-    this.#fadeExpired(expireBodies(this.game, this.game.activePlayer));
+  #growAtTurnEnd(): void {
+    const { activePlayer } = this.game;
+    this.#showRegrowth(regrow(this.game, activePlayer));
+    const expired = expireBodies(this.game, activePlayer);
+    this.#fadeExpired(expired);
+    this.#showSprouts(
+      sprout(this.game, expired).map((s) => s.unit),
+      SPROUT_SECONDS,
+    );
   }
 
-  /** Each of `bodies`, already off the board, plays its Death clip from where it lies while it fades out (#fadingBodies). */
-  #fadeExpired(bodies: readonly Unit[]): void {
+  /** Each of `bodies`, already off the board, plays its Death clip from where it lies, `delaySeconds` from now, while it fades out (#fadingBodies). */
+  #fadeExpired(bodies: readonly Unit[], delaySeconds = 0): void {
+    const fadeStartMs = this.#animMs + delaySeconds * 1000;
     for (const unit of bodies) {
-      this.#fadingBodies.push({ unit, fadeStartMs: this.#animMs, lying: true });
-      this.#playAnim(unit, "Death");
+      this.#fadingBodies.push({ unit, fadeStartMs, lying: true });
+      this.#playAnim(unit, "Death", undefined, delaySeconds);
     }
+  }
+
+  /** Each of `grown`, new on the board, comes up out of the ground `delaySeconds` from now, not drawn until then: its Deploy clip, in SPROUT_EFFECT. */
+  #showSprouts(grown: readonly Unit[], delaySeconds: number): void {
+    for (const unit of grown) {
+      this.#raisedAppearMs.set(unit.id, this.#animMs + delaySeconds * 1000);
+      this.#playAnim(unit, "Deploy", undefined, delaySeconds);
+      void this.#loadAndPushCastEffect(
+        SPROUT_EFFECT,
+        unit.x,
+        unit.y,
+        delaySeconds,
+        "front",
+        true,
+      );
+      this.ui.log(`A ${unit.typeName} grows at (${unit.x},${unit.y}).`);
+    }
+  }
+
+  /** What a turn's end healed (rules' regrow): each one's bar and number, with a heal's plus signs, as the Saplings beside them stretch (their Ability clip). */
+  #showRegrowth(events: Extract<GameEvent, { type: "heal" }>[]): void {
+    this.#playEventReactions(events, () => REGROWTH_SECONDS);
+    const healers = new Set<Unit>();
+    for (const { unitId, amount } of events) {
+      const unit = this.#unitById(unitId)!;
+      this.ui.log(`${unit.typeName} grows back ${amount} HP.`);
+      this.#spawnHealCrosses(unit, REGROWTH_SECONDS);
+      for (const other of this.game.units) {
+        if (
+          other.stats.regrowth > 0 &&
+          other.stats.inanimate &&
+          other.player === unit.player &&
+          Math.max(Math.abs(other.x - unit.x), Math.abs(other.y - unit.y)) <= 1
+        ) {
+          healers.add(other);
+        }
+      }
+    }
+    for (const healer of healers) this.#playAnim(healer, "Ability");
   }
 
   /**
@@ -7123,7 +7242,8 @@ export class GameController {
    * Pulverizer the enemy units and crystals it can hit, gear and buffs the
    * units that can take them. A plain unit lights up the free tiles of the
    * deploy zone, and a wraith every body it can rise out of too - see
-   * deploy-targets.ts's unitDeployTiles. For the side whose turn it is:
+   * deploy-targets.ts's unitDeployTiles - and an Elder Oak every Sapling of
+   * its side's. For the side whose turn it is:
    * the player's own, or in a replay the turn's player's (#playAction).
    */
   #deployTargetsFor(typeName: string): Set<string> {
@@ -7145,6 +7265,7 @@ export class GameController {
       this.#deployZone,
       !!stats?.deploysOntoBodies,
       !!stats?.deploysOnBoard,
+      stats?.deploysOntoType,
     );
   }
 
@@ -7219,7 +7340,19 @@ export class GameController {
       }
       const raging = this.#ragingIds();
       const { stomped, enraged } = stompUnder(this.game, unit, x, y);
-      this.#stomp(stomped, x, y, 0, unit, cost);
+      // What the Elder Oak grows out of goes without a stomp's burst.
+      const host = stomped.find(
+        (u) => u.typeName === stats.deploysOntoType && u.player === unit.player,
+      );
+      this.#fadeExpired(host ? [host] : []);
+      this.#stomp(
+        stomped.filter((u) => u !== host),
+        x,
+        y,
+        0,
+        unit,
+        cost,
+      );
       this.#narrateBloodrage(enraged);
       // A deploy never calms anyone.
       this.#showBloodrage(raging, 0, 0);
@@ -7229,18 +7362,22 @@ export class GameController {
       // instead: its Birth clip, with WraithSpawn01 in front of it
       // (FUN_0042d720 at 0x42da06, which names the wraith outright). It
       // gains nothing from the body - only an attack reaches the soul leech.
+      // The remake's own Elder Oak grows out of its Sapling the same way.
       this.#deployPops.set(unit.id, this.#animMs);
       const entrance: AnimName =
-        stomped.length === 0 || typeName !== WRAITH ? "Deploy" : "Birth";
+        host || (stomped.length > 0 && typeName === WRAITH)
+          ? "Birth"
+          : "Deploy";
       this.#playAnim(unit, entrance);
       if (entrance === "Birth") {
         void this.#loadAndPushCastEffect(
-          WRAITH_SPAWN_EFFECT,
+          host ? SPROUT_EFFECT : WRAITH_SPAWN_EFFECT,
           x,
           y,
           0,
           "front",
           true,
+          host ? RISE_EFFECT_SCALE : 1,
         );
       }
       if (cost === 0) {
@@ -7393,6 +7530,7 @@ export class GameController {
   ): void {
     if (info.deploySound) playSound(info.deploySound);
     const before = positionsOf(this.game);
+    const grows = this.#database.get(info.sprouts ?? "") ?? null;
     const result = resolveAreaCast(
       this.game,
       { x, y },
@@ -7414,6 +7552,7 @@ export class GameController {
         bonusRange: info.bonusRange,
         asymmetricTargeting: info.asymmetricTargeting,
         vaporize: info.vaporize,
+        sprouts: grows && { typeName: info.sprouts!, stats: grows },
         // The token's own slot is free by now, as the original takes the
         // power out of the dock before it casts (0x42c18b).
         respawn: info.respawn
@@ -7429,7 +7568,14 @@ export class GameController {
       .map((r) => this.#unitById(r.unitId)!);
     // Bodies the blast stomps (a Vaporize power's), looked up before the
     // stomps take them off the board.
-    const vaporized = result.stomped.map((id) => this.#unitById(id)!);
+    // One the blast itself knocked out, which only Wild Growth stomps, falls
+    // as it fades instead.
+    const vaporized: Unit[] = [];
+    const felled: Unit[] = [];
+    for (const id of result.stomped) {
+      const unit = this.#unitById(id)!;
+      (unit.knockedOut ? vaporized : felled).push(unit);
+    }
     const raging = this.#ragingIds();
     const died = applyAreaCastResult(this.game, result);
     for (const unit of docked) this.#dockRespawned(unit);
@@ -7475,7 +7621,7 @@ export class GameController {
         ? CAST_HEAL_SECONDS
         : castHitDelay(typeName, x, this.#unitById(unitId)!.x);
     this.#playEventReactions(result.events, delayOf, {
-      died,
+      died: [...died, ...felled],
       flinchOf,
       healFlyoutDelayOf: (unitId) => delayOf(unitId) + HEAL_NUMBER_LAG_SECONDS,
     });
@@ -7483,8 +7629,15 @@ export class GameController {
     // Each body the blast stomped goes as the hit lands on its square: the
     // cast visuals give a record ending in state 10 its Death clip, then
     // the stomp burst, at the record's delay (FUN_0042d720: anim 0x15 at
-    // 0x4304ab, FUN_00434d60 at 0x4304d6), as a stomp by a unit does.
-    for (const body of vaporized) {
+    // 0x4304ab, FUN_00434d60 at 0x4304d6), as a stomp by a unit does. Wild
+    // Growth's have its Saplings come up instead.
+    const landed = castHitDelay(typeName, x, x);
+    this.#fadeExpired(grows ? vaporized : [], landed);
+    this.#showSprouts(
+      result.sprouted.map((s) => this.#unitById(s.unit.id)!),
+      landed + SPROUT_SECONDS,
+    );
+    for (const body of grows ? [] : vaporized) {
       this.#stomp(
         [body],
         body.x,
@@ -8884,16 +9037,29 @@ export class GameController {
         schedule: unitId === caster.id ? timeline.caster : timeline.ally,
       });
     }
+    // The remake's own Foxglove goes in leaves, not smoke.
+    const leafy = !!caster.stats.allyAbility!.onlyType;
     for (const puff of timeline.smoke) {
       const tile = puff.tile === "caster" ? casterTile : targetTile;
-      this.#smokePuffs.push({ ...tile, startMs: startMs + puff.at * 1000 });
+      if (leafy) {
+        void this.#loadAndPushCastEffect(
+          LEAF_SWIRL_EFFECT,
+          tile.x,
+          tile.y,
+          puff.at,
+          "front",
+          true,
+        );
+      } else {
+        this.#smokePuffs.push({ ...tile, startMs: startMs + puff.at * 1000 });
+      }
     }
-    for (const cue of timeline.sounds) {
+    timeline.sounds.forEach((cue, i) => {
       this.#scheduledSounds.push({
-        filename: cue.filename,
+        filename: leafy ? LEAF_SWIRL_SOUNDS[i] : cue.filename,
         atMs: startMs + cue.at * 1000,
       });
-    }
+    });
 
     this.#deselect();
     this.engine.checkSectionTriggers();

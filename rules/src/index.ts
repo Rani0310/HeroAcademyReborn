@@ -14,6 +14,7 @@ export type {
   BuffEffect,
   BuffConsume,
   BuffSpec,
+  SproutSpec,
 } from "./types.js";
 export type {
   Board,
@@ -45,6 +46,7 @@ export {
   equipGear,
   assaultSquareCount,
   resonanceBonus,
+  aurasOn,
 } from "./buffs.js";
 export {
   manhattanDistance,
@@ -117,6 +119,8 @@ export {
   refillHand,
   returnTileToChest,
 } from "./deck.js";
+export type { Sprouted } from "./growth.js";
+export { growthOf, regrow, regrowthOf, sprout } from "./growth.js";
 export type { TrainResult } from "./train.js";
 export {
   SEND_TRAIN,

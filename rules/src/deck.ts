@@ -149,12 +149,16 @@ function notSkipped(
 
 /**
  * The tiles kept out of an opening rack, by name: the Shaolin's bamboo
- * blocker, the only one in the original, and the Shardbound's Crystal Spire,
- * the remake's own blocker. Each is a `<Type>unit</Type>` like any hero, but
+ * blocker, the only one in the original, and the remake's own two, the
+ * Shardbound's Crystal Spire and the Wildwood's Sapling. Each is a `<Type>unit</Type>` like any hero, but
  * the opening deal (rack fill 0x4592c0, with its "initial" flag set)
  * puts every bamboo tile in the deck on a skip list before it draws.
  */
-export const OPENING_RACK_SKIPPED: readonly string[] = ["bamboo", "sb-spire"];
+export const OPENING_RACK_SKIPPED: readonly string[] = [
+  "bamboo",
+  "sb-spire",
+  "ww-sapling",
+];
 
 /**
  * Deals a game's opening rack of `rackSize` tiles from a team's whole
