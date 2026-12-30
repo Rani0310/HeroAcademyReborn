@@ -260,11 +260,9 @@ export interface GameOptions {
   /**
    * An online game's Resign, which every board with a `submit` has: gives
    * the game up, once the player's confirmed it (behind the app's
-   * "Resigning..."), answering how that ended it for them (no way, if no one
-   * won it: its invitation hadn't been accepted) - or what to tell them if
-   * it couldn't.
+   * "Resigning..."), answering null - or what to tell them if it couldn't.
    */
-  resign?: () => Promise<{ ending: MatchEnding | null } | string>;
+  resign?: () => Promise<string | null>;
   /**
    * An online game's: whether it's the player's turn (the default). On the
    * opponent's, the board only looks, its Submit greyed.
@@ -691,18 +689,17 @@ export async function startGame(
   /**
    * Resign's confirmation, the same bare popup as "Submit Victory!" (iOS
    * 0xdd26e, Steam 0x47ecf0): "Resign" and Cancel. Resigned, the game's
-   * over there and then: the player's defeat, as the original's is
-   * (0x47f170), or no one's if its invitation hadn't been accepted. If it
-   * couldn't be, the popup's back, saying so.
+   * the player's defeat there and then, as the original's is (0x47f170);
+   * if it couldn't be, the popup's back, saying so.
    */
   const confirmResign = (message = "") =>
     confirm(message, "Resign", RESIGN_SOUND, () => {
-      void options.resign!().then((resigned) => {
-        if (typeof resigned === "string") {
-          confirmResign(resigned);
+      void options.resign!().then((failed) => {
+        if (failed !== null) {
+          confirmResign(failed);
           return;
         }
-        game.resigned(resigned.ending);
+        game.resigned();
         matchOver = true;
         askForNextGame();
       });

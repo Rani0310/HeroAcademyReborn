@@ -395,7 +395,9 @@ screen. The board is a screen of the stack too - see below.
   each wait a row under "Waiting" against a "Random Opponent", with the
   original's unknown avatar and symbol, until someone turns up. Tapped, it asks "Stop looking for an opponent?",
   with Cancel Game and Keep Waiting: ours, as the original couldn't stop
-  waiting, in its art and laid out as its Submit confirmation. How the
+  waiting, in its art and laid out as its Submit confirmation. An invitation
+  the opponent hasn't accepted yet does the same, asking "Withdraw your
+  invitation?": the player who sent it has no board to see until then. How the
   strip settles on a page, and how fast a flick has to be to move on one,
   are UIKit's own scroll view in the original, so those are a stand-in.
 - Customize (`customize.ts`), in levels: the original's four
@@ -601,9 +603,9 @@ and see their games:
 | `GET /games/<id>`                | One of the player's games, their own tiles, the last turn, whether the opponent holds a unit, and all they have left: `{"game", "tiles", "board", "opponentHolding", "opponentTiles"}` |
 | `POST /games/<id>/accept`        | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                                                              |
 | `POST /games/<id>/decline`       | Declines its invitation: the game ends, declined                                                                                                                                       |
-| `POST /games/<id>/cancel`        | Stops waiting in it for a random opponent: 204, the game gone                                                                                                                          |
+| `POST /games/<id>/cancel`        | Stops waiting in it for an opponent: 204, the game gone if for a random one, and an invitation withdrawn                                                                               |
 | `POST /games/<id>/turn`          | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                                                        |
-| `POST /games/<id>/resign`        | Gives it up: the game ends, resigned, and the other player wins it, if they'd accepted it                                                                                              |
+| `POST /games/<id>/resign`        | Gives it up: the game ends, resigned, and the other player wins it                                                                                                                     |
 | `POST /games/<id>/seen`          | Says the player's opened it and seen how it ended (its `notify`): 204                                                                                                                  |
 | `POST /matchmaking`              | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`                                                    |
 | `GET /players/<nickname>`        | Looks a player up before a game with them, as the original's Create Game does                                                                                                          |
@@ -736,10 +738,11 @@ Postgres's LISTEN/NOTIFY would be the way to share them.
 
 A player can resign a game they've a team in, on either player's turn
 (`resignGame`; the board's Settings menu, once confirmed). It ends with the
-outcome "resigned" (migration 20), won by the other player. Resigning an
-invitation that hasn't been accepted withdraws it: it has no winner, as a
-game timed out before anyone took a turn has none, and both players'
-lists say so ("you withdrew your invitation to", "invitation withdrawn
+outcome "resigned" (migration 20), won by the other player. An invitation
+that hasn't been accepted can't be resigned: its creator cancels it
+(`cancelGame`), from its row of the games list. That ends it "resigned"
+with no winner, as a game timed out before anyone took a turn has none, and
+both players' lists say so ("you withdrew your invitation to", "invitation withdrawn
 by"). Only a game that's going can be resigned (`not-going`); one the
 player has already resigned answers the same again, in case the first
 answer was lost.

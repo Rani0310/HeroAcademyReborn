@@ -5826,17 +5826,15 @@ export class GameController {
 
   /**
    * The player's resigned the game (the original's 0x47f170, as the
-   * server's answer comes in), and it's over with `outcome` (endMatch):
-   * their defeat, or null if no one won it, its invitation not accepted
-   * yet. On whoever's turn it was, nothing's left to do or undo on it, and
-   * Submit greys.
+   * server's answer comes in): it's their defeat (endMatch), on whoever's
+   * turn it was. Nothing's left to do or undo on it, and Submit greys.
    */
-  resigned(outcome: "defeat" | "victory" | null): void {
+  resigned(): void {
     this.history.length = 0;
     this.#clearHandSelection();
     this.#deselect();
     this.#submit = "waiting";
-    this.endMatch(outcome);
+    this.endMatch("defeat");
     this.#refresh();
   }
 

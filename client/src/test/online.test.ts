@@ -317,6 +317,7 @@ test("cancelOnlineGame: posts to the game's cancel address (id escaped), answere
     restore();
     for (const key of [
       "Stop looking for an opponent?",
+      "Withdraw your invitation?",
       "Cancel Game",
       "Keep Waiting",
       "Canceling",

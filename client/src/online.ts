@@ -84,8 +84,8 @@ export interface OnlineGame {
   /**
    * The seat that won it, once it's won, or timed out after a turn was
    * taken or resigned (the other seat's); null otherwise - a game timed
-   * out before anyone took a turn has none, nor has one its creator
-   * resigned before its invitation was accepted.
+   * out before anyone took a turn has none, nor has an invitation its
+   * creator withdrew before it was accepted.
    */
   winner: number | null;
   /**
@@ -481,9 +481,10 @@ export function declineOnlineGame(
 }
 
 /**
- * Stops waiting in game `id` for a random opponent: ours, as the original
- * couldn't. It's gone from the player's games - unless someone's joined it
- * in time.
+ * Stops waiting in game `id` for an opponent: ours, as the original
+ * couldn't. One waiting for a random opponent is gone from the player's
+ * games, and an invitation is withdrawn - unless someone's joined it, or
+ * accepted, in time.
  */
 export function cancelOnlineGame(
   deps: ServerDeps,

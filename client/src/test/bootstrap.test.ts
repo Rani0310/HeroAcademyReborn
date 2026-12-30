@@ -279,8 +279,8 @@ class FakeController {
     this.sent.push(`ended in ${outcome}`);
     this.lifecycle.push(`ended in ${outcome}`);
   }
-  resigned(outcome: string | null) {
-    this.sent.push(`resigned in ${outcome}`);
+  resigned() {
+    this.sent.push("resigned");
     this.submitState = "waiting";
   }
   async start() {
@@ -1789,54 +1789,49 @@ const resignPopup = (element: HTMLElement) => {
   };
 };
 
-test("Resign: sounds, takes the menu away at once and asks to confirm it; Cancel resigns nothing, and confirmed it's over as the server says - the player's defeat, or no one's - with the menu's Rematch and a Next Game to go to", async () => {
+test("Resign: sounds, takes the menu away at once and asks to confirm it; Cancel resigns nothing, and confirmed it's the player's defeat, with the menu's Rematch and a Next Game to go to", async () => {
   const restore = withFonts();
   try {
-    for (const ending of ["defeat", null] as const) {
-      let asked = 0;
-      let answer!: (resigned: { ending: "defeat" | null }) => void;
-      const b = await withMenu({
-        ...ONLINE,
-        resign: () => {
-          asked++;
-          return new Promise((resolve) => (answer = resolve));
-        },
-        nextGame: async () => () => {},
-      });
-      const popup = resignPopup(b.element);
-      b.open();
-      played.length = 0;
-      b.press("Resign");
-      ok(!b.shown());
-      ok(!b.closing(), "no fade");
-      ok(popup.shown());
-      deepEqual(popup.says(), ["", "Resign", "Cancel"]);
-      popup.press("cancel");
-      ok(!popup.shown());
-      equal(asked, 0);
-      deepEqual(played, [
-        PUSH,
-        `HeroAcademySteam/data/${SUBMIT_SOUNDS.cancel}`,
-      ]);
+    let asked = 0;
+    let answer!: (failed: string | null) => void;
+    const b = await withMenu({
+      ...ONLINE,
+      resign: () => {
+        asked++;
+        return new Promise((resolve) => (answer = resolve));
+      },
+      nextGame: async () => () => {},
+    });
+    const popup = resignPopup(b.element);
+    b.open();
+    played.length = 0;
+    b.press("Resign");
+    ok(!b.shown());
+    ok(!b.closing(), "no fade");
+    ok(popup.shown());
+    deepEqual(popup.says(), ["", "Resign", "Cancel"]);
+    popup.press("cancel");
+    ok(!popup.shown());
+    equal(asked, 0);
+    deepEqual(played, [PUSH, `HeroAcademySteam/data/${SUBMIT_SOUNDS.cancel}`]);
 
-      b.open();
-      b.press("Resign");
-      played.length = 0;
-      popup.press("submit");
-      deepEqual(played, [`HeroAcademySteam/data/${RESIGN_SOUND}`]);
-      ok(!popup.shown());
-      equal(asked, 1);
-      await settle();
-      deepEqual(b.game.sent, [], "not until the server's said so");
-      answer({ ending });
-      await settle();
-      deepEqual(b.game.sent, [`resigned in ${ending}`]);
-      ok(!popup.shown());
-      ok(b.game.nextGameShown);
-      b.open();
-      deepEqual(b.labels().slice(0, 2), ["Replay", "Rematch"]);
-      b.running.stop();
-    }
+    b.open();
+    b.press("Resign");
+    played.length = 0;
+    popup.press("submit");
+    deepEqual(played, [`HeroAcademySteam/data/${RESIGN_SOUND}`]);
+    ok(!popup.shown());
+    equal(asked, 1);
+    await settle();
+    deepEqual(b.game.sent, [], "not until the server's said so");
+    answer(null);
+    await settle();
+    deepEqual(b.game.sent, ["resigned"]);
+    ok(!popup.shown());
+    ok(b.game.nextGameShown);
+    b.open();
+    deepEqual(b.labels().slice(0, 2), ["Replay", "Rematch"]);
+    b.running.stop();
   } finally {
     restore();
   }
@@ -1845,7 +1840,7 @@ test("Resign: sounds, takes the menu away at once and asks to confirm it; Cancel
 test("Resign that couldn't be says why on its confirmation, the game going on, and can be tried again", async () => {
   const restore = withFonts();
   try {
-    const answers = ["Failed to resign.", { ending: "defeat" as const }];
+    const answers = ["Failed to resign.", null];
     const b = await withMenu({
       ...ONLINE,
       resign: async () => answers.shift()!,
@@ -1862,7 +1857,7 @@ test("Resign that couldn't be says why on its confirmation, the game going on, a
     equal(b.labels()[1], "Resign");
     popup.press("submit");
     await settle();
-    deepEqual(b.game.sent, ["resigned in defeat"]);
+    deepEqual(b.game.sent, ["resigned"]);
     b.running.stop();
   } finally {
     restore();

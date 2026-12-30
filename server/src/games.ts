@@ -64,8 +64,8 @@ export interface Game {
   /**
    * The seat that won it, once it's won, or timed out after a turn was
    * taken or resigned (the other seat's); null otherwise - a game timed
-   * out before anyone took a turn has none, nor has one its creator
-   * resigned before its invitation was accepted.
+   * out before anyone took a turn has none, nor has an invitation its
+   * creator withdrew before it was accepted (cancelGame).
    */
   winner: number | null;
   /** The asking player's own seat. */
@@ -335,13 +335,19 @@ export type CancelResult =
   { ok: true } | { ok: false; problem: "no-such-game" | "not-waiting" };
 
 /**
- * Cancels game `id`, which `accountId` is waiting in for a random opponent
- * (findOpponent): ours, as the original had no way to stop waiting. It's
- * over, and no longer among their games (gamesOf) - kept till sweepGames
- * deletes it, so that it's a change like any other for their lists to hear
- * of. Once someone's joined it, it can't be.
+ * Cancels game `id`, which `accountId` started and is still waiting in for
+ * an opponent: ours, as the original had no way to stop waiting. One
+ * waiting for a random opponent (findOpponent) is over, and no longer among
+ * their games (gamesOf) - kept till sweepGames deletes it, so that it's a
+ * change like any other for their lists to hear of. An invitation is
+ * withdrawn: it ends resigned with no winner, and stays among both
+ * players' games. Once someone's joined it, or accepted, it can't be; but
+ * one that's over with no one having won it is fine to cancel, as there's
+ * nothing left to wait for: declined meanwhile, or cancelled already by a
+ * request whose answer was lost.
  *
- * Under MATCHMAKING_LOCK, so no one can be joining it meanwhile.
+ * Under MATCHMAKING_LOCK, so no one can be joining it meanwhile, then
+ * CHANGES_LOCK before the game's looked at, so no one can be accepting it.
  */
 export async function cancelGame(
   db: Database,
@@ -350,19 +356,27 @@ export async function cancelGame(
 ): Promise<CancelResult> {
   return db.transaction(async (tx) => {
     await tx.query("SELECT pg_advisory_xact_lock($1)", [MATCHMAKING_LOCK]);
+    await tx.query(`SELECT 1 FROM ${ONE_CHANGE_AT_A_TIME}`);
     const { rows } = await tx.query(
-      `UPDATE games g SET is_complete = true, outcome = 'cancelled',
+      `UPDATE games g SET is_complete = true,
+         outcome = CASE WHEN ${HAS_OPPONENT}
+                     THEN 'resigned' ELSE 'cancelled' END,
          ended_at = now(), change = nextval('game_changes')
-       FROM ${ONE_CHANGE_AT_A_TIME}
-       WHERE g.id = $1 AND NOT g.is_complete AND NOT ${HAS_OPPONENT}
+       WHERE g.id = $1 AND NOT g.is_complete
          AND EXISTS (SELECT 1 FROM game_players
-                     WHERE game_id = g.id AND account_id = $2)
+                     WHERE game_id = g.id AND account_id = $2 AND seat = 0)
+         AND NOT EXISTS (SELECT 1 FROM game_players
+                         WHERE game_id = g.id AND seat = 1
+                           AND team IS NOT NULL)
        RETURNING g.id`,
       [id, accountId],
     );
     if (rows.length > 0) return { ok: true };
     const game = await findGame(tx, accountId, id);
-    return { ok: false, problem: game ? "not-waiting" : "no-such-game" };
+    if (!game) return { ok: false, problem: "no-such-game" };
+    return game.complete && game.winner === null
+      ? { ok: true }
+      : { ok: false, problem: "not-waiting" };
   });
 }
 
@@ -758,13 +772,10 @@ export type ResignResult =
  * Resigns game `id` for `accountId`: the original's Resign. It's over, on
  * either player's turn, and the other player's won it - and has still to
  * see it end (Game.notify), as the original told them ("%@ resigned!").
- * Resigned by its creator before its invitation's been accepted, no one's
- * won it, and there's nothing for the invited player to open: a game no
- * one played has no winner, as for one timed out (sweepGames).
  *
- * Only a game that's going, that they've a team in (an invitation is
- * declined instead) and an opponent (waiting for one is cancelled
- * instead). Resigning again a game they've resigned is fine: the first
+ * Only a game that's going, that both players have a team in: an
+ * invitation is declined, or by its creator cancelled (cancelGame), as
+ * waiting for a random opponent is. Resigning again a game they've resigned is fine: the first
  * answer may never have reached them.
  */
 export async function resignGame(
@@ -776,29 +787,26 @@ export async function resignGame(
     // First, so the game's looked at as whatever held the lock left it: a
     // turn that won it, or its invitation accepted.
     await tx.query(`SELECT 1 FROM ${ONE_CHANGE_AT_A_TIME}`);
-    const { rows } = await tx.query<{ winner: number | null }>(
+    const { rows } = await tx.query<{ winner: number }>(
       `UPDATE games g SET is_complete = true, outcome = 'resigned',
-         winner = CASE WHEN them.team IS NULL THEN NULL ELSE them.seat END,
-         ended_at = now(), change = nextval('game_changes')
+         winner = them.seat, ended_at = now(), change = nextval('game_changes')
        FROM game_players me, game_players them
        WHERE g.id = $1 AND NOT g.is_complete
          AND me.game_id = g.id AND me.account_id = $2 AND me.team IS NOT NULL
          AND them.game_id = g.id AND them.seat <> me.seat
+         AND them.team IS NOT NULL
        RETURNING g.winner`,
       [id, accountId],
     );
-    const winner = rows[0]?.winner ?? null;
-    if (winner !== null) {
+    if (rows.length > 0) {
       await tx.query(
         "UPDATE game_players SET notify = true WHERE game_id = $1 AND seat = $2",
-        [id, winner],
+        [id, rows[0]!.winner],
       );
     }
     const game = await findGame(tx, accountId, id);
     if (!game) return { ok: false, problem: "no-such-game" };
-    // With no winner, it was its creator, seat 0, who resigned it.
-    const theirs =
-      game.outcome === "resigned" && (game.winner ?? 1) !== game.you;
+    const theirs = game.outcome === "resigned" && game.winner === 1 - game.you;
     return theirs ? { ok: true, game } : { ok: false, problem: "not-going" };
   });
 }

@@ -7,7 +7,8 @@
 //   GET  /games/<id>          one of their games, with their own tiles
 //   POST /games/<id>/accept   accept its invitation: {"team": "<civ>"}
 //   POST /games/<id>/decline  decline its invitation
-//   POST /games/<id>/cancel   stop waiting in it for a random opponent
+//   POST /games/<id>/cancel   stop waiting in it for an opponent: a
+//                             random one, or an invitation's to accept
 //   POST /games/<id>/turn     take a turn: {"rack", "returned", "board"}
 //   POST /games/<id>/resign   give it up: the other player wins it
 //   POST /games/<id>/seen     say the player's opened it and seen how it

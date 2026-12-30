@@ -19,6 +19,7 @@ import {
   sectionOf,
   shapeOf,
   statusText,
+  isWaiting,
   stillWaitingText,
   timeAgo,
   TOLD_GAMES_TICK_MS,
@@ -120,7 +121,7 @@ function game(changes: Partial<OnlineGame> = {}): OnlineGame {
       {
         seat: 1,
         nickname: "Bob-the-Brave",
-        team: null,
+        team: "humans",
         color: null,
         avatar: null,
       },
@@ -607,8 +608,7 @@ test("createGamesScreen: a game's row shows both teams' symbols, VS, the opponen
     src(mine, ".games-symbol.local"),
     "HeroAcademySteam/data/UI/OR-Symbol-hd.png",
   );
-  // Bob hasn't picked a team yet.
-  equal(src(mine, ".games-symbol.remote"), UNKNOWN_SYMBOL);
+  equal(src(mine, ".games-symbol.remote"), SYMBOLS.get("humans"));
   // Each opponent in their own pick for their seat: Bob, away, has none,
   // so the away side's first, Red; Cyrano, who made his game, is home, in
   // his home pick, Cyan.
@@ -1191,6 +1191,35 @@ test("openRoute, opponentIn: a game still waiting for a random opponent has none
   equal(opponentIn(game({ you: 1 }))!.nickname, "Ada_99");
 });
 
+/** Ada's game `id`, Bob invited to it and yet to accept. */
+const invitedGame = (id: string, overrides: Partial<OnlineGame> = {}) => {
+  const [ada, bob] = game().players;
+  return game({
+    id,
+    turn: 1,
+    turnCount: 0,
+    lastTurnAt: null,
+    players: [ada!, { ...bob!, team: null }],
+    ...overrides,
+  });
+};
+
+test("isWaiting, openRoute: the player who sent an invitation has no board to see until it's accepted, or it's over; the one invited is to answer it", () => {
+  const tiles = { rack: ["axe"], deck: [] };
+  const invited = invitedGame("g-3");
+  ok(isWaiting(invited));
+  equal(openRoute({ game: invited, tiles }), FAILED_TO_LOAD_GAME);
+  const board = { screen: "game", id: "g-3" };
+  for (const outcome of ["declined", "resigned", "timed-out"] as const) {
+    const over = invitedGame("g-3", { complete: true, outcome });
+    ok(!isWaiting(over));
+    deepEqual(openRoute({ game: over, tiles }), board);
+  }
+  ok(!isWaiting(game({ id: "g-3" })));
+  deepEqual(openRoute({ game: game({ id: "g-3" }), tiles }), board);
+  ok(!isWaiting({ ...invited, you: 1 }));
+});
+
 test("createGamesScreen: each game waiting for a random opponent has its row under Waiting - no name, team or colour of anyone's - till the opponent's found", async () => {
   mock.timers.enable({ apis: ["setInterval"] });
   const { screen, fetches, find, findAll } = gamesScreen();
@@ -1308,6 +1337,66 @@ test("createGamesScreen: tapping a game waiting for a random opponent asks wheth
     ["g-1"],
   );
   equal(find(".toast").textContent, "");
+  screen.dispose!();
+});
+
+test("createGamesScreen: tapping an invitation not accepted yet asks whether to withdraw it, with the same Cancel Game and Keep Waiting, and opens nothing; accepted, answered or yours to answer, it opens", async () => {
+  const { screen, fetches, opens, cancels, find, findAll } = gamesScreen();
+  const asking = () => find(".games-cancel").classList.contains("visible");
+  screen.onShow();
+  fetches[0]!({
+    games: [
+      invitedGame("g-1"),
+      waitingGame("g-2"),
+      game({ id: "g-3" }),
+      invitedGame("g-4", { complete: true, outcome: "declined" }),
+      invitedGame("g-5", { you: 1 }),
+    ],
+    symbols: SYMBOLS,
+    homeColor: null,
+    avatar: null,
+  });
+  await settle();
+  const tap = (id: string) =>
+    findAll(".games-game")
+      .find((row) => row.dataset.game === id)!
+      .click();
+  // Bob hasn't picked a team yet.
+  equal(
+    find('[data-game="g-1"] .games-symbol.remote').getAttribute("src"),
+    UNKNOWN_SYMBOL,
+  );
+  tap("g-1");
+  ok(asking());
+  match(find(".games-cancel-text").textContent!, /Withdraw your invitation/);
+  match(find(".games-cancel-game").textContent!, /Cancel Game/);
+  match(find(".games-cancel-keep").textContent!, /Keep Waiting/);
+  find(".games-cancel-keep").click();
+  ok(!asking());
+  equal(cancels.length, 0);
+  // The random one's own words, still.
+  tap("g-2");
+  match(find(".games-cancel-text").textContent!, /Stop looking for/);
+  find(".games-cancel-keep").click();
+
+  tap("g-1");
+  find(".games-cancel-game").click();
+  deepEqual(
+    cancels.map(({ id }) => id),
+    ["g-1"],
+  );
+  cancels[0]!.answer();
+  await settle();
+  equal(fetches.length, 2, "fetched again, withdrawn");
+  equal(opens.length, 0);
+
+  for (const id of ["g-3", "g-4", "g-5"]) {
+    tap(id);
+    ok(!asking(), id);
+    equal(opens.at(-1)!.id, id);
+    opens.at(-1)!.answer();
+    await settle();
+  }
   screen.dispose!();
 });
 
