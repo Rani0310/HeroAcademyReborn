@@ -2045,4 +2045,255 @@
       </BuffInfo>
       <ReplaceEquip/>
    </entity>
+   <!-- The Shardbound: the remake's own team, not one of the original game's. Their art is made from the shipped teams' by re/scripts/build_shardbound.py. -->
+   <entity name="sb-guard">
+      <Type>unit</Type>
+      <Class>Fighter</Class>
+      <Puppet>Civ/Shardbound/Guard/SB-Guard</Puppet>
+      <Portrait>UI/Avatars/SB-Guard.jpg</Portrait>
+      <LargePortrait>UI/SB-RaceStats_Guard-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>1000</Hitpoints>
+      <Defense>20</Defense>
+      <Power>200</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>1</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo>
+         <AttachProto>sb-rootDebuff</AttachProto>
+      </AttackInfo>
+      <ShowMeleeSlashEffect/>
+      <Resonance strength="1"/>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="sb-lancer">
+      <Type>unit</Type>
+      <Class>Shooter</Class>
+      <Puppet>Civ/Shardbound/Lancer/SB-Lancer</Puppet>
+      <Portrait>UI/Avatars/SB-Lancer.jpg</Portrait>
+      <LargePortrait>UI/SB-RaceStats_Lancer-hd.png</LargePortrait>
+      <AnchorPoint x="0.43" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <Defense>0</Defense>
+      <Power>250</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>3</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo pierceMultiplier="0.6" meleeDamageMultiplier="0.5" meleeAnim="AttackMelee"/>
+      <ShowMeleeSlashEffect/>
+      <Resonance strength="1"/>
+      <EffectOverride category="ImpactRanged">Civ/Shardbound/Effects/FX-LancerAtkImpact01</EffectOverride>
+      <EffectOverride category="ImpactRangedBig">Civ/Shardbound/Effects/FX-LancerAtkImpact01</EffectOverride>
+      <ProjectileInfo>
+         <Art>Civ/Shardbound/Lancer/Textures/SB-LanceProjectile.png</Art>
+         <MoveType>Direct</MoveType>
+         <OrientType>Direction</OrientType>
+         <Speed>600.0</Speed>
+         <HideForBigAttack/>
+      </ProjectileInfo>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="sb-caller">
+      <Type>unit</Type>
+      <Class>Caster</Class>
+      <Puppet>Civ/Shardbound/Caller/SB-Caller</Puppet>
+      <Portrait>UI/Avatars/SB-Caller.jpg</Portrait>
+      <LargePortrait>UI/SB-RaceStats_Caller-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <Defense>0</Defense>
+      <Power>200</Power>
+      <DamageType>Magic</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>2</MaxRange>
+      <AOERadius>1</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo AOEDamageConservation="0.5" AOEUsesGridDistance="true">
+         <AttachProto>sb-cloudDebuff</AttachProto>
+      </AttackInfo>
+      <Resonance strength="1"/>
+      <EffectOverride rotate="false" offsetZ="-10" timeOffset="-0.3" category="ImpactMagic">Civ/Shardbound/Effects/FX-CallerAtk01</EffectOverride>
+      <EffectOverride rotate="false" offsetZ="-10" timeOffset="-0.4" category="ImpactMagicBig">Civ/Shardbound/Effects/FX-CallerAtkBig01</EffectOverride>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="sb-resonator">
+      <Type>unit</Type>
+      <Class>Support</Class>
+      <Puppet>Civ/Shardbound/Resonator/SB-Resonator</Puppet>
+      <Portrait>UI/Avatars/SB-Resonator.jpg</Portrait>
+      <LargePortrait>UI/SB-RaceStats_Resonator-hd.png</LargePortrait>
+      <AnchorPoint x="0.35" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <Defense>0</Defense>
+      <Power>200</Power>
+      <DamageType>Magic</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>2</MaxRange>
+      <AOERadius>0</AOERadius>
+      <RoleBonus>2.0</RoleBonus>
+      <AttackInfo/>
+      <Resonance strength="2"/>
+      <EffectOverride category="ImpactMagic">Effects/FX-ImpactClericAtk01</EffectOverride>
+      <EffectOverride category="ImpactMagicBig">Effects/FX-ImpactClericAtkBig01</EffectOverride>
+      <CanHeal/>
+      <CanRevive hpMultiplier="0.25"/>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="sb-colossus">
+      <Type>unit</Type>
+      <Class>Super Unit</Class>
+      <Puppet>Civ/Shardbound/Colossus/SB-Colossus</Puppet>
+      <Portrait>UI/Avatars/SB-Colossus.jpg</Portrait>
+      <LargePortrait>UI/SB-RaceStats_Colossus-hd.png</LargePortrait>
+      <AnchorPoint x="0.3" y="0.22"/>
+      <Hitpoints>1200</Hitpoints>
+      <Defense>0</Defense>
+      <Power>250</Power>
+      <DamageType>physical</DamageType>
+      <MoveRange>2</MoveRange>
+      <MinRange>1</MinRange>
+      <MaxRange>1</MaxRange>
+      <AOERadius>1</AOERadius>
+      <RoleBonus>1.0</RoleBonus>
+      <AttackInfo whirlwind="" AOEDamageConservation="0.5" knockback="1"/>
+      <ShowMeleeSlashEffect/>
+      <Resonance strength="1"/>
+      <NotKnockbackable/>
+      <DeployInfo>DeployZone</DeployInfo>
+      <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <KeepsPlayerInGame/>
+   </entity>
+   <entity name="sb-spire">
+      <Type>unit</Type>
+      <Class>Blocker</Class>
+      <Puppet>Civ/Shardbound/Spire/SB-Spire</Puppet>
+      <Portrait>UI/Avatars/SB-Spire.jpg</Portrait>
+      <LargePortrait>UI/SB-RaceStats_Spire-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.22"/>
+      <Hitpoints>800</Hitpoints>
+      <MoveRange>0</MoveRange>
+      <MinRange>1000</MinRange>
+      <MaxRange>0</MaxRange>
+      <DeployInfo DisallowDeployZone="">GameBoard</DeployInfo>
+      <DeploySound>sound/Game_Crystal_Shields_Up.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+      <Resonance strength="1"/>
+      <SelectableOnlyOnTileRack/>
+      <AttackableByAll/>
+      <NotHealable/>
+      <NotKnockbackable/>
+      <CantTeleportWith/>
+      <NotEquippable/>
+      <Inanimate/>
+      <DiesOnKnockOut/>
+      <DeployToEntityState>KnockedOut</DeployToEntityState>
+   </entity>
+   <entity name="sb-prismPlate">
+      <Type>gear</Type>
+      <Class>Gear: Armor</Class>
+      <Puppet>Civ/Shardbound/Gear/SB-PrismPlate</Puppet>
+      <Portrait>UI/Avatars/SB-PrismPlate.jpg</Portrait>
+      <LargePortrait>UI/SB-RaceStats_PrismPlate-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.2"/>
+      <HelperIconInfo offsetX="-22.0" offsetY="-15.0" scale="0.5"/>
+      <DeployInfo relation="ally">Unit</DeployInfo>
+      <DeploySound>sound/Deploy_Shield.mp3</DeploySound>
+      <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+      <PickUpSound>sound/Touch_Shield.mp3</PickUpSound>
+      <DeployCost>1</DeployCost>
+      <EquipCategory>armor</EquipCategory>
+      <EquipAnim>UpgradeArmor</EquipAnim>
+      <BuffInfo>
+         <Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect>
+         <Effect type="modifyStat" target="RangedSpikes" relativity="absolute">50</Effect>
+      </BuffInfo>
+   </entity>
+   <entity name="sb-draught">
+      <Type>buff</Type>
+      <Class>Consumable</Class>
+      <Puppet>Civ/Shardbound/Gear/SB-Draught</Puppet>
+      <Portrait>UI/Avatars/SB-Draught.jpg</Portrait>
+      <LargePortrait>UI/SB-RaceStats_Draught-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.2"/>
+      <HelperIconInfo offsetX="22.0" offsetY="-15.0" scale="0.5"/>
+      <DeployInfo relation="ally">Unit</DeployInfo>
+      <DeploySound>sound/JiangHu_Heal.mp3</DeploySound>
+      <SelectSound>sound/Touch_Potion.mp3</SelectSound>
+      <PickUpSound>sound/Touch_Potion.mp3</PickUpSound>
+      <DeployCost>1</DeployCost>
+      <CanHeal/>
+      <BuffInfo>
+         <Effect type="heal" target="Hitpoints" relativity="absolute">1000</Effect>
+         <Effect type="modifyStat" target="AttackRange" relativity="absolute">1</Effect>
+         <ConsumeType>Attack</ConsumeType>
+         <Aura>ComboPotionAura</Aura>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
+   <entity name="sb-lodestone">
+      <Type>power</Type>
+      <Class>Spell</Class>
+      <Puppet>Civ/Shardbound/Gear/SB-Lodestone</Puppet>
+      <Portrait>UI/Avatars/SB-Lodestone.jpg</Portrait>
+      <LargePortrait>UI/SB-RaceStats_Lodestone-hd.png</LargePortrait>
+      <AnchorPoint x="0.5" y="0.2"/>
+      <Power>200</Power>
+      <AttackInfo knockback="-1" AOEUsesGridDistance="true"/>
+      <AOERadius>2</AOERadius>
+      <DamageType>Magic</DamageType>
+      <DeployInfo>GameBoard</DeployInfo>
+      <DeployEffect>Civ/Shardbound/Effects/FX-Implosion</DeployEffect>
+      <DeploySound>sound/Game_Crystal_Shields_Down.mp3</DeploySound>
+      <SelectSound>sound/Touch_Ring.mp3</SelectSound>
+      <PickUpSound>sound/Touch_Ring.mp3</PickUpSound>
+   </entity>
+   <entity name="sb-rootDebuff">
+      <Type>buff</Type>
+      <Class>Buff</Class>
+      <AnchorPoint x="0.5" y="0.25"/>
+      <BuffInfo>
+         <Aura>RootDebuff</Aura>
+         <Effect type="modifyStat" target="MoveRange" relativity="decreaseTo">1</Effect>
+         <ConsumeType>Move</ConsumeType>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
+   <entity name="sb-cloudDebuff">
+      <Type>buff</Type>
+      <Class>Buff</Class>
+      <AnchorPoint x="0.5" y="0.25"/>
+      <BuffInfo>
+         <Aura>SwordGirlDebuff</Aura>
+         <Effect type="modifyStat" target="AttackRange" relativity="decreaseTo">1</Effect>
+         <ConsumeType>PowerUsingAction</ConsumeType>
+      </BuffInfo>
+      <ReplaceEquip/>
+   </entity>
 </database>

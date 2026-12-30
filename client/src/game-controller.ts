@@ -26,6 +26,8 @@ import {
   isWounded,
   effectiveMoveRange,
   effectiveStat,
+  resonanceBonus,
+  attackRange,
   computeHealTargets,
   resolveHeal,
   applyHealResult,
@@ -1024,6 +1026,8 @@ const INANIMATE_IDLE_WEAK_HP_FRACTION = 0.25;
  * puppet, no special-casing needed.
  */
 const KO_AURA = "KnockedOut";
+/** The aura on a unit its neighbours' Resonance is adding to (the Shardbound's team bonus) - see #updateResonating. */
+const RESONANCE_AURA = "Resonance";
 
 /**
  * The `<Aura type="PremiumSquare...">` name for the coloured ring a unit
@@ -1938,6 +1942,8 @@ export class GameController {
    * #playEventReactions.
    */
   #premiumRingHeldUntilMs: Map<number, number> = new Map();
+  /** The units shown with their Resonance on - see #updateResonating. */
+  #resonating: ReadonlySet<number> = new Set();
   /** Each unit's counted auras (`${unitId}:${aura}`), as last drawn - see countedAuraPoses. */
   #countedAuras: Map<string, CountedAura> = new Map();
   /**
@@ -3087,6 +3093,7 @@ export class GameController {
       const item = this.#powerups.get(typeName);
       for (const buff of this.#buffsLeftBy(typeName)) names.add(buff.aura);
       names.add(stats?.aura?.spec.aura ?? "");
+      if (stats && stats.resonance > 0) names.add(RESONANCE_AURA);
       const aura = item?.buff?.aura;
       if (aura) names.add(aura);
     }
@@ -3515,6 +3522,30 @@ export class GameController {
     }
   }
 
+  /**
+   * Brings #resonating into line with the board: the units their
+   * neighbours' Resonance adds to (rules' resonanceBonus). The rules have a
+   * unit on its new square, or knocked out, from the moment the action is
+   * made, so this waits until nobody is still on the way there on screen -
+   * walking, teleporting, rising from a body, or about to be hit.
+   */
+  #updateResonating(): void {
+    const { units } = this.game;
+    const underway = units.some(
+      (u) =>
+        this.#animState.get(u.id)?.name === "Move" ||
+        this.#teleports.has(u.id) ||
+        this.#raisedAppearMs.has(u.id) ||
+        (this.#premiumRingHeldUntilMs.get(u.id) ?? 0) > this.#animMs,
+    );
+    if (underway) return;
+    this.#resonating = new Set(
+      units
+        .filter((u) => !u.knockedOut && resonanceBonus(this.game, u) > 0)
+        .map((u) => u.id),
+    );
+  }
+
   #renderInner(nowMs: number): void {
     // Timestamps come from two clocks - a click's #refresh passes
     // performance.now(), the frame loop requestAnimationFrame's frame time -
@@ -3581,6 +3612,7 @@ export class GameController {
       ...this.#trainDrags.map((d) => d.unit),
     ];
 
+    this.#updateResonating();
     for (const unit of units) {
       this.#changeLook(unit);
       const puppet = this.#unitPuppet(unit);
@@ -3730,12 +3762,14 @@ export class GameController {
       // Idle until the attacker's impact frame, and the ring should land
       // with that hit. Otherwise its own aura's ring while it's standing -
       // the paladin's Defiance, under her: an action's record has it only
-      // for a unit that isn't knocked out (0x42a237).
+      // for a unit that isn't knocked out (0x42a237). The remake's own
+      // Shardbound have their Resonance's the same way.
       const stateAura = clearing
         ? undefined
         : animName === "KnockedOut" || animName === "KnockedOutIdle"
           ? KO_AURA
-          : unit.stats.aura?.spec.aura;
+          : (unit.stats.aura?.spec.aura ??
+            (this.#resonating.has(unit.id) ? RESONANCE_AURA : undefined));
       // The coloured ring for a premium square the unit is standing on. Its
       // tile key is committed only once the unit has *stopped* moving there
       // (still mid-Move -> leave last frame's value be, so the ring stays
@@ -4391,7 +4425,10 @@ export class GameController {
     const lunges = (t: Unit) => {
       const distance = manhattanDistance(this.selectedUnit!, t);
       const { stats } = this.selectedUnit!;
-      return distance > stats.maxRange && distance <= stats.attack.intercept;
+      return (
+        distance > attackRange(this.selectedUnit!) &&
+        distance <= stats.attack.intercept
+      );
     };
     // A readied tile - tapped, or lifted for a drag, which readies it too -
     // that can rise out of a body marks each one it could land on with the
@@ -4790,6 +4827,7 @@ export class GameController {
     };
     if (stats.type !== "unit") return { kind: "item", ...header };
     const { bonusRange } = stats;
+    const maxRange = unit ? attackRange(unit) : stats.maxRange;
     const magical = stats.damageType.toLowerCase() === "magic";
     return unitBioContent({
       ...header,
@@ -4805,9 +4843,13 @@ export class GameController {
       baseDefense: stats.defense,
       resist: unit ? effectiveStat(this.game, unit, "resist") : stats.resist,
       baseResist: stats.resist,
-      maxRange: stats.maxRange,
+      maxRange,
       baseMaxRange: stats.maxRange,
-      bonusRange: Math.max(bonusRange.xMax, bonusRange.yMax),
+      // Gone while its reach is cut short (see rules' inAttackReach).
+      bonusRange:
+        maxRange < stats.maxRange
+          ? 0
+          : Math.max(bonusRange.xMax, bonusRange.yMax),
       moveRange: unit ? effectiveMoveRange(this.game, unit) : stats.moveRange,
       baseMoveRange: stats.moveRange,
     });

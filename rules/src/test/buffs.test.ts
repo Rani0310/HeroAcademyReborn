@@ -13,6 +13,7 @@ import {
   equipGear,
   crystalDamageBonus,
   assaultSquareCount,
+  resonanceBonus,
 } from "../buffs.js";
 import {
   createUnit,
@@ -540,4 +541,53 @@ test("attachTurnEndBuffs: every standing sniper of the player's crouches, once, 
     [1, 1, 0, 0, 0],
   );
   deepEqual(attachTurnEndBuffs(state, 0), [], "a second go adds none");
+});
+
+// --- Resonance (the Shardbound's team bonus, the remake's own) --------------
+
+/** A unit that resonates, counting as `resonance` units. */
+const shardbound = (x: number, y: number, resonance = 1, player = 0) =>
+  createUnit("sb", unitStats({ defense: 20, resonance }), player, x, y);
+
+test("resonance: 10% Defense and Resist for each resonating teammate on the eight squares around it", () => {
+  const unit = shardbound(4, 2);
+  const beside = shardbound(5, 2);
+  const corner = shardbound(3, 3);
+  const away = shardbound(6, 2);
+  const state = gameState([unit, beside, corner, away]);
+  equal(resonanceBonus(state, unit), 20);
+  equal(effectiveStat(state, unit, "defense"), 40);
+  equal(effectiveStat(state, unit, "resist"), 20);
+  equal(effectiveStat(state, unit, "power"), 300);
+});
+
+test("resonance: an enemy, a body, or a unit that doesn't resonate counts for nothing", () => {
+  const unit = shardbound(4, 2);
+  const enemy = shardbound(5, 2, 1, 1);
+  const body = shardbound(3, 2);
+  body.knockedOut = true;
+  const knight = createUnit("knight", unitStats(), 0, 4, 3);
+  const state = gameState([unit, enemy, body, knight]);
+  equal(resonanceBonus(state, unit), 0);
+  equal(resonanceBonus(state, knight), 0, "and gets nothing itself");
+});
+
+test("resonance: the Resonator counts as two, a crystal of its side as one, and it stops at 30", () => {
+  const unit = shardbound(4, 2);
+  const resonator = shardbound(5, 2, 2);
+  const crystal = createUnit("c", unitStats({ victoryUnit: true }), 0, 3, 2);
+  equal(resonanceBonus(gameState([unit, resonator]), unit), 20);
+  equal(resonanceBonus(gameState([unit, resonator]), resonator), 10);
+  equal(resonanceBonus(gameState([unit, crystal]), unit), 10);
+  const all = gameState([unit, resonator, crystal, shardbound(4, 3)]);
+  equal(resonanceBonus(all, unit), 30);
+  equal(resonanceBonus(all, crystal), 0, "a crystal gets nothing");
+});
+
+test("resonance: a premium square adds to it", () => {
+  const unit = shardbound(4, 2);
+  const state = gameState([unit, shardbound(5, 2)], {
+    premiumTiles: [{ type: "Defense", x: 4, y: 2 }],
+  });
+  equal(effectiveStat(state, unit, "defense"), 50);
 });

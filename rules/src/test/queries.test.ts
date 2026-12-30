@@ -14,6 +14,7 @@ import {
   isWounded,
   lungeLanding,
   spikesFraction,
+  attackRange,
 } from "../queries.js";
 import {
   createUnit,
@@ -801,4 +802,61 @@ test("isBigAttack: a run of attacks can lift Power past the threshold - the TF2 
   equal(isBigAttack(state, heavy), false, "150 of 160");
   state.attackStreak = { unitId: heavy.id, count: 1 };
   equal(isBigAttack(state, heavy), true, "200");
+});
+
+/** A buff on how far its wearer's attacks reach. */
+const reachBuff = (mode: "add" | "decreaseTo", value: number) => ({
+  spec: buffSpec({
+    effects: [{ kind: "modifyStat", stat: "attackRange", mode, value }],
+  }),
+  sourceUnitId: 1,
+});
+
+test("attackRange: MaxRange with its buffs on, one after another - an add, or a cap that never raises it", () => {
+  const unit = createUnit("u", unitStats({ maxRange: 3 }), 0, 4, 2);
+  equal(attackRange(unit), 3);
+  unit.buffs = [reachBuff("add", 1)];
+  equal(attackRange(unit), 4);
+  ok(inAttackReach(unit, { x: 8, y: 2 }));
+  unit.buffs = [reachBuff("add", 1), reachBuff("decreaseTo", 1)];
+  equal(attackRange(unit), 1);
+  ok(!inAttackReach(unit, { x: 6, y: 2 }));
+  ok(inAttackReach(unit, { x: 5, y: 2 }));
+  const melee = createUnit("m", unitStats({ maxRange: 1 }), 0, 4, 2);
+  melee.buffs = [reachBuff("decreaseTo", 2)];
+  equal(attackRange(melee), 1);
+});
+
+test("attackRange: cut short, it takes a BonusRange's row with it", () => {
+  const sniper = createUnit(
+    "s",
+    unitStats({
+      maxRange: 2,
+      bonusRange: { xMin: -7, xMax: 7, yMin: 0, yMax: 0 },
+    }),
+    0,
+    1,
+    2,
+  );
+  ok(inAttackReach(sniper, { x: 7, y: 2 }));
+  sniper.buffs = [reachBuff("decreaseTo", 1)];
+  ok(!inAttackReach(sniper, { x: 7, y: 2 }));
+  ok(inAttackReach(sniper, { x: 2, y: 2 }));
+});
+
+test("spikesFraction: RangedSpikes only count for a ranged hit, on top of Spikes", () => {
+  const unit = createUnit("u", unitStats(), 0, 0, 0);
+  unit.buffs = [
+    {
+      spec: buffSpec({
+        effects: [
+          { kind: "modifyStat", stat: "spikes", mode: "add", value: 25 },
+          { kind: "modifyStat", stat: "rangedSpikes", mode: "add", value: 50 },
+        ],
+      }),
+      sourceUnitId: 1,
+    },
+  ];
+  equal(spikesFraction(unit), 0.25);
+  equal(spikesFraction(unit, true), 0.75);
 });

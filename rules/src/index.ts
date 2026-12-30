@@ -44,6 +44,7 @@ export {
   attachBuff,
   equipGear,
   assaultSquareCount,
+  resonanceBonus,
 } from "./buffs.js";
 export {
   manhattanDistance,
@@ -53,6 +54,7 @@ export {
   hasLineOfSight,
   computeAttackTargets,
   inAttackReach,
+  attackRange,
   mitigate,
   resolveDamage,
   isBigAttack,

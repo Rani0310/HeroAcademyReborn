@@ -132,6 +132,7 @@ export async function loadDatabase(
       ongoing: parseOngoing(entityEl),
       comboCapable: hasChild(entityEl, "ComboCapable"),
       autoAttach: parseAutoAttach(entityEl, buffs),
+      resonance: resonanceOf(entityEl),
     });
   }
   for (const entityEl of children(doc.documentElement, "entity")) {
@@ -141,6 +142,12 @@ export async function loadDatabase(
     stats.raiseDead = raiseDeadSpec(raiseEl, byName);
   }
   return byName;
+}
+
+/** The `strength` of an entity's `<Resonance>`, 1 when the tag leaves it out, or 0 without the tag (see rules' UnitStats.resonance). */
+function resonanceOf(entityEl: Element): number {
+  const el = entityEl.querySelector(":scope > Resonance");
+  return el ? attrInt(el, "strength", 1) : 0;
 }
 
 /**
@@ -298,6 +305,18 @@ const STAT_BY_TARGET: Record<string, BuffStatKey> = {
   MoveRange: "moveRange",
   Spikes: "spikes",
   UnmodifiedPower: "unmodifiedPower",
+  AttackRange: "attackRange",
+  RangedSpikes: "rangedSpikes",
+};
+
+/** An `<Effect>`'s `relativity`: how it bends its stat. */
+const MODE_BY_RELATIVITY: Record<
+  string,
+  Extract<BuffEffect, { kind: "modifyStat" }>["mode"]
+> = {
+  absolute: "add",
+  multiply: "multiply",
+  decreaseTo: "decreaseTo",
 };
 
 function parseBuffEffects(infoEl: Element): BuffEffect[] {
@@ -321,9 +340,7 @@ function parseBuffEffects(infoEl: Element): BuffEffect[] {
     }
     if (type === "modifyStat") {
       const stat = STAT_BY_TARGET[el.getAttribute("target") ?? ""];
-      const rel = el.getAttribute("relativity");
-      const mode =
-        rel === "absolute" ? "add" : rel === "multiply" ? "multiply" : null;
+      const mode = MODE_BY_RELATIVITY[el.getAttribute("relativity") ?? ""];
       if (stat && mode) {
         out.push({
           kind: "modifyStat",

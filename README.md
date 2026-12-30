@@ -173,13 +173,44 @@ compiled into `HeroAcademy.exe` (`RT_GROUP_CURSOR` 113, 32x32, hotspot at
 the fingertip, top-left). `re/scripts/extract_cursor.py` pulls it out into
 `HeroAcademySteam/data/Extracted/Cursor.png`. `data/Extracted/` is the
 one folder under the Steam extraction holding files that didn't ship.
-Everything else there is exactly as it came, and the folder's own
+Everything else there is exactly as it came, but for the Shardbound's
+files (below), and the folder's own
 `README.md` lists what each file was derived from.
 
 The original only shows it on its splash screen and popups; its main
 window and board view register the stock arrow. The remake uses it
 everywhere instead, and like the original never swaps it on hover, so
 the pages set it once on `html` and no element sets its own.
+
+### The Shardbound
+
+The Shardbound are the remake's own seventh team, not one of the original
+game's: heroes from the other academies turned to crystal. They're in the
+game's own data files like any team - `civs.xml` (`shardbound`),
+`database.xml` (the `sb-` entities), `settings.xml` (two auras) and the
+English `Localizable.strings` - each under a comment saying so.
+
+Their team bonus is Resonance: 10% Defense and Resist for each Shardbound
+ally or friendly crystal on the eight squares around a unit, up to 30%
+(`resonanceBonus` in `rules/src/buffs.ts`). Three more of their rules are
+the remake's own too, two of them from data the original has and never uses:
+
+- a buff that changes how far attacks reach (`target="AttackRange"`, from
+  the cut `swordGirlDebuff`);
+- gear that sends back damage from range only (`target="RangedSpikes"`,
+  from the cut `blastPlate`);
+- a spell that pulls: a power whose `knockback` is below 0.
+
+Their art is made from the shipped teams' by
+`re/scripts/build_shardbound.py` (needs Pillow and numpy), into
+`data/Civ/Shardbound/` and `data/UI/SB-*`. Change the script and rerun it
+rather than editing the pictures. Every unit plays the clips of the hero it
+was made from, so it moves as that hero does.
+
+To try them: `sandbox.html?id=sandbox-shardbound`,
+`sandbox.html?id=sandbox-attacks-shardbound`,
+`heal-sandbox.html?id=sandbox-heal-shardbound` and
+`deck-sandbox.html?civ=shardbound`.
 
 ## Screens
 

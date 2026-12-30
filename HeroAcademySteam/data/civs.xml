@@ -201,4 +201,31 @@
       <SKU_Dev>HADEV_02_TEAMS_SHAOLIN</SKU_Dev>
       <InventoryID>TEAMS_SHAOLIN</InventoryID>
    </civ>
+   <!-- The remake's own team, not one of the original game's. -->
+   <civ name="shardbound" ID="6">
+      <iconName>UI/SB-RaceIcon-hd.png</iconName>
+      <actionsPerTurn>5</actionsPerTurn>
+
+      <tileAllocation>
+         <tile name="sb-guard">3</tile>
+         <tile name="sb-lancer">3</tile>
+         <tile name="sb-caller">3</tile>
+         <tile name="sb-resonator">3</tile>
+         <tile name="sb-colossus">1</tile>
+         <tile name="weapon">3</tile>
+         <tile name="resistHelm">3</tile>
+         <tile name="sb-prismPlate">3</tile>
+         <tile name="sb-draught">2</tile>
+         <tile name="sb-spire">2</tile>
+         <tile name="sb-lodestone">2</tile>
+      </tileAllocation>
+
+      <backgroundR>60</backgroundR>
+      <backgroundG>190</backgroundG>
+      <backgroundB>180</backgroundB>
+      <largeEmblemImage>UI/SB-Emblem-hd.png</largeEmblemImage>
+      <emblemImage>UI/SB-Symbol-hd.png</emblemImage>
+      <playerCardEmblemImage>UI/SB-Symbol.png</playerCardEmblemImage>
+      <teamBonusIcon>UI/SB-RaceStats_Resonance-hd.png</teamBonusIcon>
+   </civ>
 </civs>

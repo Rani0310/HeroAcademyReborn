@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Gear/powerup test sandbox - not a real puzzle. See sandbox.html.
+     Every Shardbound unit type is already preplaced (player 0), three of
+     them side by side so their Resonance shows and two alone so theirs
+     doesn't, with a dock of the team's own items. The enemies (player 1)
+     stand two squares apart, for the Lodestone. -->
+<puzzle>
+   <includeTeam>shardbound</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_Shaolin.pvr</Art>
+      <preplace name="sb-guard" x="0" y="2" player="0"/>
+      <preplace name="sb-lancer" x="2" y="2" player="0"/>
+      <preplace name="sb-caller" x="3" y="2" player="0"/>
+      <preplace name="sb-resonator" x="4" y="3" player="0"/>
+      <preplace name="sb-colossus" x="8" y="2" player="0"/>
+      <preplace name="knight" x="5" y="0" player="1"/>
+      <preplace name="archer" x="7" y="0" player="1"/>
+      <preplace name="warrior" x="8" y="0" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="weapon">1</tile>
+      <tile name="resistHelm">1</tile>
+      <tile name="sb-prismPlate">1</tile>
+      <tile name="sb-draught">1</tile>
+      <tile name="sb-spire">1</tile>
+      <tile name="sb-lodestone">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

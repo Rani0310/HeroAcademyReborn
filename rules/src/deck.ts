@@ -148,12 +148,13 @@ function notSkipped(
 }
 
 /**
- * The one tile the original keeps out of an opening rack, by name: the
- * Shaolin's bamboo blocker. It's a `<Type>unit</Type>` like any hero, but
+ * The tiles kept out of an opening rack, by name: the Shaolin's bamboo
+ * blocker, the only one in the original, and the Shardbound's Crystal Spire,
+ * the remake's own blocker. Each is a `<Type>unit</Type>` like any hero, but
  * the opening deal (rack fill 0x4592c0, with its "initial" flag set)
  * puts every bamboo tile in the deck on a skip list before it draws.
  */
-export const OPENING_RACK_SKIPPED = "bamboo";
+export const OPENING_RACK_SKIPPED: readonly string[] = ["bamboo", "sb-spire"];
 
 /**
  * Deals a game's opening rack of `rackSize` tiles from a team's whole
@@ -165,7 +166,7 @@ export const OPENING_RACK_SKIPPED = "bamboo";
  *   (`<Type>unit</Type>`). A forced draw that finds no unit is just used
  *   up: the slot is filled by the next draw instead.
  * - The rest take any tile.
- * - No draw takes OPENING_RACK_SKIPPED (bamboo), until a free draw finds
+ * - No draw takes OPENING_RACK_SKIPPED, until a free draw finds
  *   nothing else left. Then the original clears its skip list and draws
  *   again, and so does this.
  * - The rack fills from slot 0 up, so the units are dealt into the
@@ -195,7 +196,7 @@ export function dealOpeningRack(
     const unitsOnly = forced > 0;
     if (unitsOnly) forced--;
     const matching = remaining.flatMap((tile, index) =>
-      (skipping && tile === OPENING_RACK_SKIPPED) ||
+      (skipping && OPENING_RACK_SKIPPED.includes(tile)) ||
       (unitsOnly && !isUnit(tile))
         ? []
         : [index],

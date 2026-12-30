@@ -1,0 +1,17 @@
+<puppet>
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <Attachments>
+      <Attachment name='WitchAttack_Sparks' textureName='Civ/Shardbound/Effects/Textures/SB-WitchAttack_Sparks.png' rotation='0.0' translationX='0.0' translationY='12.242'/>
+      <Attachment name='WitchAttack_Glow' textureName='Civ/Shardbound/Effects/Textures/SB-WitchAttack_Glow.png' rotation='0.0' translationX='0.0' translationY='12.242'/>
+   </Attachments>
+   
+	<Part type='WitchAttack_Glow' bone='BoneRoot' defaultAttachment='WitchAttack_Glow'/>
+	<Part type='WitchAttack_Sparks' bone='BoneRoot' defaultAttachment='WitchAttack_Sparks'/>
+
+   <Anim type='Play' name='Civ/Orcs/Effects/WitchGlowAtkBig01'/>
+
+</puppet>

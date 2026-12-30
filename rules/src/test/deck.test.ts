@@ -168,7 +168,8 @@ test("returnTileToChest: an out-of-range or already-empty slot changes nothing",
 // --- the opening deal ------------------------------------------------------
 
 /** The tiles of the test decks below that count as units; the rest are gear. */
-const UNITS = new Set(["knight", "archer", "wizard", OPENING_RACK_SKIPPED]);
+const [BAMBOO, SPIRE] = OPENING_RACK_SKIPPED as [string, string];
+const UNITS = new Set(["knight", "archer", "wizard", BAMBOO, SPIRE]);
 const isUnit = (tile: string): boolean => UNITS.has(tile);
 
 /**
@@ -260,21 +261,21 @@ test("dealOpeningRack: no forced units deals like a plain fill", () => {
   deepEqual(result.hand, ["sword", "knight"]);
 });
 
-test("dealOpeningRack: bamboo stays in the deck, even though it's a unit", () => {
+test("dealOpeningRack: the blockers stay in the deck, even though they are units", () => {
   const result = dealOpeningRack(
-    [OPENING_RACK_SKIPPED, "knight", OPENING_RACK_SKIPPED, "sword", "potion"],
+    [BAMBOO, "knight", SPIRE, "sword", "potion"],
     3,
     3,
     isUnit,
     firstEachThenKeep(3),
   );
   deepEqual(result.hand, ["knight", "sword", "potion"]);
-  deepEqual(result.deck, [OPENING_RACK_SKIPPED, OPENING_RACK_SKIPPED]);
+  deepEqual(result.deck, [BAMBOO, SPIRE]);
 });
 
 test("dealOpeningRack: bamboo comes out once a free draw has nothing else, but never as a forced unit", () => {
   const result = dealOpeningRack(
-    [OPENING_RACK_SKIPPED, OPENING_RACK_SKIPPED, "sword"],
+    [BAMBOO, BAMBOO, "sword"],
     3,
     1,
     isUnit,
@@ -282,7 +283,7 @@ test("dealOpeningRack: bamboo comes out once a free draw has nothing else, but n
   );
   // The forced draw finds no unit but bamboo and is used up; "sword" fills
   // slot 0; then only bamboo is left, so it's drawn.
-  deepEqual(result.hand, ["sword", OPENING_RACK_SKIPPED, OPENING_RACK_SKIPPED]);
+  deepEqual(result.hand, ["sword", BAMBOO, BAMBOO]);
   deepEqual(result.deck, []);
 });
 

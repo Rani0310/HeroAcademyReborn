@@ -458,6 +458,36 @@ test("loadDatabase: a <BonusRange> box - XMin/XMax/YMin/YMax, then X and Y as -n
   equal(db.get("plain")!.vaporize, false);
 });
 
+test("the Shardbound's own: <Resonance>, a reach that's raised or cut to a cap, and RangedSpikes", async () => {
+  const effect = (target: string, relativity: string, value: number) =>
+    `<Effect type="modifyStat" target="${target}" relativity="${relativity}">${value}</Effect>`;
+  restore = mockFetch({
+    "db.xml": `<database>
+      <entity name="gear"><Type>gear</Type><BuffInfo>
+        ${effect("AttackRange", "absolute", 1)}
+        ${effect("AttackRange", "decreaseTo", 1)}
+        ${effect("RangedSpikes", "absolute", 50)}
+        ${effect("RangedSpikes", "sideways", 50)}
+        <Effect type="modifyStat" target="RangedSpikes">50</Effect>
+      </BuffInfo></entity>
+      <entity name="resonator"><Resonance strength="2"/></entity>
+      <entity name="guard"><Resonance/></entity>
+      <entity name="plain"/>
+    </database>`,
+  });
+  const buffs = await loadBuffs("db.xml");
+  // One bending its stat no way there is isn't kept.
+  deepEqual(buffs.get("gear")!.effects, [
+    { kind: "modifyStat", stat: "attackRange", mode: "add", value: 1 },
+    { kind: "modifyStat", stat: "attackRange", mode: "decreaseTo", value: 1 },
+    { kind: "modifyStat", stat: "rangedSpikes", mode: "add", value: 50 },
+  ]);
+  const db = await loadDatabase("db.xml", buffs);
+  equal(db.get("resonator")!.resonance, 2);
+  equal(db.get("guard")!.resonance, 1);
+  equal(db.get("plain")!.resonance, 0);
+});
+
 test("the TF2 sniper's crouch: <AutoAttach> gives its unit the buff itself, at its own turn's end only, and <UpgradesPuppet/> marks the buff that changes its look", async () => {
   restore = mockFetch({
     "db.xml": `<database>

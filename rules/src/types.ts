@@ -16,13 +16,26 @@ export type StatKey = "power" | "defense" | "resist";
  * damage its attacks add on top of their Power (`target="UnmodifiedPower"`,
  * effect target 17 - the sniper's crouch's 250; see buffs.ts
  * unmodifiedPower).
+ *
+ * The last two are only on things the original cut (`swordGirlDebuff`,
+ * `blastPlate`), and the remake's Shardbound use them: `attackRange`
+ * (`target="AttackRange"`) is how far its attacks reach (see queries.ts
+ * attackRange), and `rangedSpikes` (`target="RangedSpikes"`) is `spikes`
+ * for a hit from more than one square away (see queries.ts spikesFraction).
  */
 export type BuffStatKey =
-  StatKey | "maxHitpoints" | "moveRange" | "spikes" | "unmodifiedPower";
+  | StatKey
+  | "maxHitpoints"
+  | "moveRange"
+  | "spikes"
+  | "unmodifiedPower"
+  | "attackRange"
+  | "rangedSpikes";
 
 /**
  * One line of a buff's effect. `modifyStat` bends a base stat (all `add`
- * effects sum onto the base, then all `multiply` effects compound); a
+ * effects sum onto the base, then all `multiply` effects compound, and a
+ * `decreaseTo` caps it at its value); a
  * `barrier` absorbs the next hit outright; a `combo` (effect type 12,
  * only `comboDebuff`'s) marks its wearer as hit by its caster this turn,
  * for the Shaolin's Combination Strike, and a `superCombo` (type 13, only
@@ -35,7 +48,7 @@ export type BuffEffect =
   | {
       kind: "modifyStat";
       stat: BuffStatKey;
-      mode: "add" | "multiply";
+      mode: "add" | "multiply" | "decreaseTo";
       value: number;
     }
   | { kind: "barrier"; value: number }
@@ -765,6 +778,15 @@ export interface UnitStats {
    * `endOfOpponentTurn`, so that isn't modelled.
    */
   autoAttach: BuffSpec | null;
+  /**
+   * `<Resonance strength="1"/>`: Resonance, the Shardbound's team bonus -
+   * the remake's own team, so there's no original behind it. A unit with it
+   * gets Defense and Resist for each of its side's standing units beside it
+   * that has it too, and for each of its side's crystals (see buffs.ts
+   * resonanceBonus). This is how many units it counts as to the others: the
+   * Resonator is 2. 0 for a unit without it.
+   */
+  resonance: number;
 }
 
 export interface GameSettings {

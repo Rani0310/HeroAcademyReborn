@@ -84,7 +84,15 @@ describe("readGameData", () => {
     const { decks, keepsPlayerInGame, victoryUnits, units, avatars, ...rest } =
       await readGameData();
     assert.deepEqual(rest, {
-      teams: ["humans", "darkelves", "dwarves", "orcs", "tf2a", "shaolin"],
+      teams: [
+        "humans",
+        "darkelves",
+        "dwarves",
+        "orcs",
+        "tf2a",
+        "shaolin",
+        "shardbound",
+      ],
       rackSize: 6,
       boards: 7,
       useVictoryHealthPool: true,
@@ -95,23 +103,24 @@ describe("readGameData", () => {
       },
     });
     // Every pack's avatars, free or once for sale: 18 for each team but the
-    // Team Fortress one's, which are a pair of nines.
+    // Team Fortress one's, which are a pair of nines - and the Shardbound,
+    // the remake's own, who have none.
     assert.equal(avatars.size, 108);
     for (const avatar of ["Knight_v0.jpg", "Priestess_v1.jpg", "Spy_v1.jpg"])
       assert.ok(avatars.has(avatar), avatar);
     // In no pack, though the art's there.
     assert.ok(!avatars.has("Knight_v2.jpg"));
-    // The units an opening rack is forced to hold: every hero, and bamboo
-    // (which the deal itself leaves out), but no gear, buff or power.
-    assert.equal(units.size, 44);
-    for (const unit of ["knight", "tf2a-spy", "sh-monk", "bamboo"])
+    // The units an opening rack is forced to hold: every hero, the bamboo
+    // and the spire (which the deal itself leaves out), but no gear, buff or power.
+    assert.equal(units.size, 50);
+    for (const unit of ["knight", "tf2a-spy", "sh-monk", "bamboo", "sb-spire"])
       assert.ok(units.has(unit), unit);
     for (const other of ["potion", "sword", "inferno"])
       assert.ok(!units.has(other), other);
     // Every hero keeps its side in - each deck's units among them - and
     // the crystals are the victory units.
-    assert.equal(keepsPlayerInGame.size, 36);
-    for (const hero of ["knight", "wraith", "tf2a-spy", "sh-monk"])
+    assert.equal(keepsPlayerInGame.size, 41);
+    for (const hero of ["knight", "wraith", "tf2a-spy", "sh-monk", "sb-guard"])
       assert.ok(keepsPlayerInGame.has(hero), hero);
     for (const other of ["potion", "MediumCrystal", "tf2-Sentry", "bamboo"])
       assert.ok(!keepsPlayerInGame.has(other), other);

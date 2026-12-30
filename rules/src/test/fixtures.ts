@@ -145,6 +145,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     ongoing: null,
     comboCapable: false,
     autoAttach: null,
+    resonance: 0,
     ...rest,
     attack: {
       knockback: 0,

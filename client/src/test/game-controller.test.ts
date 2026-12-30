@@ -113,6 +113,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     ongoing: null,
     comboCapable: false,
     autoAttach: null,
+    resonance: 0,
     attack: {
       knockback: 0,
       leechPct: 0,
@@ -431,6 +432,8 @@ const DATABASE = new Map<string, UnitStats>([
       attack: { ...stats().attack, chargeCost: 1 },
     }),
   ],
+  // A Shardbound unit: it resonates with its own kind beside it.
+  ["shard", stats({ name: "shard", resonance: 1 })],
   // Her Defiance reaches the squares around her.
   [
     "paladin",
@@ -2246,6 +2249,10 @@ const AURAS = new Map<string, AuraInfo>([
   [
     "Defiance",
     { effect: "aura/defiance", zOrder: -10, offsetY: 0, maxCount: 0 },
+  ],
+  [
+    "Resonance",
+    { effect: "aura/defiance", zOrder: -11, offsetY: 0, maxCount: 0 },
   ],
   ["Uber", { effect: "aura/uber", zOrder: 100, offsetY: 0, maxCount: 0 }],
   // The Shaolin's combo wisps: a copy per debuff, up to five.
@@ -9305,6 +9312,44 @@ test("a paladin wears her own aura's ring under her while she stands - not her a
   deepEqual(frame.auraPoses.get(enemy!.id)![0]!.at, { x: 5, y: 75 });
 });
 
+test("a Shardbound unit glows while another of its side resonates beside it, and its glow waits for whoever is still on the way", async () => {
+  const { game, frames, advance } = await board(
+    [
+      placed("shard", 2, 2),
+      placed("shard", 3, 3),
+      placed("shard", 7, 2),
+      placed("shard", 6, 2, 1),
+      placed("shard", 3, 2, 0, { knockedOut: true }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["shard"],
+  );
+  const [left, corner, alone, enemy, down] = game.game.units;
+  const glow = [[-11, 75]];
+  const frame = frames.at(-1)!;
+  deepEqual(aurasOn(frame, left!), glow);
+  deepEqual(aurasOn(frame, corner!), glow);
+  deepEqual(aurasOn(frame, alone!), [], "only an enemy beside it");
+  deepEqual(aurasOn(frame, enemy!), []);
+  deepEqual(aurasOn(frame, down!), [KO_RING]);
+  // The corner one walks two squares off: both glow until it's there.
+  game.handleTileClick(3, 3);
+  game.handleTileClick(5, 3);
+  deepEqual([corner!.x, corner!.y], [5, 3]);
+  // Its walk takes 0.6s, and a glow 0.5s to fade once it's going.
+  const glowing = (ms: number) => {
+    const { auraPoses } = advance(ms);
+    return [left, corner].map((u) => auraPoses.get(u!.id)?.length ?? 0);
+  };
+  deepEqual(glowing(550), [1, 1]);
+  glowing(100); // there, and the frame after sees it
+  glowing(1);
+  deepEqual(glowing(550), [0, 0]);
+});
+
 test("a unit whose art didn't load shows no auras: there's no box to hang them from", async () => {
   const { frames, unit } = await board(
     [placed("knight", 4, 2)],
@@ -12639,6 +12684,27 @@ test("a chieftain's lunge targets take the ability reticle, one in his reach the
   deepEqual(frame.raiseTargets, []);
 });
 
+test("a chieftain with a longer reach has a target inside it take the plain reticle: that's no lunge", async () => {
+  const { game, frames, unit } = await board([
+    placed("chieftain", 1, 2),
+    placed("orc", 3, 2, 1),
+    placed("knight", 1, 4, 1),
+  ]);
+  const at = (units: { typeName: string }[]) => units.map((u) => u.typeName);
+  unit("chieftain").buffs.push({
+    spec: {
+      ...buff("longer"),
+      effects: [
+        { kind: "modifyStat", stat: "attackRange", mode: "add", value: 1 },
+      ],
+    },
+    sourceUnitId: 0,
+  });
+  game.handleTileClick(1, 2);
+  deepEqual(at(frames.at(-1)!.attackTargets), ["orc", "knight"]);
+  deepEqual(at(frames.at(-1)!.lungeTargets), []);
+});
+
 test("a sniper aims along his whole row: the first enemy there takes the plain reticle, not a lunge's, and one behind it shows as blocked", async () => {
   const { game, frames } = await board([
     placed("rowsniper", 0, 2),
@@ -15610,6 +15676,41 @@ test("two presses on a piece open its bio, flying in from just right of it to th
   equal(settled!.scale, 1);
   equal(settled!.opacity, 1);
   equal(biosIn(b.advance(60000)).length, 1, "and it stays");
+});
+
+test("a bio's range is the reach the unit has now: one cut short loses its row too", async () => {
+  const b = await bioBoard([placed("bioSniper", 2, 2)]);
+  const reach = async () => {
+    doubleTap(b, 2, 2);
+    const [card] = biosIn(b.advance(200));
+    b.game.dismissUnitBio();
+    b.advance(1000);
+    const { count, label } = card!.content.ranges!.attack;
+    return [count, label.tone];
+  };
+  const whole = await reach();
+  b.unit("bioSniper").buffs.push({
+    spec: {
+      ...buff("clouded"),
+      effects: [
+        {
+          kind: "modifyStat",
+          stat: "attackRange",
+          mode: "decreaseTo",
+          value: 1,
+        },
+      ],
+    },
+    sourceUnitId: 0,
+  });
+  const cut = await reach();
+  deepEqual(
+    [whole, cut],
+    [
+      [9, "plain"],
+      [1, "down"],
+    ],
+  );
 });
 
 test("opening a bio makes no sound", async () => {

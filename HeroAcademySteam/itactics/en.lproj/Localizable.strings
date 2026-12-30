@@ -1627,3 +1627,53 @@ With a wide variety of heroes and flexible advanced weaponry, they have an answe
 "Keep Waiting" = "Keep Waiting";
 "Canceling" = "Canceling";
 "Too late to cancel: an opponent has already joined!" = "Too late to cancel: an opponent has already joined!";
+
+/* The Shardbound - the remake's own team */
+"Entity_sb-guard_DisplayName" = "Geode Guard";
+"Entity_sb-guard_ShortHelp" = "Crystal grows over whoever he strikes: their next move is only one square.";
+"Entity_sb-guard_PowerAttackDisplayName" = "Landslide";
+"Entity_sb-guard_ClassDisplayName" = "Fighter";
+
+"Entity_sb-lancer_DisplayName" = "Prism Lancer";
+"Entity_sb-lancer_ShortHelp" = "Throws a lance of light that passes through every enemy in its path.";
+"Entity_sb-lancer_PowerAttackDisplayName" = "Refraction";
+"Entity_sb-lancer_ClassDisplayName" = "Shooter";
+
+"Entity_sb-caller_DisplayName" = "Shardcaller";
+"Entity_sb-caller_ShortHelp" = "Bursts of crystal hit an area, and cloud her target: its next attack only reaches one square.";
+"Entity_sb-caller_PowerAttackDisplayName" = "Shard Storm";
+"Entity_sb-caller_ClassDisplayName" = "Caster";
+
+"Entity_sb-resonator_DisplayName" = "Resonator";
+"Entity_sb-resonator_ShortHelp" = "Heals allies and revives the fallen. Counts as two units for Resonance.";
+"Entity_sb-resonator_PowerAttackDisplayName" = "Perfect Pitch";
+"Entity_sb-resonator_ClassDisplayName" = "Support";
+
+"Entity_sb-colossus_DisplayName" = "Colossus";
+"Entity_sb-colossus_ShortHelp" = "Hits every enemy around him, throwing each one back a square. Can't be knocked back.";
+"Entity_sb-colossus_PowerAttackDisplayName" = "Continental Drift";
+"Entity_sb-colossus_ClassDisplayName" = "Super Unit";
+
+"Entity_sb-spire_DisplayName" = "Crystal Spire";
+"Entity_sb-spire_ShortHelp" = "Places a destructible crystal on the gameboard that blocks enemy line of sight and resonates with nearby Shardbound.";
+"Entity_sb-spire_ClassDisplayName" = "Blocker";
+
+"Entity_sb-prismPlate_DisplayName" = "Prism Plate";
+"Entity_sb-prismPlate_ShortHelp" = "Deals 50% of damage from ranged attacks back to the attacker and increases health by 10%.";
+"Entity_sb-prismPlate_ClassDisplayName" = "Gear: Armor";
+
+"Entity_sb-draught_DisplayName" = "Focusing Draught";
+"Entity_sb-draught_ShortHelp" = "Heals an ally for 1000 health and lets their next attack reach one square farther.";
+"Entity_sb-draught_ClassDisplayName" = "Consumable";
+
+"Entity_sb-lodestone_DisplayName" = "Lodestone";
+"Entity_sb-lodestone_ShortHelp" = "Damages every enemy within two squares and pulls each one a square toward it.";
+"Entity_sb-lodestone_ClassDisplayName" = "Spell";
+
+"Civ_shardbound_DisplayName" = "The Shardbound";
+"Civ_shardbound_ShortDescription" = "Slow the enemy, pull them close, and stand together.";
+"Civ_shardbound_LongDescription" = "Every hero at the Academy fights beside the crystals. A few stood too close for too long. Knights, elves, orcs and dwarves alike, they came away changed, and found that they could hear one another ring.
+
+The Shardbound are hard to break when they fight side by side, and leave their enemies slow, short-sighted and exactly where they want them.";
+"Civ_shardbound_TeamBonusDescription" = "Shardbound units gain 10% Defense and Resist for each Shardbound ally or friendly crystal next to them, up to 30%.";
+"Civ_shardbound_TeamBonusTitle" = "Resonance";

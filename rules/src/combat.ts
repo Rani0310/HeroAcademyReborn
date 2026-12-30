@@ -15,6 +15,7 @@ import {
   manhattanDistance,
   isWounded,
   lungeLanding,
+  attackRange,
 } from "./queries.js";
 import {
   effectiveStat,
@@ -211,7 +212,7 @@ export interface AreaCastSpec {
   aoeUsesGridDistance: boolean;
   /** From the power's `<AttackInfo AOEFriendlyFire="true">`, which no shipped power sets. */
   aoeFriendlyFire: boolean;
-  /** The power's `<AttackInfo knockback>`: above 0, every unit the cast hits is pushed that many squares sideways (see sweepAside) - the typhoon's 2; 0 or below, nobody moves. */
+  /** The power's `<AttackInfo knockback>`: above 0, every unit the cast hits is pushed that many squares sideways (see sweepAside) - the typhoon's 2. Below 0, they're drawn that many squares toward the square aimed at (see pullIn) - the Lodestone's -1. */
   knockback: number;
   attachOnHit: BuffSpec[];
   /**
@@ -518,7 +519,7 @@ function pierceLine(
   if (dx !== 0 && dy !== 0) return [];
   const spec = attacker.stats.attack;
   const box = attacker.stats.bonusRange;
-  const reach = attacker.stats.maxRange + (dx !== 0 ? box.xMax : box.yMax);
+  const reach = attackRange(attacker) + (dx !== 0 ? box.xMax : box.yMax);
   const out: TargetShare[] = [];
   for (let step = 1; step <= reach; step++) {
     const unit = unitAt(state, attacker.x + dx * step, attacker.y + dy * step);
@@ -1065,9 +1066,10 @@ function resolveHits(
       // hit's damage, debuffs and knockback (FUN_004460d0 at
       // 0x44747e-0x4474a7), and a knockout takes no gear off.
       spikesBack += Math.trunc(
-        spikesFraction({
-          buffs: buffsAfter(unit.buffs, removedHere, attachedHere),
-        }) * taken,
+        spikesFraction(
+          { buffs: buffsAfter(unit.buffs, removedHere, attachedHere) },
+          !!striker && manhattanDistance(striker, unit) > 1,
+        ) * taken,
       );
     }
 
@@ -1243,26 +1245,55 @@ function magnetPull(
         ),
     )
     .sort((a, b) => posOf(a).y - posOf(b).y || posOf(a).x - posOf(b).x);
+  return drawIn(state, attacker, caught, spec.knockback, {
+    moved,
+    standing: (u) => !u.knockedOut && !knockedOut.has(u.id),
+    blocked,
+  });
+}
+
+/**
+ * Moves each of `caught` in turn `distance` squares along the line to
+ * `centre`, diagonals included - below 0, toward it - and returns the ones
+ * that moved. Each lands before the next, so the first to a square takes it.
+ * `moved` has where the units already moved are, and gets these too.
+ * magnetPull and pullIn say what stops them.
+ */
+function drawIn(
+  state: GameState,
+  centre: GridPos,
+  caught: readonly Unit[],
+  distance: number,
+  board: {
+    moved: Map<number, GridPos>;
+    standing: (unit: Unit) => boolean;
+    blocked: (x: number, y: number) => boolean;
+  },
+): { unitId: number; from: GridPos; to: GridPos }[] {
   const out: { unitId: number; from: GridPos; to: GridPos }[] = [];
-  const toward = Math.sign(spec.knockback);
+  const toward = Math.sign(distance);
   for (const unit of caught) {
     if (unit.stats.notKnockbackable) continue;
-    const from = posOf(unit);
-    const standing = !unit.knockedOut && !knockedOut.has(unit.id);
+    const from = board.moved.get(unit.id) ?? unit;
     const step = {
-      x: Math.sign(from.x - attacker.x) * toward,
-      y: Math.sign(from.y - attacker.y) * toward,
+      x: Math.sign(from.x - centre.x) * toward,
+      y: Math.sign(from.y - centre.y) * toward,
     };
     let pos = { x: from.x, y: from.y };
-    for (let i = 0; i < Math.abs(spec.knockback); i++) {
+    for (let i = 0; i < Math.abs(distance); i++) {
       const next = { x: pos.x + step.x, y: pos.y + step.y };
       if (!inBounds(state.board, next.x, next.y)) break;
-      if (blocked(next.x, next.y)) break;
-      if (standing && inOtherSidesZone(state, unit, next.x, next.y)) break;
+      if (board.blocked(next.x, next.y)) break;
+      if (
+        board.standing(unit) &&
+        inOtherSidesZone(state, unit, next.x, next.y)
+      ) {
+        break;
+      }
       pos = next;
     }
     if (pos.x !== from.x || pos.y !== from.y) {
-      moved.set(unit.id, pos);
+      board.moved.set(unit.id, pos);
       out.push({ unitId: unit.id, from: { x: from.x, y: from.y }, to: pos });
     }
   }
@@ -1710,6 +1741,43 @@ function sweepAside(
 }
 
 /**
+ * Where a cast's pull leaves the units it moved: the Lodestone's, the
+ * remake's own, by the same rules as the chieftain's (see drawIn). The ones
+ * nearest `impact` go first, so a unit doesn't stop the one behind it when
+ * both have room. Units block, standing or knocked out, but for the ones in
+ * `gone`; a `<NotKnockbackable/>` one never moves, and one still standing
+ * stops before the other side's deploy zone. Nothing holds the square aimed
+ * at itself, so an enemy can be drawn onto it.
+ */
+function pullIn(
+  state: GameState,
+  impact: GridPos,
+  movers: readonly Unit[],
+  down: ReadonlySet<number>,
+  distance: number,
+  gone: ReadonlySet<number>,
+): Map<number, GridPos> {
+  const moved = new Map<number, GridPos>();
+  const out = (u: Unit) => manhattanDistance(u, impact);
+  const drawn = drawIn(
+    state,
+    impact,
+    movers.filter((u) => !gone.has(u.id)).sort((a, b) => out(a) - out(b)),
+    distance,
+    {
+      moved,
+      standing: (u) => !u.knockedOut && !down.has(u.id),
+      blocked: (x, y) =>
+        state.units.some((u) => {
+          const at = moved.get(u.id) ?? u;
+          return !gone.has(u.id) && at.x === x && at.y === y;
+        }),
+    },
+  );
+  return new Map(drawn.map(({ unitId, to }) => [unitId, to]));
+}
+
+/**
  * Works out an AoE spell dropped straight onto a board tile with no
  * attacking unit (a dock "power" like inferno/typhoon) - every non-KO'd
  * enemy of the caster within `cast.aoeRadius` of `impact`, or its
@@ -1843,12 +1911,12 @@ export function resolveAreaCast(
     ...autoStomped.map((u) => u.id),
     ...knockedOut.filter((u) => u.stats.diesOnKnockOut).map((u) => u.id),
   ]);
-  // Only a push: the executor runs the sweep for a power whose knockback
-  // is above 0 (FUN_0042bb40 at 0x42c755), and nothing for a pull - which
-  // sweepAside's walk already gives, taking no step for 0 or below. The
+  // The executor runs its sweep for a power whose knockback is above 0
+  // (FUN_0042bb40 at 0x42c755) and does nothing for one below, which no
+  // shipped power has: the pull is the remake's, for the Lodestone. The
   // bodies lying in the blast go with the units it hit.
   const pushedBodies: AreaCastResult["pushedBodies"] = [];
-  const swept = sweepAside(
+  const swept = (cast.knockback < 0 ? pullIn : sweepAside)(
     state,
     impact,
     [

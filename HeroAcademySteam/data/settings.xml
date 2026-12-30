@@ -241,4 +241,15 @@
       <ZOrder>-1</ZOrder>
       <OffsetY>-10</OffsetY>
    </Aura>
+   <!-- The remake's own, for the Shardbound. DebuffMove is a clip the original has and never shows. -->
+   <Aura type="RootDebuff">
+      <Effect>Civ/Shaolin/Effects/DebuffMove</Effect>
+      <ZOrder>1000</ZOrder>
+      <OffsetY>15</OffsetY>
+   </Aura>
+   <Aura type="Resonance">
+      <Effect>Civ/Shardbound/Effects/Resonance</Effect>
+      <ZOrder>-10</ZOrder>
+      <OffsetY>0</OffsetY>
+   </Aura>
 </settings>

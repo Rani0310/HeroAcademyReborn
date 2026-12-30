@@ -3170,16 +3170,14 @@ test("resolveAreaCast: a cast's push stops before a body - one that doesn't move
   deepEqual(landings(cleared, [past]), ["8,4"]);
 });
 
-test("resolveAreaCast: a cast with no push, or a pull, moves nobody", () => {
+test("resolveAreaCast: a cast with no push moves nobody", () => {
   const unit = createUnit("u", unitStats(), 1, 6, 2);
-  for (const knockback of [0, -1]) {
-    const result = typhoon(gameState([unit]), { x: 4, y: 2 }, { knockback });
-    equal(result.hits[0].knockbackTo, undefined);
-    deepEqual(
-      result.events.filter((e) => e.type === "knockback"),
-      [],
-    );
-  }
+  const result = typhoon(gameState([unit]), { x: 4, y: 2 }, { knockback: 0 });
+  equal(result.hits[0].knockbackTo, undefined);
+  deepEqual(
+    result.events.filter((e) => e.type === "knockback"),
+    [],
+  );
 });
 
 test("resolveAreaCast: a barrier absorbs the hit whole, but not the push", () => {
@@ -5822,4 +5820,182 @@ test("the sniper's crouch: a push that moves it unhurt ends it - a cast's or the
     [{ x: 4, y: 2 }],
   );
   deepEqual(pulled.consumed, [spent(drawn.id), crouchGone(drawn.id)]);
+});
+
+// --- the Shardbound (the remake's own team) --------------------------------
+
+/** Their Lodestone (database.xml's sb-lodestone) dropped on `impact` by player 0. */
+const lodestone = (state: GameState, impact: { x: number; y: number }) =>
+  resolveAreaCast(state, impact, {
+    casterPlayer: 0,
+    power: 200,
+    damageType: "Magic",
+    aoeRadius: 2,
+    aoeUsesGridDistance: true,
+    aoeFriendlyFire: false,
+    knockback: -1,
+    attachOnHit: [],
+  });
+/** Where a cast left each of `units`, as "x,y". */
+const after = (state: GameState, units: { id: number }[]): string[] =>
+  units.map(({ id }) => {
+    const { x, y } = findUnit(state, id);
+    return `${x},${y}`;
+  });
+
+test("lodestone: every enemy it hits is hurt and drawn one square toward it, diagonals included, onto the square itself too", () => {
+  const right = createUnit("r", unitStats(), 1, 6, 2);
+  const corner = createUnit("c", unitStats(), 1, 3, 3);
+  const above = createUnit("a", unitStats(), 1, 4, 0);
+  const outside = createUnit("o", unitStats(), 1, 7, 2);
+  const ours = createUnit("m", unitStats(), 0, 3, 2);
+  const state = gameState([right, corner, above, outside, ours]);
+
+  const result = lodestone(state, { x: 4, y: 2 });
+  applyAreaCastResult(state, result);
+
+  // All three are two squares off, so they go in board order.
+  deepEqual(after(state, [right, corner, above, outside, ours]), [
+    "5,2",
+    "4,2",
+    "4,1",
+    "7,2",
+    "3,2",
+  ]);
+  deepEqual(
+    state.units.map((u) => u.hp),
+    [800, 800, 800, 1000, 1000],
+  );
+  deepEqual(
+    result.events.filter((e) => e.type === "knockback"),
+    [
+      {
+        type: "knockback",
+        unitId: right.id,
+        from: { x: 6, y: 2 },
+        to: { x: 5, y: 2 },
+      },
+      {
+        type: "knockback",
+        unitId: corner.id,
+        from: { x: 3, y: 3 },
+        to: { x: 4, y: 2 },
+      },
+      {
+        type: "knockback",
+        unitId: above.id,
+        from: { x: 4, y: 0 },
+        to: { x: 4, y: 1 },
+      },
+    ],
+  );
+});
+
+test("lodestone: the nearest goes first, so it makes room for the one behind it", () => {
+  const far = createUnit("f", unitStats(), 1, 6, 2);
+  const near = createUnit("n", unitStats(), 1, 5, 2);
+  const state = gameState([far, near]);
+  applyAreaCastResult(state, lodestone(state, { x: 4, y: 2 }));
+  deepEqual(after(state, [far, near]), ["5,2", "4,2"]);
+});
+
+test("lodestone: a unit in the way holds the one behind it, and a crystal or the unit under it never moves", () => {
+  const crystal = createUnit(
+    "c",
+    unitStats({ notKnockbackable: true, victoryUnit: true }),
+    1,
+    5,
+    2,
+  );
+  const behind = createUnit("b", unitStats(), 1, 6, 2);
+  const under = createUnit("u", unitStats(), 1, 4, 2);
+  const state = gameState([crystal, behind, under]);
+  const result = lodestone(state, { x: 4, y: 2 });
+  applyAreaCastResult(state, result);
+  deepEqual(after(state, [crystal, behind, under]), ["5,2", "6,2", "4,2"]);
+  ok(!result.events.some((e) => e.type === "knockback"));
+});
+
+test("lodestone: a body is drawn in too, and one that dies outright is out of the way", () => {
+  const body = createUnit("b", unitStats(), 1, 4, 4);
+  body.hp = 0;
+  body.knockedOut = true;
+  const phantom = createUnit(
+    "p",
+    unitStats({ hitpoints: 100, diesOnKnockOut: true }),
+    1,
+    5,
+    2,
+  );
+  const behind = createUnit("u", unitStats(), 1, 6, 2);
+  const state = gameState([body, phantom, behind]);
+  const result = lodestone(state, { x: 4, y: 2 });
+  deepEqual(result.pushedBodies, [{ unitId: body.id, to: { x: 4, y: 3 } }]);
+  applyAreaCastResult(state, result);
+  deepEqual(after(state, [body, behind]), ["4,3", "5,2"]);
+  equal(state.units.length, 2);
+});
+
+test("lodestone: a unit left standing isn't drawn onto the other side's deploy zone, but one it knocks out is", () => {
+  const zone = [{ x: 4, y: 2, player: 0 }];
+  for (const [hitpoints, at] of [
+    [1000, "5,2"],
+    [100, "4,2"],
+  ] as const) {
+    const unit = createUnit("u", unitStats({ hitpoints }), 1, 5, 2);
+    const state = gameState([unit], { deployZone: zone });
+    applyAreaCastResult(state, lodestone(state, { x: 4, y: 2 }));
+    deepEqual(after(state, [unit]), [at]);
+  }
+});
+
+test("prism plate: half of a hit from range comes back, and nothing of one from beside", () => {
+  const plate = buffSpec({
+    name: "sb-prismPlate",
+    effects: [
+      { kind: "modifyStat", stat: "rangedSpikes", mode: "add", value: 50 },
+    ],
+  });
+  const spikedBy = (distance: number) => {
+    const archer = createUnit(
+      "archer",
+      unitStats({ power: 300, maxRange: 3 }),
+      0,
+      1,
+      0,
+    );
+    const target = spikedAt(1 + distance, plate);
+    return resolveAttack(gameState([archer, target]), archer.id, target.id)
+      .spiked;
+  };
+  equal(spikedBy(1), null);
+  equal(spikedBy(2)!.hit.damage, 150);
+});
+
+test("pierce: a lance goes as far past its target as its wielder's range does with its buffs on", () => {
+  const lancer = createUnit(
+    "lancer",
+    unitStats({ power: 200, maxRange: 2, attack: { pierceMultiplier: 0.5 } }),
+    0,
+    0,
+    0,
+  );
+  const line = [1, 2, 3].map((x) => createUnit("e", unitStats(), 1, x, 0));
+  const struck = () =>
+    resolveAttack(gameState([lancer, ...line]), lancer.id, line[0]!.id)
+      .hits.map((h) => h.unitId)
+      .sort((a, b) => a - b);
+  deepEqual(struck(), [line[0]!.id, line[1]!.id]);
+  lancer.buffs.push({
+    spec: buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "attackRange", mode: "add", value: 1 },
+      ],
+    }),
+    sourceUnitId: lancer.id,
+  });
+  deepEqual(
+    struck(),
+    line.map((u) => u.id),
+  );
 });

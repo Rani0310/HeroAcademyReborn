@@ -285,6 +285,20 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
 }
 
 /**
+ * How far `unit`'s attacks reach: its MaxRange with its buffs' `attackRange`
+ * effects on it, truncated after each, as for any stat. Only the Shardbound's
+ * Focusing Draught (+1) and the Shardcaller's Clouded (down to 1) have any.
+ * Its heal and ally ability go by MaxRange alone.
+ */
+export function attackRange(unit: Pick<Unit, "buffs" | "stats">): number {
+  let range = unit.stats.maxRange;
+  for (const { spec } of unit.buffs) {
+    range = Math.trunc(applyStatEffects(range, spec, "attackRange"));
+  }
+  return range;
+}
+
+/**
  * Whether `target` is within `unit`'s reach, line of sight aside: its
  * MinRange..MaxRange away (Manhattan), or in its own row or column out to
  * MaxRange plus its `<BonusRange>` on that side - the TF2 sniper's `X="7"`,
@@ -295,16 +309,19 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
  * MaxRange - YMin below (0x444ec0-0x444f77), the box as it is for either
  * side. That check reads no MinRange at all; the remake keeps its own
  * MinRange floor under both, which only the crystals and the bamboo,
- * which never attack, have above 1. Not ported: the buffs FUN_0044dff0
- * adds to MaxRange (`rangeIncrease`, only on `rangeBuff`, which nothing
- * hands out) and the spotting rules (`usesSpotter`, `SpotTargetRange`),
- * which no shipped unit uses.
+ * which never attack, have above 1. Not ported: the spotting rules
+ * (`usesSpotter`, `SpotTargetRange`), which no shipped unit uses.
+ *
+ * MaxRange is with its buffs on (attackRange). One that cuts it short takes
+ * the bonus box away too, or a clouded sniper would keep his whole row.
  */
 export function inAttackReach(unit: Unit, target: GridPos): boolean {
-  const { minRange, maxRange, bonusRange: box } = unit.stats;
+  const { minRange, bonusRange: box } = unit.stats;
+  const maxRange = attackRange(unit);
   const distance = manhattanDistance(unit, target);
   if (distance < minRange) return false;
   if (distance <= maxRange) return true;
+  if (maxRange < unit.stats.maxRange) return false;
   const dx = target.x - unit.x;
   const dy = target.y - unit.y;
   if (dy === 0)
@@ -332,7 +349,7 @@ export function lungeLanding(
   const distance = manhattanDistance(unit, target);
   if (
     target.y !== unit.y ||
-    distance <= unit.stats.maxRange ||
+    distance <= attackRange(unit) ||
     distance > unit.stats.attack.intercept
   ) {
     return null;
@@ -381,11 +398,21 @@ export function mitigate(
  * effects on target 11 (Spikes), truncating after each, then returns
  * min(1, that x the same 0.01 mitigation uses), as a float32. No auras,
  * and no type's own.
+ *
+ * `ranged` is for a hit from more than one square away, which its
+ * RangedSpikes (the Prism Plate's 50) send back as well. The original only
+ * has that stat on `blastPlate`, a piece of gear no team has.
  */
-export function spikesFraction(unit: Pick<Unit, "buffs">): number {
+export function spikesFraction(
+  unit: Pick<Unit, "buffs">,
+  ranged = false,
+): number {
   let spikes = 0;
   for (const { spec } of unit.buffs) {
     spikes = Math.trunc(applyStatEffects(spikes, spec, "spikes"));
+    if (ranged) {
+      spikes = Math.trunc(applyStatEffects(spikes, spec, "rangedSpikes"));
+    }
   }
   return Math.fround(Math.min(1, spikes * MITIGATION_PER_POINT));
 }

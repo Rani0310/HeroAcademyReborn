@@ -114,7 +114,9 @@ export function effectiveStat(
     value = Math.trunc(applyStatEffects(value, aura.spec, stat));
   }
 
-  if (stat !== "power") return value + premium;
+  if (stat !== "power") {
+    return value + resonanceBonus(state, unit) + premium;
+  }
   // Then RepeatedAttackBonus (the TF2 heavy's spin-up) for each attack it
   // made in a row just before this action, before the rounding
   // (FUN_0044d140 at 0x44d4fd-0x44d569).
@@ -123,6 +125,37 @@ export function effectiveStat(
     value += unit.stats.attack.repeatedAttackBonus * run.count;
   }
   return Math.max(0, roundToFive(value));
+}
+
+/** The Defense and Resist each resonating neighbour is worth, in percent. */
+export const RESONANCE_PER_NEIGHBOUR = 10;
+/** The most a unit's neighbours can give it. */
+export const RESONANCE_MAX = 30;
+
+/**
+ * What Resonance adds to `unit`'s Defense and Resist: the Shardbound's team
+ * bonus, the remake's own. RESONANCE_PER_NEIGHBOUR for each of its side's
+ * units on the eight squares around it that's standing and resonates too,
+ * times that unit's own `resonance`, up to RESONANCE_MAX. Its side's
+ * crystals count as one each, whatever the team: they are what turned the
+ * Shardbound to crystal. 0 for a unit that doesn't resonate, the crystals
+ * themselves included.
+ */
+export function resonanceBonus(state: GameState, unit: Unit): number {
+  if (unit.stats.resonance === 0) return 0;
+  let strength = 0;
+  for (const other of state.units) {
+    if (
+      other.id === unit.id ||
+      other.player !== unit.player ||
+      other.knockedOut ||
+      Math.max(Math.abs(other.x - unit.x), Math.abs(other.y - unit.y)) > 1
+    ) {
+      continue;
+    }
+    strength += other.stats.victoryUnit ? 1 : other.stats.resonance;
+  }
+  return Math.min(RESONANCE_MAX, strength * RESONANCE_PER_NEIGHBOUR);
 }
 
 /** `value` with `spec`'s modifyStat effects on `stat` applied, in order. */
@@ -134,7 +167,11 @@ export function applyStatEffects(
   for (const effect of spec.effects) {
     if (effect.kind === "modifyStat" && effect.stat === stat) {
       value =
-        effect.mode === "add" ? value + effect.value : value * effect.value;
+        effect.mode === "add"
+          ? value + effect.value
+          : effect.mode === "multiply"
+            ? value * effect.value
+            : Math.min(value, effect.value);
     }
   }
   return value;
