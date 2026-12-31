@@ -391,8 +391,8 @@ describe("the games API", () => {
     assert.equal((await call("/games", ada)).body.games.length, 1);
   });
 
-  it("refuses a player with 50 games going another, by its code (the game words it), starting nothing", async () => {
-    for (let i = 0; i < 50; i++) {
+  it("refuses a player with 100 games going another, by its code (the game words it), starting nothing", async () => {
+    for (let i = 0; i < 100; i++) {
       assert.equal(
         (await start(ada, { opponent: "Bob-the-Brave", team: "orcs" })).status,
         201,
@@ -405,13 +405,13 @@ describe("the games API", () => {
     assert.equal(refused.status, 409);
     assert.deepEqual(refused.body, {
       error: "too-many-games",
-      message: "Already 50 games going, the most a player can have.",
+      message: "Already 100 games going, the most a player can have.",
     });
-    assert.equal((await call("/games", ada)).body.games.length, 50);
+    assert.equal((await call("/games", ada)).body.games.length, 100);
   });
 
-  it("refuses to look up, or start a game with, a player with 50 games going, by its code (the game words it, with the name asked for), starting nothing", async () => {
-    for (let i = 0; i < 50; i++) {
+  it("refuses to look up, or start a game with, a player with 100 games going, by its code (the game words it, with the name asked for), starting nothing", async () => {
+    for (let i = 0; i < 100; i++) {
       assert.equal(
         (await start(cy, { opponent: "Bob-the-Brave", team: "orcs" })).status,
         201,
@@ -420,7 +420,7 @@ describe("the games API", () => {
     const refusal = {
       error: "opponent-too-many-games",
       message:
-        "bob-the-brave already has 50 games going, the most a player can have.",
+        "bob-the-brave already has 100 games going, the most a player can have.",
     };
     const looked = await call("/players/bob-the-brave", ada);
     assert.equal(looked.status, 409);
@@ -432,7 +432,7 @@ describe("the games API", () => {
     assert.equal(refused.status, 409);
     assert.deepEqual(refused.body, refusal);
     assert.equal((await call("/games", ada)).body.games.length, 0);
-    assert.equal((await call("/games", bob)).body.games.length, 50);
+    assert.equal((await call("/games", bob)).body.games.length, 100);
   });
 
   const find = (account: Account | null, body: unknown) =>
@@ -556,7 +556,7 @@ describe("the games API", () => {
     assert.equal((await call("/games", ada)).body.games[0].complete, false);
   });
 
-  it("refuses to find an opponent without one of civs.xml's teams, for a player with 50 games going (by its code: the game words it), or for no one signed in, starting nothing", async () => {
+  it("refuses to find an opponent without one of civs.xml's teams, for a player with 100 games going (by its code: the game words it), or for no one signed in, starting nothing", async () => {
     for (const [body, error] of [
       [{}, "bad-request"],
       [{ team: 3 }, "bad-request"],
@@ -569,13 +569,13 @@ describe("the games API", () => {
     }
     assert.equal((await find(null, { team: "humans" })).status, 401);
     assert.deepEqual((await call("/games", ada)).body.games, []);
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 100; i++) {
       await start(ada, { opponent: "Bob-the-Brave", team: "humans" });
     }
     const tooMany = await find(ada, { team: "humans" });
     assert.equal(tooMany.status, 409);
     assert.equal(tooMany.body.error, "too-many-games");
-    assert.equal((await call("/games", ada)).body.games.length, 50);
+    assert.equal((await call("/games", ada)).body.games.length, 100);
   });
 
   it("refuses a team that isn't one of civs.xml's, and requests that aren't a new game, starting nothing", async () => {

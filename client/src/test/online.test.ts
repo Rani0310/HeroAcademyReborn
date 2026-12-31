@@ -546,7 +546,7 @@ test("startOnlineGame: too many games going is the game's own words for it, out 
   );
   deepEqual(await startOnlineGame(deps, "Bob", "humans"), {
     ok: false,
-    message: "Only 50 games at once!",
+    message: "Only 100 games at once!",
     signedOut: false,
   });
 });
@@ -627,7 +627,7 @@ test("findRandomOpponent: a server out of reach, or failing, has the original's 
     [() => new Response("down", { status: 503 }), "No luck.", false],
     [
       () => Response.json({ error: "too-many-games" }, { status: 409 }),
-      "Only 50 games at once!",
+      "Only 100 games at once!",
       false,
     ],
     [() => new Response("", { status: 401 }), NOT_LOGGED_IN, true],

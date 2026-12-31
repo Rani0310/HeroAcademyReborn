@@ -290,19 +290,19 @@ describe("games", () => {
       );
     });
 
-    it("lets a player have 50 games going, no more: counted in either seat, invitations included; a game ending makes room", async () => {
-      assert.equal(MAX_ACTIVE_GAMES, 50);
-      // Ada starts 30 with Bob, and Cyrano invites her to 20 more: the
-      // 50th starts like any other.
+    it("lets a player have 100 games going, no more: counted in either seat, invitations included; a game ending makes room", async () => {
+      assert.equal(MAX_ACTIVE_GAMES, 100);
+      // Ada starts 60 with Bob, and Cyrano invites her to 40 more: the
+      // 100th starts like any other.
       const first = await started(ada, "Bob-the-Brave");
-      for (let i = 1; i < 30; i++) await started(ada, "Bob-the-Brave");
-      for (let i = 0; i < 20; i++) await started(cy, "Ada_99");
+      for (let i = 1; i < 60; i++) await started(ada, "Bob-the-Brave");
+      for (let i = 0; i < 40; i++) await started(cy, "Ada_99");
       const tooMany = { ok: false, problem: "too-many-games" };
       assert.deepEqual(
         await startGame(db, ada.id, "Cyrano", "humans", 0, TILES),
         tooMany,
       );
-      assert.equal((await listGames(db, ada.id)).length, 50);
+      assert.equal((await listGames(db, ada.id)).length, 100);
 
       // One ends: there's room for one more - a rematch of it as well as
       // any - and then there isn't.
@@ -332,15 +332,15 @@ describe("games", () => {
         ),
         tooMany,
       );
-      assert.equal((await listGames(db, ada.id)).length, 51);
+      assert.equal((await listGames(db, ada.id)).length, 101);
     });
 
-    it("won't have a player with 50 games going invited: counted in either seat, invitations included; one of theirs ending makes room", async () => {
-      // Ada starts 30 with Cyrano, and Dorothy invites her to 20 more.
+    it("won't have a player with 100 games going invited: counted in either seat, invitations included; one of theirs ending makes room", async () => {
+      // Ada starts 60 with Cyrano, and Dorothy invites her to 40 more.
       const dorothy = await player("Dorothy");
       const first = await started(ada, "Cyrano");
-      for (let i = 1; i < 30; i++) await started(ada, "Cyrano");
-      for (let i = 0; i < 20; i++) await started(dorothy, "Ada_99");
+      for (let i = 1; i < 60; i++) await started(ada, "Cyrano");
+      for (let i = 0; i < 40; i++) await started(dorothy, "Ada_99");
       const refused = { ok: false, problem: "opponent-too-many-games" };
       assert.deepEqual(
         await startGame(db, bob.id, "ada_99", "humans", 0, TILES),
@@ -351,7 +351,7 @@ describe("games", () => {
         await startGame(db, cy.id, "Ada_99", "humans", 0, TILES),
         refused,
       );
-      assert.equal((await listGames(db, ada.id)).length, 50);
+      assert.equal((await listGames(db, ada.id)).length, 100);
       assert.equal((await listGames(db, bob.id)).length, 0);
 
       // One of hers ends: she can be invited once more, and then can't.
@@ -364,12 +364,12 @@ describe("games", () => {
         await startGame(db, bob.id, "Ada_99", "humans", 0, TILES),
         refused,
       );
-      assert.equal((await listGames(db, ada.id)).length, 51);
+      assert.equal((await listGames(db, ada.id)).length, 101);
     });
 
-    it("tells a creator with 50 games going of their own count first, whoever they invite", async () => {
+    it("tells a creator with 100 games going of their own count first, whoever they invite", async () => {
       for (let i = 0; i < MAX_ACTIVE_GAMES; i++) await started(ada, "Cyrano");
-      // Both have 50: Ada hears it's her.
+      // Both have 100: Ada hears it's her.
       assert.deepEqual(
         await startGame(db, ada.id, "Cyrano", "humans", 0, TILES),
         { ok: false, problem: "too-many-games" },
@@ -381,7 +381,7 @@ describe("games", () => {
     });
 
     it("counts each player's games one at a time: both players' account rows are held first, in id order, inside the game's transaction", async () => {
-      // Two games asked for at once must not both find the 50th place,
+      // Two games asked for at once must not both find the 100th place,
       // for the creator or for the player invited.
       // PGlite is a single Postgres session, so it can't show one waiting
       // for the other; this pins that the row's held, before the count.
@@ -569,7 +569,7 @@ describe("games", () => {
       assert.equal((await find(cy)).status, "queued");
     });
 
-    it("counts each one waiting as a game going: a player with 50 can't ask, even to be matched, nor start another or be invited; their match still comes", async () => {
+    it("counts each one waiting as a game going: a player with 100 can't ask, even to be matched, nor start another or be invited; their match still comes", async () => {
       const tooMany = { ok: false, problem: "too-many-games" };
       for (let i = 0; i < MAX_ACTIVE_GAMES - 2; i++) {
         await started(ada, "Bob-the-Brave");
@@ -588,7 +588,7 @@ describe("games", () => {
         await startGame(db, cy.id, "Ada_99", "humans", 0, TILES),
         { ok: false, problem: "opponent-too-many-games" },
       );
-      // Bob, with 50 too, isn't matched with either of them.
+      // Bob, with 100 too, isn't matched with either of them.
       await started(bob, "Cyrano");
       await started(bob, "Cyrano");
       assert.deepEqual(await ask(bob), tooMany);
