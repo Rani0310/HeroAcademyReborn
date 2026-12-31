@@ -6083,17 +6083,19 @@ async function respawnBoard(
   /** More types drawn with their test puppets: the revive's splashes, a knight. */
   puppets: string[] = [],
   bodyType = "trooper",
+  player = 0,
 ) {
   const b = await board(
     [
-      placed(bodyType, 2, 2, 0, { healthFraction: 0, equip: ["armor"] }),
-      placed("orc", 5, 2, 1),
+      placed(bodyType, 2, 2, player, { healthFraction: 0, equip: ["armor"] }),
+      placed("orc", 5, 2, 1 - player),
     ],
     {},
     { hand, deployZone: ZONE },
     civs,
     art ? TROOPER_ART : {},
     art ? ["trooper", ...puppets] : [],
+    { player },
   );
   return { ...b, body: b.unit(bodyType) };
 }
@@ -6194,6 +6196,27 @@ test("a respawned knight's splashes stand where a revive's do on the board: (anc
       { x: 35, y: 0 },
     ],
   );
+});
+
+test("a respawned tile's effects hang from its art's place the way it faces: right for the home player, left for the away one", async () => {
+  // The knight's art stands (0.5 - 0.35) x 100 = 15 ahead of its node.
+  for (const [player, x] of [
+    [0, 15],
+    [1, -15],
+  ] as const) {
+    const { game, advance } = await respawnBoard(
+      ["respawnToken"],
+      true,
+      [],
+      ["knight"],
+      "knight",
+      player,
+    );
+    play(game, 0, 2, 2);
+    await settle();
+    const [plus] = dockEffectsIn(advance(0));
+    equal(plus!.dock!.art.x, x, `player ${player}`);
+  }
 });
 
 test("a respawn with no splash art still shows the +AP; a tile with no art shows nothing", async () => {
@@ -16183,6 +16206,35 @@ test("between two units in the rack, the nearer one's the one meant, even off it
   equal(biosIn(b.advance(0))[0]!.content.name, "bioMage");
   b.game.mouseOverUnitBio(313, 696, true);
   equal(biosIn(b.advance(200))[0]!.content.name, "bioSniper");
+});
+
+test("the away player's rack tiles face left, as their units do, and count from their mirrored place", async () => {
+  // Slot 0's middle is x 262; the knight's node is 15 units, at 0.9 a pixel,
+  // behind its art: left of it facing right, right of it facing left.
+  for (const [player, facing, nodeX] of [
+    [0, 1, 248.5],
+    [1, -1, 275.5],
+  ] as const) {
+    const b = await board(
+      STANDARD,
+      {},
+      { hand: ["knight"] },
+      [],
+      { ...BIO_ART, ...PUPPET_ART },
+      ["knight"],
+      { player },
+    );
+    const frame = b.advance(0);
+    const own = b.game.game.units.find((u) => u.player === player)!;
+    equal(frame.handFacing, facing);
+    equal(frame.handFacing, frame.facings.get(own.id));
+    b.game.mouseOverUnitBio(nodeX - 79, 696, true);
+    equal(biosIn(b.advance(0)).length, 1, `player ${player}: left edge`);
+    b.game.mouseOverUnitBio(nodeX + 79, 696, true);
+    equal(biosIn(b.advance(200)).length, 1, `player ${player}: right edge`);
+    b.game.mouseOverUnitBio(nodeX + 81, 696, true);
+    equal(biosIn(b.advance(200)).length, 0, `player ${player}: past it`);
+  }
 });
 
 test("an empty slot beside a unit in the rack still counts as that unit, within the 40 points", async () => {

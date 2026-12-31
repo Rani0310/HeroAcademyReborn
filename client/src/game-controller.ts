@@ -4452,6 +4452,7 @@ export class GameController {
           (this.#database.get(name)?.type ?? "unit") === "unit",
       ),
       handPoses,
+      handFacing: teamFacing(this.#me),
       handDrag,
       healthBarOpacity,
       helperIcons,
@@ -4720,7 +4721,9 @@ export class GameController {
       const anchor = this.#anchorPoints.get(typeName) ?? DEFAULT_ANCHOR_POINT;
       const at = this.renderer.handSlotPoint(
         slot,
-        puppet ? artOffset(puppet, anchor, 1) : { x: 0, y: 0 },
+        puppet
+          ? artOffset(puppet, anchor, teamFacing(this.#me))
+          : { x: 0, y: 0 },
       );
       if (at) pieces.push({ key: `slot ${slot}`, typeName, unit: null, at });
     });
@@ -7533,7 +7536,10 @@ export class GameController {
       this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
     // A tile with no puppet draws nothing, so neither do its effects.
     if (!puppet) return;
-    const dock = { slot, art: artOffset(puppet, anchor, 1) };
+    const dock = {
+      slot,
+      art: artOffset(puppet, anchor, teamFacing(this.#me)),
+    };
     const splash = { dock, offsetUnits: reviveSplashPoint(puppet, anchor) };
     for (const [entity, layer] of [
       [REVIVE_BACK_ENTITY, "back"],

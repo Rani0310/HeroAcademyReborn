@@ -1128,6 +1128,8 @@ export interface RenderState {
   handIsUnit: boolean[];
   /** Full-health-idle puppet pose for each drawn hand slot, keyed by slot index (0-based, matching `hand`) - see game-controller.ts's render(). A slot with no entry (puppet still loading / failed) just draws nothing. */
   handPoses: Map<number, PuppetPose>;
+  /** Which way the hand's tiles face, resting, thrown or dragged: the way the units they deploy into do. The original's view builder flips every piece of player 1's, a rack tile or item too (0x43e2ef, 0x43e458). */
+  handFacing: 1 | -1;
   /** The dock tile the player is currently dragging toward the board (see game-controller.ts's #handDrag): its sampled "PickedUp" pose and the canvas-pixel point (the pointer) to draw its feet at. Drawn last, on top of every other layer. Null when nothing is being dragged; its dock slot is then omitted from `handPoses`. */
   handDrag: { pose: PuppetPose; x: number; y: number } | null;
   /** On-board unit id -> its health bar's opacity, 0..1, while it's showing for an HP change or a touch - see game-controller.ts's HealthBarShow. A unit with no entry shows none. */
@@ -1949,7 +1951,7 @@ export class Renderer {
       ctx.translate(x, straightY - flight.lift - ts / 2);
       ctx.rotate(flight.rotation);
       ctx.translate(0, ts / 2);
-      this.#drawPuppet(flight.pose, 0, 0, 1, ts * flight.scale);
+      this.#drawPuppet(flight.pose, 0, 0, state.handFacing, ts * flight.scale);
       ctx.restore();
     }
   }
@@ -3006,14 +3008,14 @@ export class Renderer {
    * pointer, above every other layer so it never disappears behind a unit
    * or the parapet. Scaled to the local tile size under the pointer so it
    * grows into board-unit size as it nears the board (and stays dock-ish
-   * out over the rack), and faced right like the player's board units.
+   * out over the rack), and faced like the player's board units.
    */
   #drawHandDrag(state: RenderState): void {
     const drag = state.handDrag;
     if (!drag || drag.pose.length === 0) return;
     const tile = this.pixelToTile(drag.x, drag.y);
     const ts = this.#localTileSize(tile.x, tile.y);
-    this.#drawPuppet(drag.pose, drag.x, drag.y, 1, ts);
+    this.#drawPuppet(drag.pose, drag.x, drag.y, state.handFacing, ts);
   }
 
   /** The attack reticle/blocked "no" icon, drawn after every unit so they sit on top of unit art instead of behind it (unlike the move-range glow, which stays a ground-plane highlight under everything - see #drawHighlights). */
@@ -3177,7 +3179,7 @@ export class Renderer {
    * `w`, and only that many hand entries are shown. Unit puppets are drawn
    * feet-down on the front ledge (HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION)
    * at a local tile size of HAND_TILE_SIZE_FRACTION slot-widths, facing
-   * right like the human player's board units; gear/buff tiles are lifted
+   * like the player's board units (handFacing); gear/buff tiles are lifted
    * (HAND_NON_UNIT_LIFT_FRACTION) since their art hovers rather than
    * stands. A slot whose puppet hasn't loaded draws nothing (see
    * RenderState.handPoses).
@@ -3198,7 +3200,13 @@ export class Renderer {
       if (!pose || pose.length === 0) continue;
       const isUnit = state.handIsUnit[i] ?? true;
       const anchorY = isUnit ? feetY : feetY - ts * HAND_NON_UNIT_LIFT_FRACTION;
-      this.#drawPuppet(pose, x + slotWidth * (i + 0.5), anchorY, 1, ts);
+      this.#drawPuppet(
+        pose,
+        x + slotWidth * (i + 0.5),
+        anchorY,
+        state.handFacing,
+        ts,
+      );
     }
     this.#drawDockEffects(state, "front");
   }
@@ -3220,7 +3228,8 @@ export class Renderer {
         effect.pose,
         at.x + effect.offsetUnits.x * pxPerUnit,
         at.y + effect.offsetUnits.y * pxPerUnit,
-        // A dock tile faces right, as player 0's units do.
+        // Never mirrored, whichever way the tile faces: the original flips
+        // neither a revive's splashes nor the "+AP".
         1,
         ts * effect.scale,
       );

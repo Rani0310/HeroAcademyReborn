@@ -106,6 +106,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     hand: [],
     handIsUnit: [],
     handPoses: new Map(),
+    handFacing: 1,
     handDrag: null,
     healthBarOpacity: new Map(),
     helperIcons: new Map(),
@@ -1986,6 +1987,58 @@ test("draw: the tile rack sits centred on the bottom edge, its hand tiles standi
   deepEqual(drawsOf(calls, loading), []);
 });
 
+test("draw: a hand facing left is mirrored where it stands, resting, thrown or dragged, but an effect on it isn't", () => {
+  const { draw } = setup();
+  const [unitTile, gearTile, thrown, dragged, fx] = [
+    image("unit"),
+    image("gear"),
+    image("thrown"),
+    image("dragged"),
+    image("fx"),
+  ];
+  const calls = draw({
+    tileRackImage: RACK(),
+    hand: ["Knight", "Sword", "Archer"],
+    handIsUnit: [true, false, true],
+    handFacing: -1,
+    handPoses: new Map([
+      [0, pose(unitTile)],
+      [1, pose(gearTile)],
+    ]),
+    tileFlights: [
+      {
+        pose: pose(thrown),
+        slot: 2,
+        progress: 0.5,
+        lift: 10,
+        rotation: 0.3,
+        scale: 1.2,
+      },
+    ],
+    handDrag: { pose: pose(dragged), x: 300, y: 570 },
+    castEffects: [
+      {
+        layer: "front",
+        pose: pose(fx),
+        x: 4,
+        y: 4,
+        scale: 1,
+        offsetUnits: { x: 0, y: 0 },
+        dock: { slot: 0, art: { x: 0, y: 0 } },
+      },
+    ],
+  });
+  const at = (img: HTMLImageElement) => puppetDraws(calls, img)[0]!;
+  nearAll(at(unitTile).anchor, [550, 982]);
+  nearAll(at(unitTile).scale, [-0.9, 0.9]);
+  nearAll(at(gearTile).anchor, [650, 928]);
+  nearAll(at(gearTile).scale, [-0.9, 0.9], "an item too");
+  nearAll(at(thrown).scale, [-1.08, 1.08]);
+  nearAll(at(dragged).anchor, [300, 570]);
+  nearAll(at(dragged).scale, [-2, 2]);
+  nearAll(at(fx).scale, [0.9, 0.9]);
+});
+
 test("draw: an effect on a dock tile hangs from its slot's piece at the rack's size, behind or over the tiles by layer, unmirrored", () => {
   const { draw } = setup();
   const tile = image("tile");
@@ -2025,7 +2078,7 @@ test("draw: an effect on a dock tile hangs from its slot's piece at the rack's s
   const back = puppetDraws(calls, backFx);
   equal(back.length, 1, "not on the board too");
   nearAll(back[0]!.anchor, [550, 946]);
-  nearAll(back[0]!.scale, [0.9, 0.9], "a dock tile faces right");
+  nearAll(back[0]!.scale, [0.9, 0.9], "never mirrored");
   const front = puppetDraws(calls, frontFx);
   equal(front.length, 1);
   nearAll(front[0]!.anchor, [550, 982]);
