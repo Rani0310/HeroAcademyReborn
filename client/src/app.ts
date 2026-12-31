@@ -26,6 +26,7 @@ import {
   matchEnding,
   openRoute,
   sectionOf,
+  yourTurnGames,
 } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
 import {
@@ -491,9 +492,9 @@ export function startApp(
   /**
    * Next Game, from game `id`'s board on the opponent's turn: the player's
    * first other game on their own turn - one won on their opponent's turn
-   * that they've still to see end (its notify) among them, as the list
-   * has it (sectionOf) - as the original takes the first
-   * in its list (0x419cf0), from the games watchGames last had - an
+   * that they've still to see end (its notify) among them - in the list's
+   * order, the one left longest first (yourTurnGames), as the original
+   * takes the first in its list (0x419cf0), from the games watchGames last had - an
    * invitation to answer among them - or null if there's none (or none
    * had yet: the board asks again as they come in). Going there fetches it
    * behind "Loading Game..." and opens it in the board's place, as the
@@ -505,7 +506,7 @@ export function startApp(
    */
   const nextGameFrom = (id: string) => {
     const nextGame = () =>
-      latestGames?.find((game) => game.id !== id && sectionOf(game) === 0);
+      yourTurnGames(latestGames ?? []).find((game) => game.id !== id);
     const goToNext = async () => {
       for (let next = nextGame(); next; next = nextGame()) {
         const fetched = await fetchGame(next.id);

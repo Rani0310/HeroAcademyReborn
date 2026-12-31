@@ -1164,7 +1164,7 @@ test("startApp: Go opens the team picker for the player found, with civs.xml's t
     [...top().querySelectorAll(".games-opponent")].map(
       (name) => name.textContent,
     ),
-    ["Bob-the-Brave", "Cyrano", "Bob-the-Brave"],
+    ["Cyrano", "Bob-the-Brave", "Bob-the-Brave"],
   );
   clearStorage();
 });
@@ -3599,7 +3599,7 @@ test("startApp: your games list shows the player's games as they change while it
     await settle();
     const list = top();
     deepEqual(names(list), ["Bob-the-Brave"]);
-    watch.send([BOBS_GAME, cyranos], 1);
+    watch.send([cyranos, BOBS_GAME], 1);
     await settle();
     deepEqual(names(list), ["Bob-the-Brave"]);
     mock.timers.tick(TOLD_GAMES_TICK_MS);
@@ -3615,7 +3615,7 @@ test("startApp: your games list shows the player's games as they change while it
     const board = games.at(-1)!;
     board.load();
     await settle();
-    watch.send([BOBS_GAME, cyranos, { ...cyranos, id: "g-3" }], 2);
+    watch.send([{ ...cyranos, id: "g-3" }, cyranos, BOBS_GAME], 2);
     await settle();
     mock.timers.tick(2000);
     deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
@@ -3626,7 +3626,7 @@ test("startApp: your games list shows the player's games as they change while it
     await settle();
     equal(top(), list);
     deepEqual(names(list), ["Bob-the-Brave"]);
-    watch.send([BOBS_GAME, cyranos], 3);
+    watch.send([cyranos, BOBS_GAME], 3);
     await settle();
     // Looking every 5s from when it came back, and only then.
     mock.timers.tick(TOLD_GAMES_TICK_MS - 1);
@@ -3667,7 +3667,7 @@ const BOBS_INVITATION = {
   ],
 };
 
-/** Ada's other games, as a list has them: finished, on its opponent's turn, then two on hers. */
+/** Ada's other games, as the server lists them, the latest turn first: finished, on its opponent's turn, then two on hers, g-5 the older. */
 const ADAS_OTHER_GAMES = [
   { ...WAITING_ON_BOB, id: "g-3", turn: 1, complete: true },
   { ...WAITING_ON_BOB, id: "g-4", turn: 0 },
@@ -3710,13 +3710,13 @@ async function waitingWithNextGame(
   return { server, board, next: await board.options.nextGame!() };
 }
 
-test("startApp: a board's Next Game is the player's first game on their own turn but this one, from their games as last watched; going there fetches it behind Loading Game... and opens it in the board's place", async () => {
+test("startApp: a board's Next Game is the player's oldest game on their own turn but this one, from their games as last watched; going there fetches it behind Loading Game... and opens it in the board's place", async () => {
   let fetched!: (response: Response) => void;
   const { server, board, next } = await waitingWithNextGame(
-    // g-1 as it was before her turn was in: hers.
-    [{ ...WAITING_ON_BOB, turn: 1, turnCount: 0 }, ...ADAS_OTHER_GAMES],
+    // g-1 as it was before her turn was in: hers, and the oldest of all.
+    [...ADAS_OTHER_GAMES, { ...WAITING_ON_BOB, turn: 1, turnCount: 0 }],
     (url) =>
-      url === "/games/g-2"
+      url === "/games/g-5"
         ? new Promise<Response>((resolve) => (fetched = resolve))
         : new Response("", { status: 404 }),
   );
@@ -3726,10 +3726,14 @@ test("startApp: a board's Next Game is the player's first game on their own turn
     next!();
     await settle();
     ok(loadingShown());
-    equal(server.requests.at(-1)!.url, "/games/g-2");
+    // Never g-1 itself, fetched only for its own board.
+    deepEqual(
+      server.requests.map((r) => r.url).filter((url) => url !== "/games"),
+      ["/games/g-1", "/games/g-5"],
+    );
     fetched(
       Response.json({
-        game: { ...WAITING_ON_BOB, id: "g-2", turn: 1, board: 4 },
+        game: { ...WAITING_ON_BOB, id: "g-5", turn: 1, board: 4 },
         tiles: ADAS_TILES,
         board: null,
       }),
@@ -3746,9 +3750,9 @@ test("startApp: a board's Next Game is the player's first game on their own turn
     deepEqual(frame(), ["board"]);
     equal(board.stops, 1);
     equal(window.history.length, entries, "in its place");
-    ok(location.search.includes("id=g-2"));
+    ok(location.search.includes("id=g-5"));
     equal(
-      server.requests.filter((r) => r.url === "/games/g-2").length,
+      server.requests.filter((r) => r.url === "/games/g-5").length,
       1,
       "fetched once, for its board too",
     );
@@ -3807,11 +3811,11 @@ test("startApp: a board's Next Game goes to a game won on the opponent's turn th
 test("startApp: Next Game passes over a game that's over by the time it's fetched, and one that won't fetch leaves the board as it is; to an invitation, it opens the invitation", async () => {
   const fetches: Response[] = [
     Response.json({
-      game: { ...WAITING_ON_BOB, id: "g-2", turn: 1, complete: true },
+      game: { ...WAITING_ON_BOB, id: "g-5", turn: 1, complete: true },
       tiles: ADAS_TILES,
       board: null,
     }),
-    // Then g-5, the next on her turn, each time it's pressed.
+    // Then g-2, the next on her turn, each time it's pressed.
     new Response("", { status: 500 }),
     new Response("", { status: 500 }),
   ];
@@ -3869,7 +3873,8 @@ test("startApp: Next Game never opens a game that's no longer the player's turn,
     Response.json({ game: now[url], tiles: ADAS_TILES, board: LAST_TURN });
 
   const one = await waitingWithNextGame(
-    [...stale, ADAS_OTHER_GAMES[3]],
+    // The latest of them, so the last tried.
+    [ADAS_OTHER_GAMES[3], ...stale],
     answer,
   );
   try {

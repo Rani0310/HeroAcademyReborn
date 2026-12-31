@@ -200,18 +200,31 @@ export function sectionOf(game: OnlineGame): number {
 }
 
 /**
- * The list's three sections, as GamesViewModel's refresh: fills them: each
- * game in its section, in the order they came (the server's: the latest
- * turn first), then in the first section "Create Your First Game" for a
+ * The games in the player's turn section (sectionOf), the one left longest
+ * first: `games` come from the server the latest turn first, so in reverse.
+ * The user's rule (2026-12-30), for the list and Next Game alike: an older
+ * game stays ahead of the ones just played, rather than getting lost
+ * below them.
+ */
+export function yourTurnGames(games: OnlineGame[]): OnlineGame[] {
+  return games.filter((game) => sectionOf(game) === 0).reverse();
+}
+
+/**
+ * The list's three sections, as GamesViewModel's refresh: fills them: the
+ * games on the player's turn the oldest first (yourTurnGames), the others
+ * in the order they came (the server's: the latest turn first), then in
+ * the first section "Create Your First Game" for a
  * player with no games, "Start a Game!" always, and "Customize Your Team"
  * for a player with games. (The original also counts a player as new until
  * they've played a game at all, which nothing keeps yet; and adds ads,
  * which this doesn't.)
  */
 export function listRows(games: OnlineGame[]): Row[][] {
-  const sections: Row[][] = [[], [], []];
-  for (const game of games)
-    sections[sectionOf(game)]!.push({ kind: "game", game });
+  const row = (game: OnlineGame): Row => ({ kind: "game", game });
+  const inSection = (section: number) =>
+    games.filter((game) => sectionOf(game) === section).map(row);
+  const sections = [yourTurnGames(games).map(row), inSection(1), inSection(2)];
   const first = games.length === 0;
   if (first) sections[0]!.push({ kind: "first-game" });
   sections[0]!.push({ kind: "start-game" });
