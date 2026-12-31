@@ -19,6 +19,7 @@ import {
   sectionOf,
   shapeOf,
   statusText,
+  isWaiting,
   stillWaitingText,
   timeAgo,
   TOLD_GAMES_TICK_MS,
@@ -120,7 +121,7 @@ function game(changes: Partial<OnlineGame> = {}): OnlineGame {
       {
         seat: 1,
         nickname: "Bob-the-Brave",
-        team: null,
+        team: "humans",
         color: null,
         avatar: null,
       },
@@ -382,6 +383,17 @@ test("statusText: ready to attack on the player's turn, impatiently awaiting oth
   equal(statusText(game({ complete: true })), "not sure what happened with");
 });
 
+test("statusText: a resigned game was given up by whoever resigned it and won by the other, as the original says; an invitation resigned before it was accepted, with no winner, was withdrawn", () => {
+  const resigned = (you: number, winner: number | null) =>
+    statusText(game({ complete: true, outcome: "resigned", winner, you }));
+  for (const you of [0, 1]) {
+    equal(resigned(you, you), "you defeated");
+    equal(resigned(you, 1 - you), "you gave up against");
+  }
+  equal(resigned(0, null), "you withdrew your invitation to");
+  equal(resigned(1, null), "invitation withdrawn by");
+});
+
 test("timeAgo: the original's words for how long ago, each count rounded, and the date past four weeks", () => {
   const ago = (seconds: number) => timeAgo(new Date(NOW - seconds * 1000), NOW);
   const expected: [number, string][] = [
@@ -596,8 +608,7 @@ test("createGamesScreen: a game's row shows both teams' symbols, VS, the opponen
     src(mine, ".games-symbol.local"),
     "HeroAcademySteam/data/UI/OR-Symbol-hd.png",
   );
-  // Bob hasn't picked a team yet.
-  equal(src(mine, ".games-symbol.remote"), UNKNOWN_SYMBOL);
+  equal(src(mine, ".games-symbol.remote"), SYMBOLS.get("humans"));
   // Each opponent in their own pick for their seat: Bob, away, has none,
   // so the away side's first, Red; Cyrano, who made his game, is home, in
   // his home pick, Cyan.
@@ -1101,11 +1112,7 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
   equal(created(), 0);
   deepEqual(
     [...NOT_BUILT.values()],
-    [
-      ...expected.map(([, message]) => message),
-      "Looking back at a declined game isn't built yet.",
-      "Looking back at a timed-out game isn't built yet.",
-    ],
+    expected.map(([, message]) => message),
   );
   screen.dispose!();
 });
@@ -1182,6 +1189,35 @@ test("openRoute, opponentIn: a game still waiting for a random opponent has none
   );
   equal(opponentIn(game())!.nickname, "Bob-the-Brave");
   equal(opponentIn(game({ you: 1 }))!.nickname, "Ada_99");
+});
+
+/** Ada's game `id`, Bob invited to it and yet to accept. */
+const invitedGame = (id: string, overrides: Partial<OnlineGame> = {}) => {
+  const [ada, bob] = game().players;
+  return game({
+    id,
+    turn: 1,
+    turnCount: 0,
+    lastTurnAt: null,
+    players: [ada!, { ...bob!, team: null }],
+    ...overrides,
+  });
+};
+
+test("isWaiting, openRoute: the player who sent an invitation has no board to see until it's accepted, or it's over; the one invited is to answer it", () => {
+  const tiles = { rack: ["axe"], deck: [] };
+  const invited = invitedGame("g-3");
+  ok(isWaiting(invited));
+  equal(openRoute({ game: invited, tiles }), FAILED_TO_LOAD_GAME);
+  const board = { screen: "game", id: "g-3" };
+  for (const outcome of ["declined", "resigned", "timed-out"] as const) {
+    const over = invitedGame("g-3", { complete: true, outcome });
+    ok(!isWaiting(over));
+    deepEqual(openRoute({ game: over, tiles }), board);
+  }
+  ok(!isWaiting(game({ id: "g-3" })));
+  deepEqual(openRoute({ game: game({ id: "g-3" }), tiles }), board);
+  ok(!isWaiting({ ...invited, you: 1 }));
 });
 
 test("createGamesScreen: each game waiting for a random opponent has its row under Waiting - no name, team or colour of anyone's - till the opponent's found", async () => {
@@ -1304,6 +1340,66 @@ test("createGamesScreen: tapping a game waiting for a random opponent asks wheth
   screen.dispose!();
 });
 
+test("createGamesScreen: tapping an invitation not accepted yet asks whether to withdraw it, with the same Cancel Game and Keep Waiting, and opens nothing; accepted, answered or yours to answer, it opens", async () => {
+  const { screen, fetches, opens, cancels, find, findAll } = gamesScreen();
+  const asking = () => find(".games-cancel").classList.contains("visible");
+  screen.onShow();
+  fetches[0]!({
+    games: [
+      invitedGame("g-1"),
+      waitingGame("g-2"),
+      game({ id: "g-3" }),
+      invitedGame("g-4", { complete: true, outcome: "declined" }),
+      invitedGame("g-5", { you: 1 }),
+    ],
+    symbols: SYMBOLS,
+    homeColor: null,
+    avatar: null,
+  });
+  await settle();
+  const tap = (id: string) =>
+    findAll(".games-game")
+      .find((row) => row.dataset.game === id)!
+      .click();
+  // Bob hasn't picked a team yet.
+  equal(
+    find('[data-game="g-1"] .games-symbol.remote').getAttribute("src"),
+    UNKNOWN_SYMBOL,
+  );
+  tap("g-1");
+  ok(asking());
+  match(find(".games-cancel-text").textContent!, /Withdraw your invitation/);
+  match(find(".games-cancel-game").textContent!, /Cancel Game/);
+  match(find(".games-cancel-keep").textContent!, /Keep Waiting/);
+  find(".games-cancel-keep").click();
+  ok(!asking());
+  equal(cancels.length, 0);
+  // The random one's own words, still.
+  tap("g-2");
+  match(find(".games-cancel-text").textContent!, /Stop looking for/);
+  find(".games-cancel-keep").click();
+
+  tap("g-1");
+  find(".games-cancel-game").click();
+  deepEqual(
+    cancels.map(({ id }) => id),
+    ["g-1"],
+  );
+  cancels[0]!.answer();
+  await settle();
+  equal(fetches.length, 2, "fetched again, withdrawn");
+  equal(opens.length, 0);
+
+  for (const id of ["g-3", "g-4", "g-5"]) {
+    tap(id);
+    ok(!asking(), id);
+    equal(opens.at(-1)!.id, id);
+    opens.at(-1)!.answer();
+    await settle();
+  }
+  screen.dispose!();
+});
+
 test("createGamesScreen: a game that can't be cancelled says why, and stays; nothing's said or fetched once the screen's gone", async () => {
   const { screen, fetches, cancels, find, findAll } = gamesScreen();
   screen.onShow();
@@ -1371,7 +1467,7 @@ test("createGamesScreen: the cancel panel's message shrinks to fit its box once 
   screen.dispose!();
 });
 
-test("openRoute: a game still going goes to its board - to play on the player's turn, to look at on the opponent's - once they've a team, as does a won game; an invitation they haven't answered, to the team picker; a declined or timed-out game, nowhere yet", () => {
+test("openRoute: a game still going goes to its board - to play on the player's turn, to look at on the opponent's - once they've a team, as does a finished one, however it ended; an invitation they haven't answered, to the team picker", () => {
   const tiles = { rack: ["axe"], deck: [] };
   for (const turn of [0, 1]) {
     deepEqual(openRoute({ game: game({ id: "g-5", turn }), tiles }), {
@@ -1386,55 +1482,38 @@ test("openRoute: a game still going goes to its board - to play on the player's 
       { screen: "invitation", id: "g-6" },
     );
   }
-  // Won, by either side: its board, to see how.
-  for (const winner of [0, 1]) {
-    deepEqual(
-      openRoute({
-        game: game({ id: "g-7", complete: true, outcome: "won", winner }),
-        tiles,
-      }),
-      { screen: "game", id: "g-7" },
-    );
-  }
-  const finished = "Looking back at a declined game isn't built yet.";
-  equal(openRoute({ game: game({ complete: true }), tiles }), finished);
-  // A declined invitation is finished, not still to answer.
-  equal(
-    openRoute({
-      game: game({ you: 1, complete: true, outcome: "declined" }),
-      tiles: null,
-    }),
-    finished,
-  );
-  // Timed out, lost or won, the invitation answered or not: not yet.
-  for (const [you, winner, tilesNow] of [
-    [0, 1, tiles],
-    [1, 1, tiles],
-    [1, 0, null],
-  ] as const) {
-    equal(
-      openRoute({
-        game: game({ you, complete: true, outcome: "timed-out", winner }),
-        tiles: tilesNow,
-      }),
-      "Looking back at a timed-out game isn't built yet.",
-    );
+  // Over: its board, however it ended, for whoever's asking - with no team
+  // too, for an invitation declined, withdrawn, or left till it timed out.
+  for (const outcome of ["won", "timed-out", "resigned", "declined"] as const) {
+    for (const you of [0, 1]) {
+      for (const tilesNow of [tiles, null]) {
+        deepEqual(
+          openRoute({
+            game: game({ id: "g-7", you, complete: true, outcome }),
+            tiles: tilesNow,
+          }),
+          { screen: "game", id: "g-7" },
+        );
+      }
+    }
   }
   equal(FAILED_TO_LOAD_GAME, "Failed to load game. Please try again later.");
 });
 
-test("matchEnding: a won game is the player's victory if they're its winner, their defeat if not; any other game has no ending", () => {
+test("matchEnding: a game won, timed out or resigned is the player's victory if they're its winner, their defeat if not; one no one won - an invitation withdrawn too, for either player - has no ending, nor has one still going", () => {
   for (const you of [0, 1]) {
-    const won = (winner: number) =>
-      matchEnding(game({ you, complete: true, outcome: "won", winner }));
-    equal(won(you), "victory");
-    equal(won(1 - you), "defeat");
+    for (const outcome of ["won", "timed-out", "resigned"] as const) {
+      const over = (winner: number) =>
+        matchEnding(game({ you, complete: true, outcome, winner }));
+      equal(over(you), "victory");
+      equal(over(1 - you), "defeat");
+    }
+    for (const outcome of ["timed-out", "declined", "resigned"] as const) {
+      const over = { you, complete: true, outcome, winner: null };
+      equal(matchEnding(game(over)), null);
+    }
   }
   equal(matchEnding(game({})), null);
-  equal(
-    matchEnding(game({ complete: true, outcome: "declined", winner: null })),
-    null,
-  );
 });
 
 test('createGamesScreen: the header\'s Create Game, "Create Your First Game" and "Start a Game!"\'s Create Game all open Create Game, with the press sound', () => {

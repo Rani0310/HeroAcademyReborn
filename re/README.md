@@ -2533,8 +2533,8 @@ Resign, Training, Sound: OFF, Partial Undo: ON and Close.
      says the player has acted this turn. Always there.
   2. Resign, when the game isn't over (`0xe2708`, `+0xa50`) and the local
      player's server record (`0x3f0d8`, looked up by the game's id) has
-     status 1. Otherwise Delete, and then Rematch after Training. A
-     challenge has no server record, so it would get Delete and Rematch.
+     status 1. Otherwise Rematch, after Training. A challenge has no
+     server record, so it would get Rematch.
   3. Training.
   4. Sound: ON / OFF, from the same setting as the main menu's Settings
      (`0x19d6b8`).
@@ -2548,20 +2548,37 @@ Resign, Training, Sound: OFF, Partial Undo: ON and Close.
   point box, centred (alignment 1), in Localized.cfg's headerFont, at 26
   points shrinking to 10. No colour is set, so white. Each is the button's
   child at its centre less 1 point (lower on screen).
+- **Resign** (traced 2026-12-28; iOS `0xdd1fa`, Steam `0x47ecf0`) asks
+  first, on the bare base popup "Submit Victory!" uses (`0x172de0`, Steam
+  `0x439650`): the large button says "Resign" and sounds
+  `Game_Resign.mp3`, and Cancel sounds `Game_Cancel_Submission.mp3`. It's
+  sent behind "Resigning..." (iOS `0xdd2fc`, Steam `0x479650`). Once it's
+  through (Steam `0x47f170`) the game's over and the board shows a defeat;
+  if it fails, a popup says "Failed to resign.\nPlease try again later."
+  The end reasons are strings from the server (Steam `0x40d640`), 4 being
+  "resigned": the games list's "you gave up against". The other player's
+  own status is 2, "you defeated", and they're told "Congratulations",
+  "%@ resigned!" (iOS `0x29d50c`-`0x29d592`), or in Steam by a
+  notification (`0x4b3404`).
 - **The presses.** Every one plays `sound/Generic_Push_Button.mp3`. Sound
   turns the setting over first (`0x19d674`), then plays it, then relabels
   (`0x1956f0`). Close and Replay fade the layer out over 0.15s and then
-  remove it (`0x195bb8`: `CCFadeOut`, then a call to remove it). Resign,
-  Delete and Rematch remove it at once (`0x1fdc64`) and then act. Training
+  remove it (`0x195bb8`: `CCFadeOut`, then a call to remove it). Resign
+  and Rematch remove it at once (`0x1fdc64`) and then act. Training
   (`0x25e758`) leaves it up.
 
 **In the remake** (`index.html`'s `#game-menu`, `dom-ui.ts`'s
 `showGameMenu`, `bootstrap.ts`'s `openGameMenu`): an online game shows
-Replay, then Resign while it's going, or Delete and Rematch once it's over.
-A challenge shows only Training, Sound, Partial Undo and Close. That's the
+Replay, then Resign while it's going, or Rematch once it's over. A
+challenge shows only Training, Sound, Partial Undo and Close. That's the
 user's choice (2026-12-22), since Replay could only reset the turn there,
-and Delete and Rematch mean nothing. Sound, Rematch and Close work. The
-rest say they aren't built yet and leave the menu up. Partial Undo always
+and Rematch means nothing. Resign, Sound, Rematch and Close
+work: Resign as the original's, but that a failure is told on the same
+popup, to try again, and the other player isn't told who resigned (the
+user's choice, 2026-12-28): the game's board just shows their victory. An
+invitation not accepted yet has no board to resign on: its row of the games
+list cancels it, with no winner (the user's rules, 2026-12-28 and 29). The rest say
+they aren't built yet and leave the menu up. Partial Undo always
 reads OFF, as the home screen's Settings does. The whole menu fades in and
 out, the fade included. Whether the original's fade reaches its children
 (a `CCLayerColor`'s cascading opacity) isn't confirmed on a device.
@@ -3008,7 +3025,7 @@ local game's.
   ("ResetTurn", "Actions Remaining").
 - **Ending** (vtable +0x34, `0x457e00`): clears bit 0, starts the turn
   (`0x459740`), and the scene leaves replay mode (`0x484040`).
-- **The in-game menu** (`0x4a78f8`): Replay, Resign, Delete, Rematch and
+- **The in-game menu** (`0x4a78f8`): Replay, Resign, Rematch and
   the sound toggle. Replay reads "Replay (Resets Actions)" once the player
   has acted this turn (bit 2) and plain "Replay" otherwise; it closes the
   menu and starts the replay (`0x4a8370` -> `0x47e890`).
@@ -3276,8 +3293,8 @@ is `GameController.endMatch` (the match's puppets in
 the server's answer to the winning turn, or by a finished game's
 `outcome` and `winner` as its replay ends; such a game opens on
 nobody's turn. Not ported: the shared-chest guard (every game deals
-split chests), the taunt award, posing the rack's units, hiding the
-wheel, and Resign. Rematch is below.
+split chests), the taunt award, posing the rack's units and hiding the
+wheel. Resign is with the in-game menu above, Rematch below.
 
 ### Rematch (both builds, traced 2026-11-18)
 
@@ -3437,25 +3454,13 @@ not the original's, by the user's call (2026-12-19): any number of waits at
 once, each a row of the games list, and cancelling one (2026-12-20), which
 neither client has a request or a button for.
 
-### Game timeouts and deleting games (iOS build, looked at 2026-11-17)
+### Game timeouts (iOS build, looked at 2026-11-17)
 
 - **No time limit on the client.** Neither build counts how long a turn
   has waited. There's no "timed out" string, and no day counter: the
   "%ld days left" in the iOS binary is Chartboost's. If games ran out of
   time, that happened on Robot's server, which is gone, so how long it
   gave is unknown.
-- **Swipe to delete.** The iOS games list lets a row be swiped away, behind
-  the `AllowSwipeDelete` setting. `tableView:canEditRowAtIndexPath:`
-  (imp `0x29e781`) answers yes only for a game cell (`getCellInfoForSection:
-  andRow:`, `mType` 0). `tableView:commitEditingStyle:forRowAtIndexPath:`
-  (`0x29e4b5`) calls `deleteGame:` (`0x29da5d`) on a delete, which shows
-  "Deleting Game..." and runs `deleteGameWorker` (`0x29dce5`). The worker
-  calls `0x2ff210` on the game manager (`[0x7fe688]`) with the game's id
-  and (2, 4), then with (3, -1) if that fails, then refreshes the list
-  (`failedToFetchGame` on failure). The two numbers look like a player
-  status and an end reason (4 is "you gave up against"), so deleting a
-  game still going would give it up, but `0x2ff210` isn't read yet. Its
-  sound is `sound/Game_Delete.mp3`. Not ported.
 - **What the remake does instead** (the user's choices, 2026-11-17): a
   player has 7 days to take their turn, counted from the last turn, or from
   when the game was made before the first, so an unanswered invitation
@@ -3463,8 +3468,8 @@ neither client has a request or a button for.
   was ever taken, the player whose turn it was gives it up ("you gave up
   against") and the other wins it ("you defeated"). If no turn was taken,
   no one wins (the user's rule, 2026-11-20), and both rows read "timed out
-  with", words of our own since the original has no such ending. A
-  finished game is deleted 30 days after it ended.
+  with", words of our own since the original has no such ending. The
+  server clears out a finished game 30 days after it ended.
 - **The row's time line** (`0x29b770`-`0x29ba3c`) comes only from the
   server's `last_turn_datetime` (game record `+0xc`, parsed at
   `0x2eec18`): "Completed: %@" when the game is over (a status of 2),
@@ -3473,8 +3478,7 @@ neither client has a request or a button for.
   ended with no turns still says "none yet" (the user's choice,
   2026-11-20).
   The server checks every 6 hours and when it starts (`sweepGames` in
-  server/src/games.ts, `startGameSweeps` in games-api.ts). Opening a
-  timed-out game isn't built yet.
+  server/src/games.ts, `startGameSweeps` in games-api.ts).
 
 ### The unit bio (confirmed 2026-11-02)
 

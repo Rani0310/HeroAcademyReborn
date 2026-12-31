@@ -326,11 +326,13 @@ screen. The board is a screen of the stack too - see below.
   the line under it counting the other games with that player. A won
   game says "you defeated" to its winner and "you were defeated by" to
   the other player; a declined one, "your invitation was declined by" or
-  "you declined to compete with". A won game opens its board on nobody's
+  "you declined to compete with". A finished game, however it ended and
+  even if the player never picked a team for it, opens its board on nobody's
   turn (the original's turn check, `0x45a780`, wants the player's status
   1, and a finished game's is 2): its last turn played back, then its
-  ending, the player's victory or defeat; a board up on the opponent's
-  turn when they win it opens again the same way. Once a finished game's
+  ending, the player's victory or defeat, or neither if no one won it (it
+  was declined, withdrawn, or timed out with no turn taken); a board up on
+  the opponent's turn when it ends opens again the same way. Once a finished game's
   board shows its ending, Rematch stands over Submit (the original's
   `0x481210`): `UI/RematchButton.png` centred 41 points in and 65 up, with
   "Rematch" over it as Next Game has its words (insets of 1 point each
@@ -345,15 +347,12 @@ screen. The board is a screen of the stack too - see below.
   the board is left, whether for the picker or by going back, its
   victory or defeat theme stops, and it stays off even when Cancel
   brings the board back. The original plays the theme on under the
-  picker; this is a deliberate change. A
-  declined game and the other
+  picker; this is a deliberate change. The other
   buttons show a "not built yet" toast; Customize Your Team opens the
   Customize menu (the original's StoreViewController, the same screen as
   the home screen's Customize). Not
   built yet: the original keeps a section's tab in sight as the list
-  scrolls, and says how a game given up ended (until the server records
-  that, such a game says "not sure what happened with", the original's
-  words for an ending it doesn't know). The one addition is a small
+  scrolls. The one addition is a small
   "Legal" link in the bottom-right corner (the logo's margins, mirrored),
   which opens `legal.html`, the project's legal notice: a plain page of
   its own with a link back, which loads none of the original's files.
@@ -396,7 +395,9 @@ screen. The board is a screen of the stack too - see below.
   each wait a row under "Waiting" against a "Random Opponent", with the
   original's unknown avatar and symbol, until someone turns up. Tapped, it asks "Stop looking for an opponent?",
   with Cancel Game and Keep Waiting: ours, as the original couldn't stop
-  waiting, in its art and laid out as its Submit confirmation. How the
+  waiting, in its art and laid out as its Submit confirmation. An invitation
+  the opponent hasn't accepted yet does the same, asking "Withdraw your
+  invitation?": the player who sent it has no board to see until then. How the
   strip settles on a page, and how fast a flick has to be to move on one,
   are UIKit's own scroll view in the original, so those are a stand-in.
 - Customize (`customize.ts`), in levels: the original's four
@@ -602,8 +603,9 @@ and see their games:
 | `GET /games/<id>`                | One of the player's games, their own tiles, the last turn, whether the opponent holds a unit, and all they have left: `{"game", "tiles", "board", "opponentHolding", "opponentTiles"}` |
 | `POST /games/<id>/accept`        | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                                                              |
 | `POST /games/<id>/decline`       | Declines its invitation: the game ends, declined                                                                                                                                       |
-| `POST /games/<id>/cancel`        | Stops waiting in it for a random opponent: 204, the game gone                                                                                                                          |
+| `POST /games/<id>/cancel`        | Stops waiting in it for an opponent: 204, the game gone if for a random one, and an invitation withdrawn                                                                               |
 | `POST /games/<id>/turn`          | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                                                        |
+| `POST /games/<id>/resign`        | Gives it up: the game ends, resigned, and the other player wins it                                                                                                                     |
 | `POST /games/<id>/seen`          | Says the player's opened it and seen how it ended (its `notify`): 204                                                                                                                  |
 | `POST /matchmaking`              | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`                                                    |
 | `GET /players/<nickname>`        | Looks a player up before a game with them, as the original's Create Game does                                                                                                          |
@@ -639,7 +641,8 @@ end: their `notify` is set (migration 17; the original's player records
 had `notify_own_status_change`), whoever won. The games list keeps that
 game in "Your turn", and Next Game goes to it, until they open it. Its
 board plays the winning turn back, then the ending (You lost or Victory),
-with Rematch and Next Game. Opening it tells the server (`POST
+with Rematch and Next Game. A game their opponent resigned waits for them
+the same way, its board showing their victory. Opening it tells the server (`POST
 /games/<id>/seen`), and it moves to Completed. Timed-out games aren't
 held back like this, as there's no winning turn to play back.
 
@@ -733,7 +736,16 @@ server's own memory (the `changes` option), so a second copy of the
 server behind the same address wouldn't hear the first's changes:
 Postgres's LISTEN/NOTIFY would be the way to share them.
 
-Not yet: Resign.
+A player can resign a game they've a team in, on either player's turn
+(`resignGame`; the board's Settings menu, once confirmed). It ends with the
+outcome "resigned" (migration 20), won by the other player. An invitation
+that hasn't been accepted can't be resigned: its creator cancels it
+(`cancelGame`), from its row of the games list. That ends it "resigned"
+with no winner, as a game timed out before anyone took a turn has none, and
+both players' lists say so ("you withdrew your invitation to", "invitation withdrawn
+by"). Only a game that's going can be resigned (`not-going`); one the
+player has already resigned answers the same again, in case the first
+answer was lost.
 
 | File              | Owns                                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------------ |

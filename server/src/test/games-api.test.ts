@@ -556,6 +556,37 @@ describe("the games API", () => {
     assert.equal((await call("/games", ada)).body.games[0].complete, false);
   });
 
+  it("cancels an invitation not accepted yet, the invited player's lists hearing at once that it's withdrawn; not once it's accepted", async () => {
+    const invite = async () =>
+      (await start(ada, { opponent: "Bob-the-Brave", team: "humans" })).body
+        .game.id as string;
+    const cancel = (id: string) =>
+      call(`/games/${id}/cancel`, ada, { method: "POST" });
+    const id = await invite();
+    const { version } = (await call("/games?after=0", bob)).body;
+    const heard = call(`/games?after=${version}`, bob);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const asked = Date.now();
+    assert.equal((await cancel(id)).status, 204);
+    const { games } = (await heard).body;
+    assert.ok(Date.now() - asked < 1000, "as soon as it's withdrawn");
+    const { complete, outcome, winner } = games.find(
+      (game: { id: string }) => game.id === id,
+    );
+    assert.deepEqual([complete, outcome, winner], [true, "resigned", null]);
+
+    const accepted = await invite();
+    const answer = await call(`/games/${accepted}/accept`, bob, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    assert.equal(answer.status, 200);
+    const late = await cancel(accepted);
+    assert.equal(late.status, 409);
+    assert.equal(late.body.error, "not-waiting");
+  });
+
   it("refuses to find an opponent without one of civs.xml's teams, for a player with 100 games going (by its code: the game words it), or for no one signed in, starting nothing", async () => {
     for (const [body, error] of [
       [{}, "bad-request"],
@@ -722,6 +753,7 @@ describe("the games API", () => {
       ["/games/some-game/cancel", "GET", "POST"],
       ["/games/some-game/turn", "GET", "POST"],
       ["/games/some-game/seen", "GET", "POST"],
+      ["/games/some-game/resign", "GET", "POST"],
       ["/matchmaking", "GET", "POST"],
       ["/colors", "POST", "GET, PUT"],
       ["/colors", "DELETE", "GET, PUT"],
@@ -1612,6 +1644,36 @@ describe("the games API", () => {
     assert.equal((await heard).body.games[0].notify, false);
     assert.ok(Date.now() - asked < 1000, "as soon as it's seen");
     assert.equal((await seen(ada)).status, 204, "as often as they like");
+  });
+
+  it("resigns a game for the player asking, the other's lists hearing at once that they've won; not one that's over, someone else's, nor for no one signed in", async () => {
+    const { id } = await acceptedByBob();
+    const resign = (account: Account | null, gameId = id) =>
+      call(`/games/${gameId}/resign`, account, { method: "POST" });
+    assert.equal((await resign(null)).status, 401);
+    for (const refused of [await resign(cy), await resign(ada, "no-game")]) {
+      assert.equal(refused.status, 404);
+      assert.equal(refused.body.error, "no-such-game");
+    }
+    const heard = call(`/games?after=${await versionOf(bob)}`, bob);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const asked = Date.now();
+    const resigned = await resign(ada);
+    assert.equal(resigned.status, 200);
+    const { outcome, winner, complete, you } = resigned.body.game;
+    assert.deepEqual(
+      [outcome, winner, complete, you],
+      ["resigned", 1, true, 0],
+    );
+    const bobs = (await heard).body.games[0];
+    assert.ok(Date.now() - asked < 1000, "as soon as it's resigned");
+    assert.deepEqual(
+      [bobs.outcome, bobs.winner, bobs.notify],
+      ["resigned", 1, true],
+    );
+    const late = await resign(bob);
+    assert.equal(late.status, 409);
+    assert.equal(late.body.error, "not-going");
   });
 
   it("takes a turn's body up to its own, larger limit", async () => {

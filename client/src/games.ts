@@ -32,8 +32,6 @@ export const NOT_BUILT = new Map([
   ["news", "News isn't built yet."],
   ["challenge-friends", "Challenging Facebook friends isn't built yet."],
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
-  ["finished", "Looking back at a declined game isn't built yet."],
-  ["timed-out", "Looking back at a timed-out game isn't built yet."],
 ]);
 
 /** The original's failedToFetchGame alert: the game couldn't be fetched. */
@@ -48,35 +46,47 @@ export function opponentIn(
 }
 
 /**
+ * Whether the player's still waiting for someone to play `game` with: a
+ * random opponent, or the one they've invited to accept (with no team till
+ * they do). It's no board to see yet, only the waiting to stop.
+ */
+export function isWaiting(game: OnlineGame): boolean {
+  return !game.complete && (opponentIn(game)?.team ?? null) === null;
+}
+
+/**
  * Where an opened game goes, as the original's gotoGame sends it: an
  * invitation the player hasn't answered (no team picked yet) to the team
  * picker to accept it (gotoAcceptScreen), and a game still going to its
  * board - to play on their turn, to look at on the opponent's - as is a
- * won one, its last turn played back and then its ending (matchEnding);
- * or what stops it: a declined or a timed-out game, which aren't built, or
- * one still waiting for a random opponent, with no one to play yet.
+ * finished one, however it ended: its last turn played back, if it had
+ * one, and then its ending (matchEnding). Or what stops it: one still
+ * waiting for an opponent (isWaiting), random or invited, whose row asks
+ * whether to cancel it instead. An invitation has no words of its own for
+ * it, as only its address leads here.
  */
 export function openRoute({
   game,
   tiles,
 }: Pick<OpenedGame, "game" | "tiles">): Route | string {
-  if (game.complete && game.outcome !== "won") {
-    return NOT_BUILT.get(
-      game.outcome === "timed-out" ? "timed-out" : "finished",
-    )!;
-  }
   if (opponentIn(game) === undefined) return stillWaitingText();
-  if (tiles === null) return { screen: "invitation", id: game.id };
+  if (isWaiting(game)) return FAILED_TO_LOAD_GAME;
+  if (tiles === null && !game.complete) {
+    return { screen: "invitation", id: game.id };
+  }
   return { screen: "game", id: game.id };
 }
 
 /**
  * How `game` ended for the player asking - won or lost, as the original
  * reads it off the server's game (0x459db0: its end reason for the local
- * player, 2 for "you defeated") - or null for a game that wasn't won.
+ * player, 2 for "you defeated") - or null for a game no one won: one
+ * declined, or withdrawn before its invitation was accepted, or timed out
+ * before anyone took a turn. One timed out after was lost by whoever let
+ * their turn go, and one resigned by whoever resigned it.
  */
 export function matchEnding(game: OnlineGame): "victory" | "defeat" | null {
-  if (game.outcome !== "won") return null;
+  if (game.winner === null) return null;
   return game.winner === game.you ? "victory" : "defeat";
 }
 
@@ -139,8 +149,8 @@ export function stillWaitingText(): string {
 }
 
 /**
- * What the player's told when someone joined a game just before they could
- * cancel it (the server's not-waiting refusal, online.ts): words of our
+ * What the player's told when someone joined a game, or accepted its
+ * invitation, just before they could cancel it (the server's not-waiting refusal, online.ts): words of our
  * own, added to the game's string table, as the original couldn't cancel.
  */
 export function opponentJoinedText(): string {
@@ -152,6 +162,11 @@ export function failedToQueueText(): string {
   return lookupString(
     "Failed to queue you for matchmaking.  Please try again later.",
   );
+}
+
+/** The original's words for a Resign that didn't go through (Steam 0x47f248). */
+export function failedToResignText(): string {
+  return lookupString("Failed to resign.\nPlease try again later.");
 }
 
 /** A team symbol for a player with no team yet, or one civs.xml doesn't know. */
@@ -173,10 +188,10 @@ export type Row =
 
 /**
  * Which section `game` goes in: 0 for the player's turn, 1 for waiting on
- * the opponent, 2 for finished. A game won on the opponent's turn stays
- * with the player's turn until they've opened it to see it end (its
- * notify): the user's call (2026-12-22), so the loser doesn't miss how
- * they lost, or the Rematch after.
+ * the opponent, 2 for finished. A game won on the opponent's turn, or
+ * that the opponent resigned, stays with the player's turn until they've
+ * opened it to see it end (its notify): the user's call (2026-12-22), so
+ * the loser doesn't miss how they lost, or the Rematch after.
  */
 export function sectionOf(game: OnlineGame): number {
   if (game.notify) return 0;
@@ -252,8 +267,12 @@ export function rowArt(
  * timed out is given up (4, "you gave up against") by the player who let
  * their turn run out, and won by the other - unless no turn was ever
  * taken, when no one won it: "timed out with" for both, words of our own
- * (the user's, 2026-11-20; the original had no such ending). Any other
- * ending has the original's words for one it doesn't know.
+ * (the user's, 2026-11-20; the original had no such ending). A game
+ * resigned is given up by the player who resigned it, in the original too
+ * (its end reason 4 is "resigned", Steam 0x40d640), and won by the other -
+ * unless no one won it, when it was an invitation its creator withdrew
+ * before it was accepted: words of our own again. Any other ending has the original's words for
+ * one it doesn't know.
  */
 export function statusText(game: OnlineGame): string {
   if (game.outcome === "won") {
@@ -262,6 +281,14 @@ export function statusText(game: OnlineGame): string {
   if (game.outcome === "timed-out") {
     if (game.winner === null) return "timed out with";
     return game.winner === game.you ? "you defeated" : "you gave up against";
+  }
+  if (game.outcome === "resigned") {
+    if (game.winner === game.you) return "you defeated";
+    if (game.winner !== null) return "you gave up against";
+    // Only its creator, seat 0, can withdraw it.
+    return game.you === 0
+      ? "you withdrew your invitation to"
+      : "invitation withdrawn by";
   }
   if (game.outcome === "declined") {
     // Only the invited player, seat 1, can decline.
@@ -376,8 +403,8 @@ export interface GamesActions {
    */
   openGame(id: string): Promise<string | undefined>;
   /**
-   * Cancels the game `id`, still waiting for a random opponent. Answers
-   * with what to tell the player if it can't.
+   * Cancels the game `id`, still waiting for an opponent (isWaiting).
+   * Answers with what to tell the player if it can't.
    */
   cancelGame(id: string): Promise<string | undefined>;
 }
@@ -539,18 +566,20 @@ export function createGamesScreen(
     ["quick-game", () => actions.quickGame()],
   ]);
   /**
-   * The panel asking whether to cancel a game still waiting for a random
-   * opponent, opened by its row. Ours, as the original had no way to: laid
+   * The panel asking whether to cancel a game still waiting for an
+   * opponent - a random one, or the one invited - opened by its row. Ours, as the original had no way to: laid
    * out as the board's Submit confirmation is, in words added to the
    * game's string table.
    */
   const cancelPanel = find(".games-cancel");
   /** The game it's asking about. */
   let canceling = "";
-  const askToCancel = (id: string) => {
+  const askToCancel = (id: string, invitation: boolean) => {
     canceling = id;
     find(".games-cancel-text").textContent = lookupString(
-      "Stop looking for an opponent?",
+      invitation
+        ? "Withdraw your invitation?"
+        : "Stop looking for an opponent?",
     );
     find(".games-cancel-game").textContent = lookupString("Cancel Game");
     find(".games-cancel-keep").textContent = lookupString("Keep Waiting");
@@ -569,7 +598,7 @@ export function createGamesScreen(
     hideCancel();
     void actions.cancelGame(canceling).then((problem) => {
       if (disposed) return;
-      // Gone, so the list's fetched without it.
+      // Gone, or withdrawn, so the list's fetched again.
       if (problem === undefined) refresh();
       else toast.show(problem);
     });
@@ -584,8 +613,9 @@ export function createGamesScreen(
     const action = button.dataset.action as string;
     // A game's row makes no sound of its own (loadGameButtonPressed).
     if (action === "open-game") open(button.dataset.game!);
-    else if (action === "ask-to-cancel") askToCancel(button.dataset.game!);
-    else {
+    else if (action === "ask-to-cancel") {
+      askToCancel(button.dataset.game!, "invitation" in button.dataset);
+    } else {
       pressSound(SOUNDS.press);
       if (action === "cancel-game") return cancel();
       if (action === "keep-waiting") return hideCancel();
@@ -751,9 +781,10 @@ function rowContents(
       // There's no board to open yet: only the waiting to stop.
       const cell = actionButton(
         "games-cell games-game",
-        opponent ? "open-game" : "ask-to-cancel",
+        isWaiting(game) ? "ask-to-cancel" : "open-game",
       );
       cell.dataset.game = game.id;
+      if (opponent && isWaiting(game)) cell.dataset.invitation = "";
       const name = make("span", "games-cell-title games-opponent");
       name.append(
         make(
