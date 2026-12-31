@@ -5225,6 +5225,14 @@ unit-view builder `FUN_0043e260` and the puppet node.
   texture in place. The remake first took that rule for puppets too, and
   the user saw every unit on the other side standing off its tile. No
   mid-game turn of a unit was found.
+- **Rack tiles too** (2026-12-30). `FUN_0043e260` is the one view class's
+  build method (vtable `0x51f450`, slot 1) and flips on the owner (`+0x2c`)
+  alone, not on where the piece is. The rack's hook for a tile added
+  (`0x454410`) has the tile build its view through it, and turns nothing
+  back. So player 1's rack faces left, units and items alike. The remake
+  had drawn every rack facing right. Now `render.ts`'s `handFacing`, for
+  resting, thrown and dragged tiles. The revive's splashes and the "+AP" on
+  a respawned tile stay unflipped (`0x4305a4` passes no flip).
 
 So the art's origin stands (-CornerOffsetX - anchorX × SizeX, -CornerOffsetY -
 anchorY × SizeY) puppet units from the tile's centre, +y up; facing left,
