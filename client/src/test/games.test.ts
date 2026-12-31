@@ -1553,7 +1553,7 @@ test('createGamesScreen: the header\'s Create Game, "Create Your First Game" and
   screen.dispose!();
 });
 
-test("createGamesScreen: with 50 games going on the list - either side's turn, or waiting for a random opponent - Create Game and Quick Game say there are too many in their place, in the original's words out of its string table, with the press sound; finished ones don't count", async () => {
+test("createGamesScreen: with 100 games going on the list - either side's turn, or waiting for a random opponent - Create Game and Quick Game say there are too many in their place, in the original's words out of its string table, with the press sound; finished ones don't count", async () => {
   // The game's own table, read off the disk, so its key is seen to be
   // there.
   const table = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
@@ -1580,7 +1580,7 @@ test("createGamesScreen: with 50 games going on the list - either side's turn, o
   ];
   screen.onShow!();
   fetches[0]!({
-    games: games(49),
+    games: games(99),
     symbols: SYMBOLS,
     homeColor: null,
     avatar: null,
@@ -1596,7 +1596,7 @@ test("createGamesScreen: with 50 games going on the list - either side's turn, o
 
   screen.onShow!();
   fetches[1]!({
-    games: games(50),
+    games: games(100),
     symbols: SYMBOLS,
     homeColor: null,
     avatar: null,
@@ -1612,7 +1612,7 @@ test("createGamesScreen: with 50 games going on the list - either side's turn, o
     equal(quick(), 1, selector);
     equal(
       find(".toast").textContent,
-      "You may only have 50 active games at a time.  Finish off some of your opponents first!",
+      "You may only have 100 active games at a time.  Finish off some of your opponents first!",
       selector,
     );
     ok(find(".toast").classList.contains("visible"), selector);
@@ -1625,7 +1625,7 @@ test("createGamesScreen: Customize Your Team opens Customize (the original's Sto
   const { screen, sounds, created, customized, fetches, find } = gamesScreen();
   screen.onShow!();
   fetches[0]!({
-    games: Array.from({ length: 50 }, (_, i) => game({ id: `going-${i}` })),
+    games: Array.from({ length: 100 }, (_, i) => game({ id: `going-${i}` })),
     symbols: SYMBOLS,
     homeColor: null,
     avatar: null,
