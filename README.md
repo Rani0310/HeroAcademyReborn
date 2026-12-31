@@ -229,7 +229,10 @@ screen. The board is a screen of the stack too - see below.
   original does, and lays them out in its three sections, each with its
   tab: "Your turn" (those games, then "Create Your First Game" for a player
   with none, "Start a Game!", and "Customize Your Team" for a player with
-  some), "Waiting" and "Completed". A game's row is drawn as the
+  some), "Waiting" and "Completed". The games in "Your turn" are the
+  oldest first, so one left a while stays on top rather than getting lost
+  below the ones just played; the other two sections have the latest turn
+  first. A game's row is drawn as the
   original's: both teams' symbols (civs.xml's emblemImage, or the "?" for
   a player who hasn't picked yet) with "VS", the opponent's name (shrunk
   to fit if it's long) and avatar, "ready to attack" or "impatiently
@@ -307,8 +310,8 @@ screen. The board is a screen of the stack too - see below.
   with "Next\nGame" over it in the HeaderFont, size 32 shrinking to 8 to
   fit the plate less its insets, in (210, 220, 210). Let go on it, it
   sounds `Generic_Push_Button` and opens the player's first game on their
-  own turn, in their games as last heard from the server (`0x419cf0`; an
-  invitation to answer counts), behind "Loading Game...", in the board's
+  own turn, in their games list's order, so the oldest first, as last heard
+  from the server (`0x419cf0`; an invitation to answer counts), behind "Loading Game...", in the board's
   place. If the server says that game isn't on their turn any more (the
   page's games can be behind), it isn't opened: the next one's tried. A
   game that comes round to the player while the board's up puts Next Game

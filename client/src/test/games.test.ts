@@ -236,21 +236,43 @@ test("listRows: a new player's list is Create Your First Game and Start a Game!"
   ]);
 });
 
-test("listRows: each game in its section in the order they came, then Start a Game! and Customize Your Team after the player's turns", () => {
-  const mine = game({ id: "mine" });
+test("listRows: each game in its section - the player's turns the oldest first, the others the latest first, as they came - then Start a Game! and Customize Your Team after the player's turns", () => {
+  // As the server sends them: the latest turn first.
   const waiting = game({ id: "waiting", turn: 1 });
+  const mine = game({ id: "mine" });
   const done = game({ id: "done", complete: true });
-  const alsoMine = game({ id: "also-mine" });
-  deepEqual(listRows([waiting, mine, done, alsoMine]), [
+  const olderMine = game({ id: "older-mine" });
+  const olderWaiting = game({ id: "older-waiting", turn: 1 });
+  const olderDone = game({ id: "older-done", complete: true });
+  const oldestMine = game({ id: "oldest-mine" });
+  const games = [
+    waiting,
+    mine,
+    done,
+    olderMine,
+    olderWaiting,
+    olderDone,
+    oldestMine,
+  ];
+  const asSent = [...games];
+  deepEqual(listRows(games), [
     [
+      { kind: "game", game: oldestMine },
+      { kind: "game", game: olderMine },
       { kind: "game", game: mine },
-      { kind: "game", game: alsoMine },
       { kind: "start-game" },
       { kind: "customize" },
     ],
-    [{ kind: "game", game: waiting }],
-    [{ kind: "game", game: done }],
+    [
+      { kind: "game", game: waiting },
+      { kind: "game", game: olderWaiting },
+    ],
+    [
+      { kind: "game", game: done },
+      { kind: "game", game: olderDone },
+    ],
   ]);
+  deepEqual(games, asSent, "the games themselves left in their order");
   // No first-game row once there are games, even none of them the player's turn.
   deepEqual(listRows([waiting])[0], [
     { kind: "start-game" },
@@ -763,7 +785,7 @@ test("createGamesScreen: an opponent's name too long for its box shrinks to fit,
   );
   screen.onShow!();
   fetches[0]!({
-    games: ["Bob_the_Brave15", "Bob_the_Brave_31", "W".repeat(80)].map(
+    games: ["W".repeat(80), "Bob_the_Brave_31", "Bob_the_Brave15"].map(
       (nickname, i) =>
         game({
           id: `g-${i}`,
@@ -816,7 +838,7 @@ const shownRows = (findAll: (selector: string) => HTMLElement[]) =>
 const ORCS = "HeroAcademySteam/data/UI/OR-Symbol-hd.png";
 const HUMANS = "HeroAcademySteam/data/UI/HUM-Symbol-hd.png";
 
-/** Ada_99's game (the Humans) with Cyrano (no team yet), her turn. */
+/** Ada_99's game (the Humans) with Cyrano (no team yet), her turn: newer than Bob's, so sent before it and shown after. */
 const cyrano = (team = "humans") =>
   game({
     id: "g-2",
@@ -844,7 +866,7 @@ async function gamesScreenUp() {
 
 test("createGamesScreen: games it's shown (showGames) take the list's place at its next look for them - every 5s once it's all the way on (checkForPushNotification) - with no fetch, each team's symbol the one it last loaded; a look with none waiting leaves it be", async () => {
   const { screen, fetches, findAll } = await gamesScreenUp();
-  screen.showGames([game(), cyrano()]);
+  screen.showGames([cyrano(), game()]);
   mock.timers.tick(TOLD_GAMES_TICK_MS - 1);
   deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
   mock.timers.tick(1);
@@ -872,7 +894,7 @@ test("createGamesScreen: games it's shown (showGames) take the list's place at i
 test("createGamesScreen: a look straight after the list was scrolled is skipped (mWasScrolled), its games left for the next; a skipped look forgets the scroll, games waiting or not", async () => {
   const { screen, find, findAll } = await gamesScreenUp();
   const scroll = () => find(".games-list").dispatchEvent(new Event("scroll"));
-  screen.showGames([game(), cyrano()]);
+  screen.showGames([cyrano(), game()]);
   scroll();
   mock.timers.tick(TOLD_GAMES_TICK_MS);
   deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
@@ -899,7 +921,7 @@ test("createGamesScreen: a look straight after the list was scrolled is skipped 
 test("createGamesScreen: covered or leaving (onHide), it stops looking; all the way on again, it looks every 5s from then", async () => {
   const { screen, findAll } = await gamesScreenUp();
   mock.timers.tick(2000);
-  screen.showGames([game(), cyrano()]);
+  screen.showGames([cyrano(), game()]);
   screen.onHide();
   mock.timers.tick(TOLD_GAMES_TICK_MS * 3);
   deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
@@ -919,7 +941,7 @@ test("createGamesScreen: games it's shown while a fetch is out are as new as the
   mock.timers.enable({ apis: ["setInterval"] });
   const { screen, fetches, findAll } = gamesScreen();
   screen.onShow();
-  screen.showGames([game(), cyrano("orcs")]);
+  screen.showGames([cyrano("orcs"), game()]);
   // Not yet: a new player's list.
   deepEqual(shownRows(findAll), []);
   fetches[0]!({
@@ -941,7 +963,7 @@ test("createGamesScreen: games it's shown while a fetch is out are as new as the
   screen.onHide();
 
   // Told before the next fetch went out: the fetch's games are newer.
-  screen.showGames([game(), cyrano("orcs")]);
+  screen.showGames([cyrano("orcs"), game()]);
   screen.onShow();
   fetches[1]!({
     games: [game()],
@@ -963,7 +985,7 @@ test("createGamesScreen: games it's shown while a fetch is out, and shown at a l
   const { screen, fetches, findAll } = gamesScreen();
   screen.onShow();
   screen.onShown!();
-  screen.showGames([game(), cyrano()]);
+  screen.showGames([cyrano(), game()]);
   mock.timers.tick(TOLD_GAMES_TICK_MS);
   deepEqual(shownRows(findAll), [
     ["Bob-the-Brave", UNKNOWN_SYMBOL],
@@ -988,7 +1010,7 @@ test("createGamesScreen: games it's shown are still shown at the next look when 
   const { screen, fetches, findAll } = await gamesScreenUp();
   screen.onHide();
   screen.onShow();
-  screen.showGames([game(), cyrano()]);
+  screen.showGames([cyrano(), game()]);
   fetches[1]!(FAILED_TO_RETRIEVE);
   await settle();
   deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
@@ -1122,7 +1144,7 @@ test("createGamesScreen: a game's row opens that game, with no sound of its own 
   const { screen, sounds, fetches, opens, find, findAll } = gamesScreen();
   screen.onShow!();
   fetches[0]!({
-    games: [game({ id: "g-1" }), game({ id: "g-2" })],
+    games: [game({ id: "g-2" }), game({ id: "g-1" })],
     symbols: SYMBOLS,
     homeColor: null,
     avatar: null,
