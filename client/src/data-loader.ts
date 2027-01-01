@@ -298,6 +298,7 @@ const STAT_BY_TARGET: Record<string, BuffStatKey> = {
   MoveRange: "moveRange",
   Spikes: "spikes",
   UnmodifiedPower: "unmodifiedPower",
+  TeamBonus: "teamBonus",
 };
 
 function parseBuffEffects(infoEl: Element): BuffEffect[] {
