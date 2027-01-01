@@ -4006,13 +4006,23 @@ plus its offset rotated by the bone (`0x499f22`-`0x499f78`), without scaling
 that offset by the bone's scale; the remake scales it. On the explosions'
 bones (scale 2) their fireball puffs sit twice as far from their bones.
 
-### Hit impact effects (confirmed 2026-10-11, not ported)
+### Hit impact effects (confirmed 2026-10-11, ported 2026-12-31)
 
 Found while checking the gunner's big attack (five shots) against the user's
 memory of it. The attack visuals (`FUN_0042d720`) call `FUN_004345b0` once
 per unit hit, not once per shot, except for an attacker that hit itself
 (`0x42efc3`-`0x42efea`):
 
+- **Who:** every record in the attack's reaction loop but the attacker's,
+  a raised unit's and a stomped body's that lost no HP. Only the attack
+  case calls it, so a power's blast never shows one. A corpse explosion's
+  victims get it on top of the witch's own explosion (`0x42ef69`).
+- **Ranged:** the flag at `[esp+0x5c]` that also decides whether a shot is
+  fired (`0x42e1c2`-`0x42e1ec`), cleared for a raise, a corpse explosion
+  and a backstab (`0x42e584`). Its distance runs from the action's own
+  copy of the attacker's position (`+0x2c`), which `FUN_0042ace0` takes as
+  the action is made (`0x42ad6e`), before a lunge moves him. So a lunge
+  counts as ranged, and the chieftain's shows the shared `ImpactRanged`.
 - **Delay:** `[esp+0x14]`, the same delay the damage number adds its 0.12s
   to (`0x42f04b`). For a single hit that's the hit plus the shot's travel.
   For several hits it's the last Attack tag without the travel, because
@@ -4039,9 +4049,22 @@ category=...>` for it wins (list at type `+0x298`, lookup
   attacker to the hit unit, so it faces along the shot.
 
 So the gunner's big attack shows one `FX-ImpactShotgun01` on each unit it
-hurts, at its last shot (2.08s), not five. The remake spawns none of these
-for any attack; it only plays a `ProjectileInfo` `ImpactEffect` (the
-annihilator's and grenadier's explosions).
+hurts, at its last shot (2.08s), not five. These are on top of a
+projectile's own `ImpactEffect` (the annihilator's and grenadier's
+explosions).
+
+Ported: `data-loader.ts` `loadImpactEffects`, `hit-reaction.ts`
+`impactCategory` and `impactEffectFor`, `game-controller.ts`
+`#spawnImpacts`, and the turn in `render.ts` `#effectAngle`. Two things
+differ or are open:
+
+- `offsetZ` picks one of the remake's two layers. Below 0 (only the
+  witch's, -10) is behind every unit, where the original puts it just
+  behind its own; the rest are over every unit.
+- The chieftain's `FX-WhirlwindPull01` is the one burst that isn't
+  damaged-only. The remake puts it on every unit he hit or pulled. Whether
+  a teammate whose Bloodrage the attack spends has a record in that loop,
+  and so gets one too, isn't traced.
 
 The same check confirmed the multi-hit reactions (`FUN_0044af60`): its
 replays are `FUN_004979a0`, a zero-length `CCActionInterval` that only

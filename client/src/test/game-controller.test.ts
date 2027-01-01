@@ -38,6 +38,8 @@ import type { DomUI } from "../dom-ui.js";
 import { isCompleted } from "../progress.js";
 import { REAPPEAR_SOUND, VANISH_SOUND } from "../teleport-swap.js";
 import type {
+  ImpactCategory,
+  ImpactEffect,
   AuraInfo,
   CivInfo,
   PremiumTileInfo,
@@ -414,6 +416,7 @@ const DATABASE = new Map<string, UnitStats>([
     "crystal",
     stats({
       name: "crystal",
+      power: 0,
       victoryUnit: true,
       keepsPlayerInGame: false,
       notSelectable: true,
@@ -1924,6 +1927,17 @@ const fxXml = (name: string) => `<Puppet>
   }</Anim>
   <Anim type="Idle" name="fx/Idle"/>
 </Puppet>`;
+/** Whether the shared hit bursts have any art - off, so that only the tests about them see one. */
+let impactArt = false;
+/** The shared hit bursts, in an order their puppets tell them apart by: each has its place here, from 1, for its CornerOffsetX. */
+const IMPACT_TELLS = {
+  Impact01: "Impact",
+  ImpactBig01: "ImpactBig",
+  ImpactMagic01: "ImpactMagic",
+  ImpactMagicBig01: "ImpactMagicBig",
+  ImpactRanged01: "ImpactRanged",
+  ImpactRangedBig01: "ImpactRangedBig",
+};
 const UPGRADES = new Map([
   ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
   ["warrior", ["test/warriorRage"]],
@@ -2438,6 +2452,14 @@ beforeEach(() => {
       if (url.endsWith("/Effects/Teleport01.Puppet")) {
         return fxXml("teleport");
       }
+      const impact = /\/Effects\/FX-(Impact\w*01)\.Puppet$/.exec(url)?.[1];
+      if (impact && impactArt) {
+        const tell = Object.keys(IMPACT_TELLS).indexOf(impact) + 1;
+        return fxXml("impact").replace(
+          "<Attachment",
+          `<CornerOffsetX>${tell}</CornerOffsetX><Attachment`,
+        );
+      }
       if (url.endsWith("/Effects/GearUpgrade01.Puppet")) {
         return fxXml("gearUpgrade");
       }
@@ -2563,6 +2585,7 @@ beforeEach(() => {
   ) as unknown as typeof warnings;
 });
 afterEach(() => {
+  impactArt = false;
   // Last in, first out: a board's own art stand-in sits on top of the one above.
   for (const undo of restore.reverse()) undo();
   mock.restoreAll();
@@ -2595,6 +2618,7 @@ async function board(
     opponentName?: string;
     challenge?: boolean;
   } = {},
+  impactEffects = new Map<string, Map<ImpactCategory, ImpactEffect>>(),
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
@@ -2635,6 +2659,7 @@ async function board(
     UNIT_SOUNDS,
     PROJECTILES,
     new Map(civs.map((civ) => [civ.name, civ])),
+    impactEffects,
     {
       // Every random draw takes the first choice: the first tile left in
       // the chest, the first of a set of sounds.
@@ -4386,6 +4411,271 @@ test("equipping gear puts it on the unit for 1 AP with its sound, and undo takes
   deepEqual(buffNames(unit("knight")), []);
   equal(game.rack[0], "sword");
 });
+
+// --- the burst on each unit an attack hits -----------------------------
+
+/** The shared bursts showing in `frame`: each one's category and the tile it's on. */
+const burstsIn = (frame: RenderState) =>
+  frame.castEffects
+    .filter((e) => e.struckFrom)
+    .map(
+      (e) => `${Object.values(IMPACT_TELLS)[e.aimOrigin!.x - 1]}@${e.x},${e.y}`,
+    );
+
+/** A unit type's own burst, as loadImpactEffects reads one. */
+const burst = (over: Partial<ImpactEffect> = {}): ImpactEffect => ({
+  path: "fx/burst",
+  timeOffset: 0,
+  offsetZ: 1,
+  rotate: true,
+  damagedOnly: true,
+  ...over,
+});
+
+for (const [what, typeName, targetX, gear, expected] of [
+  ["a blow", "brawler", 3, [], "Impact"],
+  ["a big blow", "brawler", 3, ["rage"], "ImpactBig"],
+  ["a shot", "champion", 4, [], "ImpactRanged"],
+  ["a big shot", "champion", 4, ["rage"], "ImpactRangedBig"],
+  ["a shooter's blow up close", "champion", 3, [], "Impact"],
+  ["a shot point-blank", "wizard", 3, [], "ImpactRanged"],
+  ["magic", "mage", 3, [], "ImpactMagic"],
+  ["big magic", "mage", 3, ["rage"], "ImpactMagicBig"],
+  ["magic from afar", "witch", 4, [], "ImpactMagic"],
+] as const) {
+  test(`${what} sets off the ${expected} burst on whoever it hits, loaded before play starts`, async () => {
+    impactArt = true;
+    const fetched = recordFetches();
+    const { game, advance } = await board(
+      [placed(typeName, 2, 2), placed("ogre", targetX, 2, 1)],
+      {},
+      { hand: [...gear] },
+    );
+    const loaded = `/Effects/FX-${expected}01.Puppet`;
+    ok(fetched.some((url) => url.endsWith(loaded)));
+    gear.forEach((_, i) => {
+      game.handleHandClick(i);
+      game.handleTileClick(2, 2);
+    });
+    game.handleTileClick(2, 2);
+    game.handleTileClick(targetX, 2);
+    await settle();
+    deepEqual(burstsIn(advance(0)), [`${expected}@${targetX},2`]);
+  });
+}
+
+test("a board loads only the bursts its units can set off", async () => {
+  const bursts = async (typeName: string) => {
+    const fetched = recordFetches();
+    await board([placed(typeName, 2, 2)]);
+    return fetched
+      .flatMap((url) => /\/FX-(Impact\w*)01\.Puppet$/.exec(url)?.[1] ?? [])
+      .sort();
+  };
+  deepEqual(await bursts("brawler"), ["Impact", "ImpactBig"]);
+  deepEqual(await bursts("wizard"), ["ImpactRanged", "ImpactRangedBig"]);
+  deepEqual(await bursts("mage"), ["ImpactMagic", "ImpactMagicBig"]);
+  const both = ["Impact", "ImpactBig", "ImpactRanged", "ImpactRangedBig"];
+  deepEqual(await bursts("champion"), both);
+  deepEqual(await bursts("chieftain"), both, "he can lunge");
+  deepEqual(await bursts("rowsniper"), both, "he shoots along his row");
+  deepEqual(await bursts("crystal"), [], "it can't attack");
+});
+
+test("a burst comes as the hit lands, 8 points above the tile, in front and turned along the blow, and stays there when its unit is knocked away", async () => {
+  impactArt = true;
+  const { game, unit, advance } = await board(
+    [placed("brute", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["brute"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  await settle();
+  equal(unit("orc").x, 4, "knocked back a square");
+  deepEqual(burstsIn(advance(490)), [], "the blow lands at 0.5s");
+  const [e] = advance(20).castEffects;
+  deepEqual(
+    [e!.x, e!.y, e!.layer, e!.scale, e!.offsetUnits, e!.struckFrom],
+    [3, 2, "front", 1, { x: 0, y: -16 }, { x: 2, y: 2 }],
+  );
+  equal(burstsIn(advance(970)).length, 1, "its clip is 1s here");
+  equal(burstsIn(advance(30)).length, 0);
+});
+
+test("each unit a chain reaches bursts as its own hop lands, all turned from the attacker", async () => {
+  impactArt = true;
+  const { game, advance } = await board(STORM);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  await settle();
+  deepEqual(burstsIn(advance(140)), ["ImpactRanged@2,2"]);
+  const frame = advance(20);
+  deepEqual(burstsIn(frame), ["ImpactRanged@2,2", "ImpactRanged@3,2"]);
+  deepEqual(
+    frame.castEffects.map((e) => e.struckFrom),
+    [
+      { x: 0, y: 2 },
+      { x: 0, y: 2 },
+    ],
+  );
+});
+
+test("a volley bursts once on its target, at its last shot, and a shot's burst waits for it to arrive", async () => {
+  impactArt = true;
+  const at = async (typeName: string, ms: number) => {
+    const { game, advance } = await board(
+      [placed(typeName, 0, 2), placed("ogre", 2, 2, 1)],
+      {},
+      {},
+      [],
+      { ...PUPPET_ART, ...PROJECTILE_ART },
+      [typeName],
+    );
+    game.handleTileClick(0, 2);
+    game.handleTileClick(2, 2);
+    await settle();
+    const before = burstsIn(advance(ms - 10)).length;
+    return [before, burstsIn(advance(20)).length];
+  };
+  deepEqual(await at("volleyer", 900), [0, 1], "fired at 0.1s and 0.9s");
+  deepEqual(await at("witch", 700), [0, 1], "fired at 0.5s, 0.2s in the air");
+});
+
+test("a hit that takes no HP, and a body stomped, set off no burst", async () => {
+  impactArt = true;
+  const { game, unit, advance } = await board([
+    placed("brawler", 2, 2),
+    placed("wall", 3, 2, 1),
+    placed("orc", 2, 3, 1, { knockedOut: true }),
+  ]);
+  for (const [x, y] of [
+    [3, 2],
+    [2, 3],
+  ] as const) {
+    game.handleTileClick(2, 2);
+    game.handleTileClick(x, y);
+    await settle();
+    deepEqual(burstsIn(advance(0)), []);
+    advance(3000);
+  }
+  equal(unit("wall").hp, 1000);
+  equal(unit("orc"), undefined);
+});
+
+test("a lunge's burst is the ranged one, turned from the square he lunged from", async () => {
+  impactArt = true;
+  const { advance } = await lungeAt();
+  await settle();
+  const frame = advance(410);
+  deepEqual(burstsIn(frame), ["ImpactRanged@4,2"]);
+  const [e] = frame.castEffects.filter((fx) => fx.struckFrom);
+  deepEqual(e!.struckFrom, { x: 1, y: 2 });
+});
+
+/** `typeName`'s attack on the orc next to it, with `own` its type's burst for it, and who else is about. */
+async function ownBurst(
+  typeName: string,
+  category: ImpactCategory,
+  own: ImpactEffect,
+  others: PreplacedUnit[] = [],
+) {
+  impactArt = true;
+  const b = await board(
+    [placed(typeName, 4, 2), placed("orc", 5, 2, 1), ...others],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    [typeName],
+    {},
+    new Map([[typeName, new Map([[category, own]])]]),
+  );
+  b.game.handleTileClick(4, 2);
+  b.game.handleTileClick(5, 2);
+  await settle();
+  return b;
+}
+
+test("a type's own burst takes the shared one's place, as early and as far back as it says, turned or not", async () => {
+  const { advance } = await ownBurst(
+    "brute",
+    "Impact",
+    burst({ timeOffset: -0.3, offsetZ: -10, rotate: false }),
+  );
+  deepEqual(advance(190).castEffects, []);
+  const effects = advance(20).castEffects;
+  deepEqual(
+    effects.map((e) => [e.x, e.y, e.layer, e.struckFrom, e.offsetUnits]),
+    [[5, 2, "back", undefined, { x: 0, y: -16 }]],
+  );
+  // None of the shared one later, at the hit itself.
+  equal(advance(300).castEffects.length, 1);
+});
+
+test("a burst due before the swing starts shows as it starts, and one at the unit's own depth is in front", async () => {
+  const { advance } = await ownBurst(
+    "brute",
+    "Impact",
+    burst({ timeOffset: -9, offsetZ: 0 }),
+  );
+  deepEqual(
+    advance(0).castEffects.map((e) => e.layer),
+    ["front"],
+  );
+  equal(advance(990).castEffects.length, 1, "not partly over already");
+});
+
+test("a type's own burst for another kind of hit leaves this one the shared one", async () => {
+  const { advance } = await ownBurst("brute", "ImpactBig", burst());
+  deepEqual(burstsIn(advance(510)), ["Impact@5,2"]);
+});
+
+test("the chieftain's burst, not only for the hurt, is on everyone his spin hits or pulls, once each, where they stood", async () => {
+  // The runner is knocked off its square, then pulled back in.
+  const around = [placed("runner", 4, 3, 1), placed("ogre", 6, 0, 1)];
+  const tiles = (frame: RenderState) =>
+    frame.castEffects
+      .filter((e) => e.struckFrom)
+      .map((e) => `${e.x},${e.y}`)
+      .sort();
+  const own = await ownBurst(
+    "chieftain",
+    "Impact",
+    burst({ damagedOnly: false }),
+    around,
+  );
+  equal(own.unit("ogre").hp, 4000, "only pulled");
+  const runner = own.unit("runner");
+  deepEqual([runner.x, runner.y], [4, 3]);
+  ok(runner.hp < 1000);
+  own.advance(210); // his Ability's 0.2s Attack tag
+  deepEqual(tiles(own.advance(0)), ["4,3", "5,2", "6,0"]);
+  const hurtOnly = await ownBurst("chieftain", "Impact", burst(), around);
+  hurtOnly.advance(210);
+  deepEqual(tiles(hurtOnly.advance(0)), ["4,3", "5,2"]);
+});
+
+test("undoing an attack takes its bursts away", async () => {
+  impactArt = true;
+  const { game, advance } = await board(STANDARD);
+  game.handleTileClick(2, 2);
+  const orc = game.game.units.find((u) => u.player === 1)!;
+  orc.x = 3;
+  orc.y = 2;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  await settle();
+  equal(burstsIn(advance(0)).length, 1);
+  game.undo();
+  deepEqual(advance(0).castEffects, []);
+});
+
+// --- the gear sparkle --------------------------------------------------
 
 /** Whether the gear sparkle's puppet is among `fetched`. */
 const gearSparkleFetched = (fetched: string[]) =>

@@ -146,6 +146,33 @@ export interface PowerupInfo {
   pickUpSound: string | null;
 }
 
+/** Which burst a hit sets off - see hit-reaction.ts's impactCategory. Named as `<EffectOverride category=>` names them. */
+export type ImpactCategory =
+  | "Impact"
+  | "ImpactBig"
+  | "ImpactMagic"
+  | "ImpactMagicBig"
+  | "ImpactRanged"
+  | "ImpactRangedBig";
+
+/**
+ * The burst shown on a unit an attack hits: a unit type's own
+ * `<EffectOverride>` for one category, or the shared one for it
+ * (hit-reaction.ts's impactEffectFor).
+ */
+export interface ImpactEffect {
+  /** Extensionless asset path, a `.EffectGroup` or a plain `.Puppet` - see puppet-loader.ts's loadEffect. */
+  path: string;
+  /** Seconds added to the hit's delay; the data's are all 0 or negative. */
+  timeOffset: number;
+  /** Its depth next to the unit it's on: below 0, it's drawn behind. */
+  offsetZ: number;
+  /** Whether it's turned to face along the blow, from the attacker to the unit. */
+  rotate: boolean;
+  /** Whether only a unit that lost HP shows it. */
+  damagedOnly: boolean;
+}
+
 /**
  * A plain unit's own `<SelectSound>`/`<PickUpSound>`/`<DeploySound>` -
  * database.xml has these on every entity, but `loadPowerups` only reads

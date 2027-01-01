@@ -15,11 +15,13 @@
 //    0x42f078).
 //  - How a knocked-back unit travels to its new tile: a short eased move
 //    that starts with its reaction (FUN_00449820's flinch and KO cases).
+//  - The burst on each unit hit: FUN_004345b0, called at 0x42efea.
 // Kept free of any DOM/canvas dependency so the choice is testable;
 // game-controller.ts plays whatever these return.
 
 import type { AttackSpec } from "@heroacademy/rules";
 import type { AnimName } from "./puppet-loader.js";
+import type { ImpactCategory, ImpactEffect } from "./types.js";
 
 /**
  * The clip the attacker actually swings with, given `requested` (its
@@ -107,6 +109,54 @@ export const DAMAGE_FLYOUT_DELAY_SECONDS = 0.12;
  * at 0x42f061 when the record's unit is the action's (0x42f05b).
  */
 export const ACTOR_FLYOUT_EXTRA_SECONDS = 0.2;
+
+/** How far above a unit's position its hit burst stands, in puppet units: 8 points (0x52c558). */
+export const IMPACT_LIFT = 2 * 8;
+
+/** The burst each category gets from a type with no `<EffectOverride>` of its own for it (FUN_004874b0). */
+const DEFAULT_IMPACTS: Record<ImpactCategory, string> = {
+  Impact: "Effects/FX-Impact01",
+  ImpactBig: "Effects/FX-ImpactBig01",
+  ImpactMagic: "Effects/FX-ImpactMagic01",
+  ImpactMagicBig: "Effects/FX-ImpactMagicBig01",
+  ImpactRanged: "Effects/FX-ImpactRanged01",
+  ImpactRangedBig: "Effects/FX-ImpactRangedBig01",
+};
+
+/**
+ * Which burst an attack's hits set off (FUN_004345b0): a magic attacker's
+ * is magic however far it strikes, any other's goes by whether the hit
+ * counts as ranged - see game-controller.ts's #attack.
+ */
+export function impactCategory(
+  damageType: string,
+  ranged: boolean,
+  bigAttack: boolean,
+): ImpactCategory {
+  const kind =
+    damageType.toLowerCase() === "magic"
+      ? "ImpactMagic"
+      : ranged
+        ? "ImpactRanged"
+        : "Impact";
+  return bigAttack ? `${kind}Big` : kind;
+}
+
+/** The burst of `category` for an attacker whose type's own ones are `overrides`: its own, or the shared one. */
+export function impactEffectFor(
+  category: ImpactCategory,
+  overrides: ReadonlyMap<ImpactCategory, ImpactEffect> | undefined,
+): ImpactEffect {
+  return (
+    overrides?.get(category) ?? {
+      path: DEFAULT_IMPACTS[category],
+      timeOffset: 0,
+      offsetZ: 1,
+      rotate: true,
+      damagedOnly: true,
+    }
+  );
+}
 
 /** When one attack's hits land on one target - see hitSchedule. */
 export interface HitSchedule {

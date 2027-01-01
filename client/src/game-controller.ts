@@ -162,6 +162,8 @@ import type { BioContent, BioMotion } from "./unit-bio.js";
 import type {
   AuraInfo,
   CivInfo,
+  ImpactCategory,
+  ImpactEffect,
   PowerupInfo,
   PremiumTileInfo,
   ProjectileSpec,
@@ -233,11 +235,14 @@ import type { TeleportSchedule } from "./teleport-swap.js";
 import {
   ACTOR_FLYOUT_EXTRA_SECONDS,
   DAMAGE_FLYOUT_DELAY_SECONDS,
+  IMPACT_LIFT,
   SHOVE_SECONDS,
   attackAnim,
   arcingHop,
   damagedAnim,
   hitSchedule,
+  impactCategory,
+  impactEffectFor,
   isAttackAnim,
   isDamagedAnim,
   shoveProgress,
@@ -480,7 +485,13 @@ type EffectPlacement = {
   offsetUnits?: { x: number; y: number };
   facing?: 1 | -1;
   aimAt?: GridPos;
+  struckFrom?: GridPos;
 };
+
+/** Whether an effect is turned about its point, which render.ts then hangs its art from (its aimOrigin). */
+function isTurned(placement: EffectPlacement): boolean {
+  return !!(placement.aimAt ?? placement.struckFrom);
+}
 
 /**
  * One scheduled chain bolt flicker, chain burst, or sprite launch flash -
@@ -1574,6 +1585,8 @@ export class GameController {
   #puppetUpgrades: Map<string, string[]>;
   /** database.xml `<AnchorPoint>`s by type name - see #artOffset(). */
   #anchorPoints: Map<string, { x: number; y: number }>;
+  /** database.xml `<EffectOverride>`s by type name - see #spawnImpacts(). */
+  #impactEffects: Map<string, Map<ImpactCategory, ImpactEffect>>;
   /** A type's `<Upgrade>` puppets in tier order, loaded by start() for the types that can climb them - see #unitPuppet(). */
   #upgradePuppets: Map<string, AnimatedPuppet[]> = new Map();
   /**
@@ -2238,6 +2251,8 @@ export class GameController {
     projectiles: Map<string, ProjectileSpec>,
     /** civs.xml's factions by name, from data-loader.ts's loadCivs() - which one the player is fielding decides the door/dock art and the deck. */
     civs: Map<string, CivInfo>,
+    /** database.xml `<EffectOverride>`s by type name, from data-loader.ts's loadImpactEffects() - see #spawnImpacts(). */
+    impactEffects: Map<string, Map<ImpactCategory, ImpactEffect>>,
     /**
      * Overrides for the deck/hand test rig (see deck-sandbox.ts), and later
      * for live games, which know both of these outright: which civ the
@@ -2309,6 +2324,7 @@ export class GameController {
     this.#puppetPaths = puppetPaths;
     this.#puppetUpgrades = puppetUpgrades;
     this.#anchorPoints = anchorPoints;
+    this.#impactEffects = impactEffects;
     this.#auras = auras;
     this.#boardArtFile = puzzle.boardArt?.file ?? null;
     // A puzzle's tiles fill the rack first; any beyond it wait in the
@@ -2615,6 +2631,30 @@ export class GameController {
       for (const clip of abilityClips) {
         for (const tag of clipPuppet?.spawnEffectTags[clip] ?? []) {
           paths.add(tag.filename);
+        }
+      }
+      // The burst each of its hits can set off, normal or big: ranged from
+      // a unit that strikes past a tile, and the plain one from any but
+      // those whose hits all count as ranged (see #attack's firesVisual).
+      if (stats && stats.power > 0) {
+        const { xMin, xMax, yMin, yMax } = stats.bonusRange;
+        const shoots = stats.maxRange > 1;
+        const strikesFar =
+          shoots ||
+          stats.attack.intercept > 0 ||
+          Math.max(-xMin, xMax, -yMin, yMax) > 0;
+        const kinds: boolean[] = [];
+        if (strikesFar) kinds.push(true);
+        if (!shoots || stats.attack.meleeAnim !== undefined) kinds.push(false);
+        for (const ranged of kinds) {
+          for (const big of [false, true]) {
+            paths.add(
+              impactEffectFor(
+                impactCategory(stats.damageType, ranged, big),
+                this.#impactEffects.get(typeName),
+              ).path,
+            );
+          }
         }
       }
       const heal = stats?.heal;
@@ -4107,7 +4147,7 @@ export class GameController {
         y: effect.y,
         scale: effect.scale,
         ...effect.placement,
-        aimOrigin: effect.placement.aimAt
+        aimOrigin: isTurned(effect.placement)
           ? effect.puppet.cornerOffset
           : undefined,
       });
@@ -7646,10 +7686,10 @@ export class GameController {
         scale,
         placement: {
           ...placement,
-          // Its art hangs its CornerOffset back from its point - except an
-          // aimed one, which render.ts turns about the point first (its
+          // Its art hangs its CornerOffset back from its point - except a
+          // turned one, which render.ts turns about the point first (its
           // aimOrigin).
-          offsetUnits: placement.aimAt
+          offsetUnits: isTurned(placement)
             ? at
             : {
                 x: at.x - facing * puppet.cornerOffset.x * scale,
@@ -8494,6 +8534,27 @@ export class GameController {
         travelDelay,
         isChain ? chainHopSeconds(depthOf.get(unitId) ?? 0, true) : 0,
       );
+    this.#spawnImpacts(
+      attacker.typeName,
+      impactCategory(attacker.stats.damageType, firesVisual, bigAttack),
+      // Where a lunge starts: the bursts are made as the swing begins.
+      lunge?.from ?? { x: attacker.x, y: attacker.y },
+      [
+        ...result.hits.map((hit, i) => ({
+          at: struck[i],
+          damaged: hit.damage > 0,
+          delay: scheduleOf(hit.unitId).delay,
+        })),
+        // Whoever his pull moved without his blow reaching them.
+        ...result.pulled
+          .filter((pull) => !struckAt.has(pull.unitId))
+          .map((pull) => ({
+            at: pull.from,
+            damaged: false,
+            delay: scheduleOf(pull.unitId).delay,
+          })),
+      ],
+    );
     // A body the attack was aimed at goes the way a stomped one does, as
     // the hit lands - its shot's arrival, for a ranged attacker: its Death
     // clip and fade, the stomp burst and its thud (FUN_0042d720 at
@@ -8660,6 +8721,43 @@ export class GameController {
     this.#deselect();
     this.engine.checkSectionTriggers();
     this.#finishAction();
+  }
+
+  /**
+   * An attack's burst on each unit it struck, once a unit however many
+   * shots hit it (FUN_004345b0, called at 0x42efea for each record but the
+   * attacker's own): over the tile it stood on as the swing began, which
+   * it doesn't leave with a unit knocked off it. See hit-reaction.ts's
+   * impactEffectFor for which one. The original puts one below 0 in
+   * `offsetZ` (the witch's -10) a little behind the unit; here that's
+   * behind every unit.
+   */
+  #spawnImpacts(
+    attackerType: string,
+    category: ImpactCategory,
+    from: GridPos,
+    struck: { at: GridPos; damaged: boolean; delay: number }[],
+  ): void {
+    const effect = impactEffectFor(
+      category,
+      this.#impactEffects.get(attackerType),
+    );
+    for (const { at, damaged, delay } of struck) {
+      if (effect.damagedOnly && !damaged) continue;
+      void this.#loadAndPushCastEffect(
+        effect.path,
+        at.x,
+        at.y,
+        Math.max(0, delay + effect.timeOffset),
+        effect.offsetZ < 0 ? "back" : "front",
+        false,
+        1,
+        {
+          offsetUnits: { x: 0, y: -IMPACT_LIFT },
+          struckFrom: effect.rotate ? from : undefined,
+        },
+      );
+    }
   }
 
   /**

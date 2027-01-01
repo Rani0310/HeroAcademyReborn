@@ -44,6 +44,8 @@ import type {
   ScriptNode,
   UnitSounds,
   HelperIcon,
+  ImpactCategory,
+  ImpactEffect,
 } from "./types.js";
 
 /** The buff a `<Bloodrage>` unit gets when the other side stomps a teammate's body - see rules' UnitStats.bloodrage. */
@@ -828,6 +830,42 @@ export async function loadAnchorPoints(
       x: attrFloat(anchorEl, "x", DEFAULT_ANCHOR_POINT.x),
       y: attrFloat(anchorEl, "y", DEFAULT_ANCHOR_POINT.y),
     });
+  }
+  return byName;
+}
+
+/**
+ * Loads each unit type's own hit bursts, its `<EffectOverride category=>`s,
+ * by type name and then category (see hit-reaction.ts's impactEffectFor).
+ * An attribute left out keeps what the original's parser (0x490540) starts
+ * with: no time offset, one step in front of the unit, turned along the
+ * blow, and only on a unit that lost HP. A type without any isn't in the
+ * map.
+ */
+export async function loadImpactEffects(
+  url: string,
+): Promise<Map<string, Map<ImpactCategory, ImpactEffect>>> {
+  const doc = await fetchXML(url);
+  const byName = new Map<string, Map<ImpactCategory, ImpactEffect>>();
+
+  for (const entityEl of children(doc.documentElement, "entity")) {
+    const overrides = children(entityEl, "EffectOverride");
+    if (overrides.length === 0) continue;
+    byName.set(
+      requiredAttr(entityEl, "name"),
+      new Map(
+        overrides.map((el) => [
+          requiredAttr(el, "category") as ImpactCategory,
+          {
+            path: text(el),
+            timeOffset: attrFloat(el, "timeOffset", 0),
+            offsetZ: attrInt(el, "offsetZ", 1),
+            rotate: attrBool(el, "rotate", true),
+            damagedOnly: attrBool(el, "damagedOnly", true),
+          },
+        ]),
+      ),
+    );
   }
   return byName;
 }

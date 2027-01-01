@@ -11,6 +11,8 @@ import {
   attackAnim,
   damagedAnim,
   hitSchedule,
+  impactCategory,
+  impactEffectFor,
   isAttackAnim,
   isDamagedAnim,
   shoveProgress,
@@ -218,4 +220,34 @@ test("shoveProgress: eases in and out over the shove, held at either end", () =>
   equal(shoveProgress(0.375, 0.5), 0.875); // slow into the new tile
   equal(shoveProgress(0.5, 0.5), 1);
   equal(shoveProgress(2, 0.5), 1);
+});
+
+test("impactCategory: magic before ranged before a plain blow, each with a big one", () => {
+  equal(impactCategory("physical", false, false), "Impact");
+  equal(impactCategory("physical", false, true), "ImpactBig");
+  equal(impactCategory("physical", true, false), "ImpactRanged");
+  equal(impactCategory("physical", true, true), "ImpactRangedBig");
+  equal(impactCategory("Magic", false, false), "ImpactMagic");
+  equal(impactCategory("magic", true, true), "ImpactMagicBig");
+});
+
+test("impactEffectFor: the type's own burst for the category, or else the shared one with the original's defaults", () => {
+  const own = {
+    path: "fx/own",
+    timeOffset: -0.1,
+    offsetZ: -10,
+    rotate: false,
+    damagedOnly: false,
+  };
+  const overrides = new Map([["ImpactBig" as const, own]]);
+  equal(impactEffectFor("ImpactBig", overrides), own);
+  const shared = {
+    path: "Effects/FX-Impact01",
+    timeOffset: 0,
+    offsetZ: 1,
+    rotate: true,
+    damagedOnly: true,
+  };
+  deepEqual(impactEffectFor("Impact", overrides), shared);
+  deepEqual(impactEffectFor("Impact", undefined), shared);
 });

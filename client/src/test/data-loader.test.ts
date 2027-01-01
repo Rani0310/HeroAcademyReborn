@@ -13,6 +13,7 @@ import {
   loadPuppetPaths,
   loadPuppetUpgrades,
   loadAnchorPoints,
+  loadImpactEffects,
   DEFAULT_ANCHOR_POINT,
   loadProjectiles,
   loadSettings,
@@ -1091,6 +1092,57 @@ test("loadAnchorPoints: each entity's <AnchorPoint>, an attribute left out keepi
   );
   // The original's EntityTypeInfo starts every type at the box's middle.
   deepEqual(DEFAULT_ANCHOR_POINT, { x: 0.5, y: 0.5 });
+});
+
+test("loadImpactEffects: each type's <EffectOverride>s by category, an attribute left out keeping the original's default", async () => {
+  restore = mockFetch({
+    "db.xml": `<database>
+      <entity name="archer">
+        <EffectOverride category="ImpactRanged" timeOffset="-0.1"> Effects/Pierce </EffectOverride>
+        <EffectOverride category="ImpactRangedBig">Effects/PierceBig</EffectOverride>
+      </entity>
+      <entity name="chieftain">
+        <EffectOverride rotate="false" offsetZ="-10" damagedOnly="false" category="Impact">Effects/Pull</EffectOverride>
+      </entity>
+      <entity name="knight"><Puppet>Civ/X</Puppet></entity>
+    </database>`,
+  });
+  const defaults = {
+    timeOffset: 0,
+    offsetZ: 1,
+    rotate: true,
+    damagedOnly: true,
+  };
+  deepEqual(
+    await loadImpactEffects("db.xml"),
+    new Map([
+      [
+        "archer",
+        new Map([
+          [
+            "ImpactRanged",
+            { ...defaults, path: "Effects/Pierce", timeOffset: -0.1 },
+          ],
+          ["ImpactRangedBig", { ...defaults, path: "Effects/PierceBig" }],
+        ]),
+      ],
+      [
+        "chieftain",
+        new Map([
+          [
+            "Impact",
+            {
+              path: "Effects/Pull",
+              timeOffset: 0,
+              offsetZ: -10,
+              rotate: false,
+              damagedOnly: false,
+            },
+          ],
+        ]),
+      ],
+    ]),
+  );
 });
 
 test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls back on unknown move/orient types", async () => {

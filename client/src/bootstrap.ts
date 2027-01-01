@@ -9,6 +9,7 @@
 // loading the real one.
 import {
   loadAnchorPoints,
+  loadImpactEffects,
   loadAuras,
   loadBuffs,
   loadCivs,
@@ -390,6 +391,7 @@ export async function startGame(
     premiumTileInfo,
     puzzle,
     civs,
+    impactEffects,
     ending,
   ] = await Promise.all([
     loadDatabase(PATHS.database, buffs),
@@ -408,6 +410,7 @@ export async function startGame(
           matchPuzzle(boards, matchBoard),
         ),
     loadCivs(PATHS.civs),
+    loadImpactEffects(PATHS.database),
     // Where the end card leads, read now so the card needs nothing fetched
     // when it comes up. A match has no card.
     matchBoard === undefined ? resolveEnding(challengeId) : null,
@@ -459,6 +462,7 @@ export async function startGame(
     unitSounds,
     projectiles,
     civs,
+    impactEffects,
     {
       civName: options.civName,
       rng: options.rng,

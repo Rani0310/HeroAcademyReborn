@@ -1569,6 +1569,32 @@ test("draw: an aimed launch effect is turned to face past its target, its emitti
   nearAll(puppetDraws(calls, plain)[0]!.anchor, [0, 0], "no origin given");
 });
 
+test("draw: a hit's burst is turned along the blow, by the two tiles' centres, about its point over the unit", () => {
+  const { draw } = setup();
+  const burst = image("burst");
+  const calls = draw({
+    castEffects: [
+      {
+        layer: "front",
+        pose: pose(burst),
+        x: 3,
+        y: 1,
+        scale: 1,
+        offsetUnits: { x: 0, y: -16 },
+        struckFrom: { x: 1, y: 2 },
+        aimOrigin: { x: 150, y: 10 },
+      },
+    ],
+  });
+  const [turned] = puppetDraws(calls, burst);
+  // 16 units, at 2px each, over (3, 1)'s centre (700, 700).
+  nearAll(calls[turned!.saveIndex - 2]!.args, [700, 668]);
+  // From (1, 2)'s centre (300, 500) toward that one, plus half a turn.
+  nearAll(calls[turned!.saveIndex - 1]!.args, [Math.atan2(200, 400) + Math.PI]);
+  nearAll(turned!.anchor, [-300, 20]);
+  nearAll(turned!.scale, [2, 2]);
+});
+
 test("draw: a projectile flies from its tile's centre to just above its target, raised by its arc", () => {
   const { draw } = setup();
   const shot = image("shot", 30, 10);

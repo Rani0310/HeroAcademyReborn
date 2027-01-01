@@ -965,14 +965,16 @@ export interface CastEffectDraw {
   y: number;
   /** Multiplies the tile-relative scale a unit's puppet on the same tile gets. 1 for every effect the game spawns today: the original's spawner (FUN_00434ff0) never scales one; an effect spawned at another's bone takes its parent's. */
   scale: number;
-  /** Where the effect's art origin stands, in puppet units from its tile's centre (+y down, the spawner's facing already applied): the point the original put its node on - a unit's position, one of its bones, ... - less the effect's own CornerOffset (see game-controller.ts's #loadAndPushCastEffect). An aimed one (`aimAt`) stands its node point here instead, and `aimOrigin` hangs its art from it. */
+  /** Where the effect's art origin stands, in puppet units from its tile's centre (+y down, the spawner's facing already applied): the point the original put its node on - a unit's position, one of its bones, ... - less the effect's own CornerOffset (see game-controller.ts's #loadAndPushCastEffect). A turned one (`aimAt`, `struckFrom`) stands its node point here instead, and `aimOrigin` hangs its art from it. */
   offsetUnits: { x: number; y: number };
   /** -1 mirrors it: an effect a unit spawns at one of its bones faces the way the unit does. Absent: 1. */
   facing?: 1 | -1;
   /** Set for a puppet `<LaunchArt>` (the pyro's flame): turned to point at this spot (fractional tiles - where the shot lands) instead of mirrored. */
   aimAt?: GridPos;
-  /** With `aimAt`: the point in the puppet's own art (puppet units, +y up) it emits from, which is put on the launch point - its CornerOffset (see puppet-loader.ts's AnimatedPuppet.cornerOffset). */
+  /** With `aimAt` or `struckFrom`: the point in the puppet's own art (puppet units, +y up) it emits from, which is put on the launch point - its CornerOffset (see puppet-loader.ts's AnimatedPuppet.cornerOffset). */
   aimOrigin?: { x: number; y: number };
+  /** Set for a hit's burst: turned about its point, like `aimAt`, to face along the blow that came from this tile - see hit-reaction.ts's impactEffectFor. */
+  struckFrom?: GridPos;
   /**
    * Set for an effect on a dock tile (a respawned unit's): it hangs from
    * the point slot `slot`'s piece stands on (see handSlotPoint; `art` is
@@ -2796,7 +2798,8 @@ export class Renderer {
       if (effect.dock) continue; // see #drawDockEffects
       const ts = this.#localTileSize(effect.x, effect.y);
       const at = this.#fromTileCentre(effect, effect.offsetUnits);
-      if (!effect.aimAt) {
+      const angle = this.#effectAngle(effect, at);
+      if (angle === null) {
         this.#drawPuppet(
           effect.pose,
           at.x,
@@ -2806,16 +2809,12 @@ export class Renderer {
         );
         continue;
       }
-      const target = this.#gridToCanvas(effect.aimAt.x, effect.aimAt.y);
       const origin = effect.aimOrigin ?? { x: 0, y: 0 };
       const pxPerUnit = (ts * effect.scale) / PUPPET_UNITS_PER_TILE;
       this.ctx.save();
       this.ctx.translate(at.x, at.y);
-      // The pyro's flame is authored blowing from its CornerOffset (150, 0)
-      // back toward -x, so - as the original does (0x52c530 in
-      // FUN_00432a10) - it's turned half a turn past the aim, and shifted
-      // so that emitting point sits on the launch point.
-      this.ctx.rotate(Math.atan2(target.y - at.y, target.x - at.x) + Math.PI);
+      // Shifted so its emitting point sits on the point it's turned about.
+      this.ctx.rotate(angle);
       this.#drawPuppet(
         effect.pose,
         -origin.x * pxPerUnit,
@@ -2825,6 +2824,31 @@ export class Renderer {
       );
       this.ctx.restore();
     }
+  }
+
+  /**
+   * How far round an effect standing at `at` is turned, or null for one
+   * that isn't. Both kinds are authored blowing toward -x - the pyro's
+   * flame from its CornerOffset (150, 0) - so, as the original does
+   * (0x52c530, in FUN_00432a10 and FUN_004345b0), it's half a turn past
+   * the way the shot or the blow goes. A launch aims from its own point;
+   * a hit's burst goes by where the two units stand, not by the point
+   * above the struck one that it's on.
+   */
+  #effectAngle(effect: CastEffectDraw, at: GridPos): number | null {
+    let from: GridPos;
+    let to: GridPos;
+    if (effect.aimAt) {
+      from = at;
+      to = this.#gridToCanvas(effect.aimAt.x, effect.aimAt.y);
+    } else if (effect.struckFrom) {
+      const centre = { x: 0, y: 0 };
+      from = this.#fromTileCentre(effect.struckFrom, centre);
+      to = this.#fromTileCentre(effect, centre);
+    } else {
+      return null;
+    }
+    return Math.atan2(to.y - from.y, to.x - from.x) + Math.PI;
   }
 
   /**

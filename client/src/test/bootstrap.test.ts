@@ -69,7 +69,7 @@ const FILES: Record<string, string | { body: string }> = {
   [PATHS.database]: `<database>
     <entity name="crystal"><AnchorPoint x="0.5" y="0.22"/></entity>
     <entity name="knight"><LargePortrait>UI/Knight-hd.png</LargePortrait></entity>
-    <entity name="archer"><LargePortrait>UI/Archer-hd.png</LargePortrait></entity>
+    <entity name="archer"><LargePortrait>UI/Archer-hd.png</LargePortrait><EffectOverride category="ImpactRanged">fx/arrow</EffectOverride></entity>
     <entity name="orc"><LargePortrait>UI/Orc-hd.png</LargePortrait></entity>
   </database>`,
   [PATHS.settings]: "<settings/>",
@@ -162,6 +162,7 @@ class FakeController {
   readonly calls: string[] = [];
   readonly canvas: HTMLCanvasElement;
   readonly anchorPoints: Map<string, { x: number; y: number }>;
+  readonly impactEffects: Map<string, Map<string, unknown>>;
   readonly ui: DomUI;
   readonly challengeId: string;
   readonly puzzle: PuzzleData;
@@ -223,7 +224,8 @@ class FakeController {
     this.puzzle = args[6] as PuzzleData;
     this.ui = args[7] as DomUI;
     this.challengeId = args[8] as string;
-    this.options = args[15] as FakeController["options"];
+    this.impactEffects = args[15] as Map<string, Map<string, unknown>>;
+    this.options = args[16] as FakeController["options"];
     this.submitState = this.options.submit ?? null;
     FakeController.built.push(this);
   }
@@ -561,6 +563,8 @@ test("a dev rig: the page's own board and dialog, its ?id= puzzle, behind the St
   equal(game.canvas, canvas);
   equal(game.challengeId, "challenge100");
   deepEqual(game.anchorPoints, new Map([["crystal", { x: 0.5, y: 0.22 }]]));
+  deepEqual([...game.impactEffects.keys()], ["archer"]);
+  deepEqual([...game.impactEffects.get("archer")!.keys()], ["ImpactRanged"]);
   equal(game.ui.overlay, document.getElementById("dialog-overlay"));
   equal(game.options.civName, "dwarves");
   equal(game.options.observer, observer);
