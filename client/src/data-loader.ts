@@ -131,6 +131,7 @@ export async function loadDatabase(
         "IgnoresEquipClassRestrictions",
       ),
       canDualWield: hasChild(entityEl, "CanDualWield"),
+      meleeSlash: hasChild(entityEl, "ShowMeleeSlashEffect"),
       ongoing: parseOngoing(entityEl),
       comboCapable: hasChild(entityEl, "ComboCapable"),
       autoAttach: parseAutoAttach(entityEl, buffs),

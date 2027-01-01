@@ -747,6 +747,8 @@ export interface UnitStats {
    * swings with its AttackUpgrade clip (see the client's hit-reaction.ts).
    */
   canDualWield: boolean;
+  /** `<ShowMeleeSlashEffect/>` (type-info `0x19c` bit 3; the knight, the warrior, ...): its melee attacks swipe the air in front of it (see the client's game-controller.ts #spawnSlashes). */
+  meleeSlash: boolean;
   /** `<IgnoresEquipClassRestrictions/>` (the orc chieftain, the Shaolin units): it can carry two pieces of gear of the same `<EquipCategory>`. */
   ignoresEquipClassRestrictions: boolean;
   /** `<Ongoing>`: the TF2 medic's link (see `OngoingSpec`). Null for every other type. */

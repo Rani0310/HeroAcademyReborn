@@ -106,7 +106,7 @@ const DB = `<database>
 
   <entity name="phantomlike"><CanBeDeployedTo/></entity>
 
-  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><NotHealable/><IgnoresEquipClassRestrictions/><CanDualWield/><NotSelectable/></entity>
+  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><NotHealable/><IgnoresEquipClassRestrictions/><CanDualWield/><ShowMeleeSlashEffect/><NotSelectable/></entity>
 
   <entity name="paladinlike">
     <BuffInfo Range="1">
@@ -635,6 +635,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(crystal.notHealable, true);
   equal(crystal.ignoresEquipClassRestrictions, true);
   equal(crystal.canDualWield, true);
+  equal(crystal.meleeSlash, true);
   // A unit's own <BuffInfo> is its aura, reaching Range squares - 0 when
   // the attribute's left out.
   deepEqual(db.get("paladinlike")!.aura, {
@@ -686,6 +687,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.aura, null);
   equal(bare.bloodrage, null);
   equal(bare.canDualWield, false);
+  equal(bare.meleeSlash, false);
   equal(bare.ignoresEquipClassRestrictions, false);
   equal(bare.soulLeech, false);
   equal(bare.raiseDead, null);

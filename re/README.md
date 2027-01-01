@@ -4077,6 +4077,37 @@ per hit, the last time with its slide and bar. A unit knocked out or
 killed plays plain `Damaged` at each earlier hit, then its fall or death at
 the last. The remake does exactly this.
 
+### Melee slashes (confirmed and ported 2026-12-31)
+
+The swipe in front of a unit's melee blow: `FUN_00433700`, called from the
+attack visuals at `0x42e882` (iOS `0x14ee5c`, from `0x1411f8`). Both builds
+do the same.
+
+- **Who:** an attacker whose type has `<ShowMeleeSlashEffect/>` (type-info
+  `0x19c` bit 3, `0x42e823`), on an attack that doesn't count as ranged (the
+  flag at `[esp+0x5c]`, `0x42e77b`). Fifteen types have it: knight, archer,
+  ninja, paladin, grenadier, engineer, voidmonk, impaler, wraith, phantom,
+  warrior, chieftain, tf2a-scout, tf2a-demoman and sh-monk. A chieftain's
+  lunge counts as ranged, so it has none. A wraith's consume goes through
+  the same call and its clip has a hit at 0.7s, so it has one.
+- **When:** one at each Attack tag of the attacker's clip
+  (`0x42e857`-`0x42e89a`), whatever the blow does.
+- **Which:** `Effects/MeleeSlash01` (`0x51d564`), or
+  `Effects/MeleeSlashBig01` (`0x51d54c`) for a big attack. Each plays its
+  Play clip (`0x1e`), except that every one but the last plays its Ability
+  (`0x16`) if it has one (`0x4338dc`-`0x433916`). Only the big one does:
+  `MeleeSlashBigMultiHit01`, shorter.
+- **Where:** a child of the attacker's node (z 100), at that node's anchor
+  point, so on the attacker's position.
+- **Facing:** always flipped (setFlipX 1, `0x433838`). The art sweeps left,
+  so it goes right from an unflipped unit, and left from a player 1 unit,
+  whose own flip cancels it.
+
+Ported: `meleeSlash` in `rules/src/types.ts` and the client's
+`data-loader.ts`, and `game-controller.ts` `#spawnSlashes`. The remake draws
+it over every unit, like the other effects an attacker's clip spawns, where
+the original's is only over its attacker and whoever stands behind it.
+
 ### The AoE builder and the gunner's shotgun (confirmed 2026-10-11)
 
 The user found challenge026 (Shotgun Fun) unwinnable. An attack's blast

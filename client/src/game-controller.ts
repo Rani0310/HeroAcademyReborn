@@ -460,6 +460,8 @@ interface ActiveCastEffect {
   /** May be in the future - a scheduled effect isn't drawn until then. */
   startMs: number;
   layer: "back" | "front";
+  /** The clip it plays, once: its Play, but for a slash between hits (see #spawnSlashes). */
+  clip: AnimName;
   /** See CastEffectDraw.scale. */
   scale: number;
   /** See CastEffectDraw's offsetUnits/facing/aimAt: its point, already hung by its CornerOffset (see #loadAndPushCastEffect). */
@@ -793,6 +795,9 @@ const EQUIP_ACTION_SECONDS = 0.1 + 0.2 + 0.15 + 0.5;
  * turned round for the other side (0x42fe57).
  */
 const GEAR_EQUIP_EFFECT = "Effects/GearUpgrade01";
+/** The swipe of a melee attack, and of a big one (0x51d564, 0x51d54c) - see #spawnSlashes. */
+const MELEE_SLASH_EFFECT = "Effects/MeleeSlash01";
+const MELEE_SLASH_BIG_EFFECT = "Effects/MeleeSlashBig01";
 /** Where a shot's `<ImpactEffect>` is put, in puppet units from its target's tile centre (+y down): the spot the shot lands on, the target's position 8 points up (FUN_00432a10 at 0x432ced, the point it hands the plain spawner at 0x433350). */
 const IMPACT_EFFECT_AT = {
   x: 0,
@@ -2612,6 +2617,10 @@ export class GameController {
       const deployEffect = this.#powerups.get(typeName)?.deployEffect;
       if (deployEffect) paths.add(deployEffect);
       const stats = this.#database.get(typeName);
+      if (stats?.meleeSlash) {
+        directPaths.add(MELEE_SLASH_EFFECT);
+        directPaths.add(MELEE_SLASH_BIG_EFFECT);
+      }
       // A corpse explosion's burst, either size (see #attack).
       const corpseExplodes = (stats?.attack.corpseExplosion ?? 0) > 0;
       if (corpseExplodes) {
@@ -4132,13 +4141,13 @@ export class GameController {
     this.#castEffects = this.#castEffects.filter((effect) => {
       const elapsed = (this.#animMs - effect.startMs) / 1000;
       if (elapsed < 0) return true; // scheduled for later - keep, don't draw yet
-      const playDur = clipDuration(effect.puppet, "Play");
+      const playDur = clipDuration(effect.puppet, effect.clip);
       const lifetime = playDur > 0 ? playDur : CAST_EFFECT_FALLBACK_SECONDS;
       if (elapsed >= lifetime) return false;
-      const clip: AnimName = playDur > 0 ? "Play" : "Idle";
+      const clip: AnimName = playDur > 0 ? effect.clip : "Idle";
       const idleDur = clipDuration(effect.puppet, "Idle");
       const localT =
-        clip === "Play" ? elapsed : idleDur > 0 ? elapsed % idleDur : 0;
+        playDur > 0 ? elapsed : idleDur > 0 ? elapsed % idleDur : 0;
       if (clip === "Play") this.#triggerCastEffectTags(effect, localT);
       castEffects.push({
         layer: effect.layer,
@@ -7667,6 +7676,7 @@ export class GameController {
     direct = false,
     scale = 1,
     placement: EffectPlacement = {},
+    clip: AnimName = "Play",
   ): Promise<void> {
     if (!deployEffectPath) return;
     // Fixed before the (possibly network-bound) load below, so a scheduled
@@ -7683,6 +7693,8 @@ export class GameController {
         y,
         startMs,
         layer,
+        // One it doesn't have leaves it on its Play.
+        clip: clipDuration(puppet, clip) > 0 ? clip : "Play",
         scale,
         placement: {
           ...placement,
@@ -8534,6 +8546,9 @@ export class GameController {
         travelDelay,
         isChain ? chainHopSeconds(depthOf.get(unitId) ?? 0, true) : 0,
       );
+    if (attacker.stats.meleeSlash && !firesVisual) {
+      this.#spawnSlashes(attacker, tagTimes, bigAttack);
+    }
     this.#spawnImpacts(
       attacker.typeName,
       impactCategory(attacker.stats.damageType, firesVisual, bigAttack),
@@ -8721,6 +8736,31 @@ export class GameController {
     this.#deselect();
     this.engine.checkSectionTriggers();
     this.#finishAction();
+  }
+
+  /**
+   * The swipes of a `<ShowMeleeSlashEffect/>` unit's melee attack
+   * (FUN_00433700, called at 0x42e882 when no shot is fired): one at each
+   * of its clip's hits. Every one but the last plays the slash's Ability
+   * clip, its shorter swipe between hits, which only the big one has. Each
+   * is a child of the attacker put on its anchor point - its position -
+   * and flipped (setFlipX, 0x433838): the art sweeps to the left, so it
+   * goes the way the attacker faces.
+   */
+  #spawnSlashes(attacker: Unit, hitTimes: number[], big: boolean): void {
+    hitTimes.forEach((time, i) => {
+      void this.#loadAndPushCastEffect(
+        big ? MELEE_SLASH_BIG_EFFECT : MELEE_SLASH_EFFECT,
+        attacker.x,
+        attacker.y,
+        time,
+        "front",
+        true,
+        1,
+        { facing: this.#currentFacing(attacker) === 1 ? -1 : 1 },
+        i < hitTimes.length - 1 ? "Ability" : "Play",
+      );
+    });
   }
 
   /**

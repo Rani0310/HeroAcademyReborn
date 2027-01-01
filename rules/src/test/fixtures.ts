@@ -142,6 +142,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
+    meleeSlash: false,
     ongoing: null,
     comboCapable: false,
     autoAttach: null,

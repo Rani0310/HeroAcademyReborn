@@ -112,6 +112,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
+    meleeSlash: false,
     ongoing: null,
     comboCapable: false,
     autoAttach: null,
@@ -831,6 +832,20 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["brawler", stats({ name: "brawler" })],
+  // Three whose blows slash the air: one hitting once (TEST_PUPPET_XML, at
+  // 0.5s), one twice (VOLLEY_XML, at 0.1s and 0.9s), and one that shoots
+  // from afar.
+  ["slasher", stats({ name: "slasher", meleeSlash: true })],
+  ["flurry", stats({ name: "flurry", meleeSlash: true })],
+  [
+    "skirmisher",
+    stats({
+      name: "skirmisher",
+      maxRange: 3,
+      meleeSlash: true,
+      attack: { ...stats().attack, meleeAnim: "Attack" },
+    }),
+  ],
   [
     "dancer",
     stats({
@@ -2415,7 +2430,7 @@ beforeEach(() => {
       if (url.endsWith("/Effects/DoorTF201.Puppet")) return STILL_DOOR_XML;
       if (url.endsWith("/Effects/Defeated01.Puppet")) return DEFEAT_XML;
       if (url.endsWith("/fx/frozen.Puppet")) return STILL_FX_XML;
-      if (/\/test\/(volley|volleyer|twinslinger)\.Puppet$/.test(url)) {
+      if (/\/test\/(volley|volleyer|flurry|twinslinger)\.Puppet$/.test(url)) {
         return VOLLEY_XML;
       }
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
@@ -2463,6 +2478,21 @@ beforeEach(() => {
       if (url.endsWith("/Effects/GearUpgrade01.Puppet")) {
         return fxXml("gearUpgrade");
       }
+      // Told apart by their CornerOffsetX. Only the big one has a clip for
+      // between hits, a quarter of a second long.
+      if (url.endsWith("/Effects/MeleeSlash01.Puppet")) {
+        return fxXml("slash")
+          .replace("<Attachment", "<CornerOffsetX>5</CornerOffsetX><Attachment")
+          .replace("fx/Play", "slash/Short");
+      }
+      if (url.endsWith("/Effects/MeleeSlashBig01.Puppet")) {
+        return fxXml("slashBig").replace(
+          "<Attachment",
+          `<CornerOffsetX>9</CornerOffsetX><Anim type="Ability" name="slash/Between"/><Attachment`,
+        );
+      }
+      if (url.endsWith("/slash/Between.PuppetAnim")) return clipXml(0.25);
+      if (url.endsWith("/slash/Short.PuppetAnim")) return clipXml(0.5);
       if (url.endsWith("/Civ/TF2/Effects/APSpawn01.Puppet")) {
         return fxXml("apSpawn");
       }
@@ -4673,6 +4703,111 @@ test("undoing an attack takes its bursts away", async () => {
   equal(burstsIn(advance(0)).length, 1);
   game.undo();
   deepEqual(advance(0).castEffects, []);
+});
+
+// --- the slash of a melee attack ---------------------------------------
+
+/** The effects showing in `frame`: where, which way, in which layer and how far off their point. */
+const slashesIn = (frame: RenderState) =>
+  frame.castEffects.map(
+    (e) =>
+      `${e.x},${e.y} facing ${e.facing} ${e.layer} ${e.offsetUnits.x},${e.offsetUnits.y}`,
+  );
+
+/** A frame `ms` into the attack of `typeName` at 2,2 on an ogre at `targetX`, and after that. */
+async function slashing(
+  typeName: string,
+  { targetX = 3, big = false }: { targetX?: number; big?: boolean } = {},
+) {
+  const fetched = recordFetches();
+  const { game, advance } = await board(
+    [placed(typeName, 2, 2), placed("ogre", targetX, 2, 1)],
+    {},
+    { hand: big ? ["rage"] : [] },
+    [],
+    PUPPET_ART,
+    [typeName],
+  );
+  const loaded = fetched.flatMap(
+    (url) => /\/(MeleeSlash\w*)\.Puppet$/.exec(url)?.[1] ?? [],
+  );
+  if (big) {
+    game.handleHandClick(0);
+    game.handleTileClick(2, 2);
+  }
+  game.handleTileClick(2, 2);
+  game.handleTileClick(targetX, 2);
+  await settle();
+  let at = 0;
+  return {
+    loaded: loaded.sort(),
+    slashesAt: (ms: number) => {
+      const frame = advance(ms - at);
+      at = ms;
+      return slashesIn(frame);
+    },
+  };
+}
+
+test("a melee blow slashes the air from its attacker's own tile as it lands, flipped to go the way it faces", async () => {
+  const { loaded, slashesAt } = await slashing("slasher");
+  deepEqual(loaded, ["MeleeSlash01", "MeleeSlashBig01"], "before play starts");
+  deepEqual(slashesAt(490), [], "not before it lands");
+  deepEqual(slashesAt(510), ["2,2 facing -1 front 5,0"]);
+  equal(slashesAt(990).length, 1, "its clip is 0.5s here");
+  deepEqual(slashesAt(1010), []);
+});
+
+test("the away player's slash goes the other way", async () => {
+  const { game, advance } = await board(
+    [placed("ogre", 5, 2), placed("slasher", 6, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["slasher"],
+    { player: 1 },
+  );
+  game.game.activePlayer = 1;
+  game.handleTileClick(6, 2);
+  game.handleTileClick(5, 2);
+  await settle();
+  deepEqual(slashesIn(advance(510)), ["6,2 facing 1 front -5,0"]);
+});
+
+test("a big blow has the big slash", async () => {
+  const { slashesAt } = await slashing("slasher", { big: true });
+  deepEqual(slashesAt(510), ["2,2 facing -1 front 9,0"]);
+  equal(slashesAt(1490).length, 1, "the whole of it, for its only hit");
+});
+
+test("a blow that hits twice slashes at each hit", async () => {
+  const { slashesAt } = await slashing("flurry");
+  deepEqual(slashesAt(90), []);
+  equal(slashesAt(110).length, 1);
+  equal(slashesAt(590).length, 1, "the whole of it, with no shorter clip");
+  deepEqual(slashesAt(610), []);
+  equal(slashesAt(910).length, 1);
+});
+
+test("a big one that hits twice has the shorter slash at all but the last", async () => {
+  const { slashesAt } = await slashing("flurry", { big: true });
+  equal(slashesAt(110).length, 1);
+  equal(slashesAt(340).length, 1);
+  deepEqual(slashesAt(360), [], "0.25s after the first hit");
+  equal(slashesAt(910).length, 1);
+  equal(slashesAt(1890).length, 1, "the whole of it");
+});
+
+test("a shot doesn't slash, but the shooter's blow up close does", async () => {
+  deepEqual((await slashing("skirmisher", { targetX: 4 })).slashesAt(510), []);
+  equal((await slashing("skirmisher")).slashesAt(510).length, 1);
+});
+
+test("a unit without the effect doesn't slash, or load it", async () => {
+  const { loaded, slashesAt } = await slashing("gunner");
+  deepEqual(loaded, []);
+  deepEqual(slashesAt(510), []);
 });
 
 // --- the gear sparkle --------------------------------------------------
