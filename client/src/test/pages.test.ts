@@ -7,6 +7,7 @@ import { inflateSync } from "node:zlib";
 
 import { avatarArt, DEFAULT_AVATAR, hdArt } from "../avatars.js";
 import { rowArt, UNKNOWN_SYMBOL } from "../games.js";
+import { TILE_RACK_SLOT_COUNT } from "../render.js";
 
 /** The repo's root, where the pages are (this file runs from client/dist/test/). */
 const ROOT = new URL("../../../", import.meta.url);
@@ -71,6 +72,65 @@ for (const { page, entry, start } of PAGES) {
     equal(typeof module[start], "function");
   });
 }
+
+// --- the sandboxes' boards -------------------------------------------------
+
+/** A data file's XML, parsed. */
+const parseData = (file: string) =>
+  new DOMParser().parseFromString(
+    readRoot(`HeroAcademySteam/data/${file}`),
+    "text/xml",
+  );
+
+/** The names `selector` picks out of `doc`. */
+const namesIn = (doc: Document, selector: string) =>
+  [...doc.querySelectorAll(selector)].map((el) => el.getAttribute("name")!);
+
+for (const page of ["sandbox.html", "heal-sandbox.html"]) {
+  test(`every board ${page}'s picker offers is a puzzle file serve.py serves, of units and items database.xml has`, () => {
+    const entities = new Set(namesIn(parseData("database.xml"), "entity"));
+    const ids = [
+      ...parseRoot(page).querySelectorAll("#team-picker option"),
+    ].map((option) => option.getAttribute("value")!);
+    ok(ids.length > 0);
+    deepEqual(
+      unserved(ids.map((id) => `HeroAcademySteam/data/Puzzles/${id}.xml`)),
+      [],
+    );
+    for (const id of ids) {
+      const names = namesIn(
+        parseData(`Puzzles/${id}.xml`),
+        "preplace, tileAllocation tile",
+      );
+      ok(names.length > 0, id);
+      deepEqual(
+        names.filter((name) => !entities.has(name)),
+        [],
+        id,
+      );
+    }
+  });
+}
+
+test("the gear board puts every piece of gear in reach but the unused tf2-hat: six in the dock, which holds no more, and the gun from its engineer, beside a heavy", () => {
+  const board = parseData("Puzzles/sandbox-gear.xml");
+  const dock = namesIn(board, "tileAllocation tile");
+  equal(dock.length, TILE_RACK_SLOT_COUNT);
+  const gear = [...parseData("database.xml").querySelectorAll("entity")]
+    .filter((el) => el.querySelector("Type")?.textContent === "gear")
+    .map((el) => el.getAttribute("name")!);
+  deepEqual([...dock, "tf2-gun", "tf2-hat"].sort(), gear.sort());
+  const at = (name: string) =>
+    [...board.querySelectorAll(`preplace[name="${name}"][player="0"]`)].map(
+      (el) => [Number(el.getAttribute("x")), Number(el.getAttribute("y"))],
+    );
+  const [[x, y]] = at("tf2a-engineer") as [[number, number]];
+  ok(
+    at("tf2a-heavy").some(
+      ([hx, hy]) => Math.abs(hx! - x) + Math.abs(hy! - y) === 1,
+    ),
+  );
+});
 
 // --- the legal notice ----------------------------------------------------
 

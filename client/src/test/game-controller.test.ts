@@ -352,6 +352,8 @@ const DATABASE = new Map<string, UnitStats>([
   // Drawn with RECRUIT_XML: a unit with UpgradeWeapon and UpgradeScroll
   // clips.
   ["recruit", stats({ name: "recruit", moveRange: 4 })],
+  // Drawn with SWEETHEART_XML: one that gives off hearts as it's given gear.
+  ["sweetheart", stats({ name: "sweetheart", moveRange: 4 })],
   // Drawn with PILOT_XML.
   ["pilot", stats({ name: "pilot" })],
   ["linker", LINKER],
@@ -964,6 +966,9 @@ const POWERUPS = new Map<string, PowerupInfo>([
       pickUpSound: "sound/Touch_Sword.mp3",
     }),
   ],
+  // Two more pieces, with the other two gear clips.
+  ["plate", item({ buff: buff("plate"), equipAnim: "UpgradeArmor" })],
+  ["hat", item({ buff: buff("hat"), equipAnim: "UpgradeTrinket" })],
   // The upgrader's heal staples it on (see DATABASE) - its own dock
   // clink is for the dock alone.
   [
@@ -1646,6 +1651,17 @@ const RECRUIT_XML = TEST_PUPPET_XML.replace(
   </Anim>
   <Anim type="UpgradeScroll" name="test/UpgradeScroll"/>
 </Puppet>`,
+);
+/** The test puppet plus the TF2 heavy's three gear clips, each spawning its hearts at once with no bone. */
+const SWEETHEART_XML = TEST_PUPPET_XML.replace(
+  "</Puppet>",
+  ["Weapon", "Armor", "Trinket"]
+    .map(
+      (gear) =>
+        `<Anim type="Upgrade${gear}" name="test/UpgradeWeapon">` +
+        `<Tag Type="SpawnEffectGroup" Time="0" Filename="fx/hearts"/></Anim>`,
+    )
+    .join("") + "</Puppet>",
 );
 /**
  * The linker's puppet: a body, and on BoneLaunchpoint a glow - a puppet of
@@ -2362,6 +2378,7 @@ beforeEach(() => {
         return CHAMPION_XML;
       }
       if (url.endsWith("/test/recruit.Puppet")) return RECRUIT_XML;
+      if (url.endsWith("/test/sweetheart.Puppet")) return SWEETHEART_XML;
       if (url.endsWith("/test/linker.Puppet")) return LINKER_XML;
       if (url.endsWith("/test/shieldwright.Puppet")) return LINKER_XML;
       if (url.endsWith("/test/fader.Puppet")) return FADER_XML;
@@ -7301,6 +7318,91 @@ test("a heal that leaves a piece of gear upgrades the ally: it plays the gear's 
   // Upgraded once, it isn't offered again.
   game.handleTileClick(2, 2);
   deepEqual(game.healTargets, []);
+});
+
+/** The hearts in `frame`, by what sets them apart from the gear sparkle: they hang from the corner of their unit's box. */
+const heartsIn = (frame: RenderState) =>
+  frame.castEffects
+    .filter((e) => e.offsetUnits.x !== 0)
+    .map((e) => [e.x, e.y, e.offsetUnits, e.facing]);
+
+for (const [gear, equipAnim] of [
+  ["sword", "UpgradeWeapon"],
+  ["plate", "UpgradeArmor"],
+  ["hat", "UpgradeTrinket"],
+] as const) {
+  test(`a unit whose ${equipAnim} clip gives off hearts does so as it's equipped, from the corner of its box, once`, async () => {
+    const fetched = recordFetches();
+    const { game, unit, clip, advance } = await board(
+      [placed("sweetheart", 2, 2), placed("orc", 6, 2, 1)],
+      {},
+      { hand: [gear] },
+      [],
+      PUPPET_ART,
+      ["sweetheart"],
+    );
+    ok(
+      fetched.some((url) => url.endsWith("/fx/hearts.Puppet")),
+      "loaded before play starts",
+    );
+    game.handleHandClick(0);
+    game.handleTileClick(2, 2);
+    equal(clip(unit("sweetheart")), equipAnim);
+    advance(10);
+    await settle();
+    // Its 100x120 box is centred on the tile, as a type with no anchor
+    // point of its own is.
+    const hearts = [[2, 2, { x: -50, y: 60 }, 1]];
+    deepEqual(heartsIn(advance(0)), hearts);
+    advance(100);
+    await settle();
+    deepEqual(heartsIn(advance(0)), hearts, "and not again");
+  });
+}
+
+test("a unit facing left gives its hearts off from the other corner, turned with it", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 2, 2), placed("sweetheart", 6, 2, 1)],
+    {},
+    { hand: ["sword"] },
+    [],
+    PUPPET_ART,
+    ["sweetheart"],
+  );
+  game.game.activePlayer = 1;
+  game.handleHandClick(0);
+  game.handleTileClick(6, 2);
+  advance(10);
+  await settle();
+  deepEqual(heartsIn(advance(0)), [[6, 2, { x: 50, y: 60 }, -1]]);
+});
+
+test("gear an engineer's heal leaves sets off the hearts too, with no dock sparkle", async () => {
+  const { game, advance } = await board(
+    [
+      placed("upgrader", 2, 2),
+      placed("sweetheart", 2, 3),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["upgrader", "sweetheart"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  advance(10);
+  await settle();
+  const frame = advance(0);
+  deepEqual(
+    heartsIn(frame).filter(([, y]) => y === 3),
+    [[2, 3, { x: -50, y: 60 }, 1]],
+  );
+  deepEqual(
+    frame.castEffects.filter((e) => e.offsetUnits.y === 30),
+    [],
+  );
 });
 
 /** A linker beside a recruit at full health, a hurt archer and an orc in its reach. */

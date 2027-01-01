@@ -5157,7 +5157,10 @@ the TF2 muzzle effects (no CornerOffset tags) 50 units forward, and stood
   facing left. The data agrees: these effects are drawn in a 100×120 box
   with CornerOffsetX about -50 (Heal01 -50, AxThrowerAbility01 -45,
   PhantomSpawn01 -48, WitchAbility01 -50, WhirlwindSwirl01 -35), which
-  brings them back to the middle of the unit's box.
+  brings them back to the middle of the unit's box. The TF2 heavy's hearts
+  (`FX-HeavyHearts01`, at 0s of his UpgradeWeapon, UpgradeArmor and
+  UpgradeTrinket clips) are one of these, ported 2026-12-31
+  (`UNANCHORED_EFFECT_ANIMS`). No other unit's gear clip has one.
 
 - **A projectile's `<ImpactEffect>`** goes through the plain spawner at
   the spot the shot lands on: the target's position + 8 points
@@ -6017,7 +6020,8 @@ case spawns it through `FUN_00434ff0` with no delay and no flip, at the
 unit's position and its own z (`0x42fe14`-`0x42fe57`). The remake draws it
 in its front layer, over every unit, as it does the other spawned effects.
 A heal that staples gear on (the TF2 engineer's) goes through the Heal case,
-which has no sparkle. Not ported: the item tile's own pop and shrink.
+which has no sparkle. Test board: `sandbox.html` → "Gear upgrades"
+(`Puzzles/sandbox-gear.xml`). Not ported: the item tile's own pop and shrink.
 
 ### iOS screen navigation (confirmed 2026-09-27)
 

@@ -406,14 +406,25 @@ const LINK_BEAM_FADE_SECONDS = 0.5;
 const LINK_BEAM_TARGET_LIFT_POINTS = 20;
 
 /**
- * Whether a unit's `anim` spawns its SpawnEffectGroup tags that have no
- * bone - see #triggerBoneEffects: an attack's, a Revived clip's and a
- * GainBloodRage clip's. Only the phantom's Revived clip has one, its
- * FX-PhantomSpawn01, and a phantom dies when knocked out, so a heal never
- * revives one; every Tribe unit's GainBloodRage spawns FX-GainBloodRage.
+ * Clips besides an attack's that spawn their SpawnEffectGroup tags that
+ * have no bone - see playsUnanchoredEffects. Only the phantom's Revived
+ * clip has one, its FX-PhantomSpawn01, and a phantom dies when knocked out,
+ * so a heal never revives one. Every Tribe unit's GainBloodRage spawns
+ * FX-GainBloodRage. The three a unit plays as it's given gear, from the
+ * dock or by an engineer, have one on the TF2 heavy alone: the hearts he
+ * gives off, FX-HeavyHearts01.
  */
+const UNANCHORED_EFFECT_ANIMS = new Set<AnimName>([
+  "Revived",
+  "GainBloodRage",
+  "UpgradeWeapon",
+  "UpgradeArmor",
+  "UpgradeTrinket",
+]);
+
+/** Whether a unit's `anim` spawns its SpawnEffectGroup tags that have no bone - see #triggerBoneEffects. */
 function playsUnanchoredEffects(anim: AnimName): boolean {
-  return isAttackAnim(anim) || anim === "Revived" || anim === "GainBloodRage";
+  return isAttackAnim(anim) || UNANCHORED_EFFECT_ANIMS.has(anim);
 }
 
 /**
@@ -6366,8 +6377,9 @@ export class GameController {
    * is an attack's own visual - the impaler's big-attack javelin, the
    * archer's charge-up, the chieftain's whirlwind - and hangs from the
    * corner of the unit's box, facing the same way (see #tagPoint). Only an
-   * attack clip's unanchored tags, and a Revived clip's (a raised phantom's
-   * spawn burst), are this method's: a heal's Ability clip plays its own
+   * attack clip's unanchored tags, and those of the few clips in
+   * UNANCHORED_EFFECT_ANIMS (a raised phantom's spawn burst, the heavy's
+   * hearts), are this method's: a heal's Ability clip plays its own
    * through #spawnHealEffects, and an attack's (the axe thrower's cut-down
    * throw) through #attack.
    */

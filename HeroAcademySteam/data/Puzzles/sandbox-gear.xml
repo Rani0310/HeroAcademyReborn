@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Gear upgrade test board - not a real puzzle. See sandbox.html ("Gear
+     upgrades"). Five actions a turn and six items, so long-press the AP
+     wheel to reset and carry on.
+
+     Every piece of gear in the dock sets off the gear sparkle
+     (Effects/GearUpgrade01) on whoever it's given to, and plays one of
+     three clips:
+       - Sword (weapon):                        UpgradeWeapon
+       - Shield (armor), Soul Stone
+         (runicThreading), Spike Armor
+         (spikePlate) and blastPlate:           UpgradeArmor
+       - Helmet (resistHelm):                   UpgradeTrinket
+     The heavies (2,2 and 4,2) also give off their hearts
+     (FX-HeavyHearts01) on all three. The shield and the Soul Stone are the
+     same kind of gear, so a unit takes only one of them: that's what the
+     second heavy is for. Everyone else, one from each other team, should
+     get the sparkle and no hearts.
+
+     The TF2 gun (tf2-gun) isn't a dock item: your engineer (1,2) gives it.
+     Tap him, then the heavy beside him: hearts, but no sparkle.
+
+     blastPlate is in no team's deck, and shares the Spike Armor's picture.
+     Left out: tf2-hat, also in no team's deck, which is the helmet's
+     picture, clip and sound again - the dock only holds six. -->
+<puzzle>
+   <includeTeam>tf2a</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_TF2.pvr</Art>
+      <preplace name="tf2a-engineer" x="1" y="2" player="0"/>
+      <preplace name="tf2a-heavy" x="2" y="2" player="0"/>
+      <preplace name="tf2a-heavy" x="4" y="2" player="0"/>
+      <preplace name="knight" x="1" y="0" player="0"/>
+      <preplace name="voidmonk" x="3" y="0" player="0"/>
+      <preplace name="paladin" x="5" y="0" player="0"/>
+      <preplace name="warrior" x="1" y="4" player="0"/>
+      <preplace name="sh-monk" x="3" y="4" player="0"/>
+      <preplace name="warrior" x="8" y="2" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="weapon">1</tile>
+      <tile name="armor">1</tile>
+      <tile name="resistHelm">1</tile>
+      <tile name="runicThreading">1</tile>
+      <tile name="spikePlate">1</tile>
+      <tile name="blastPlate">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>
