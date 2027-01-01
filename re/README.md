@@ -4062,9 +4062,12 @@ differ or are open:
   witch's, -10) is behind every unit, where the original puts it just
   behind its own; the rest are over every unit.
 - The chieftain's `FX-WhirlwindPull01` is the one burst that isn't
-  damaged-only. The remake puts it on every unit he hit or pulled. Whether
-  a teammate whose Bloodrage the attack spends has a record in that loop,
-  and so gets one too, isn't traced.
+  damaged-only. The remake puts it on every unit he hit or pulled. The
+  original also puts it on each teammate whose Bloodrage the attack
+  spends: taking the buff off makes a record for the unit
+  (`FUN_00478a10`, board slot `+0xdc`; iOS `0xf56dc`), and the loop skips
+  only the attacker (`0x42efc3`; iOS `0x1422ec`). The remake leaves those
+  out on purpose: a pulling wind over a unit that isn't pulled looks odd.
 
 The same check confirmed the multi-hit reactions (`FUN_0044af60`): its
 replays are `FUN_004979a0`, a zero-length `CCActionInterval` that only
