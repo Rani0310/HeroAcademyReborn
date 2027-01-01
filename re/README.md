@@ -6012,7 +6012,12 @@ Ported in `client/src/game-controller.ts` (`healthCategory`,
 `CAST_ACTION_SECONDS`; a heal's from 2026-11-11, with
 `ABILITY_FOLLOW_THROUGH_SECONDS`, and a dock item's, `EQUIP_ACTION_SECONDS`).
 Any other action still waits for every fall and fade to finish, as before.
-Not ported: the item tile's own pop and shrink, and `GearUpgrade01`.
+`GearUpgrade01` is ported too (2026-12-31, `GEAR_EQUIP_EFFECT`): the Equip
+case spawns it through `FUN_00434ff0` with no delay and no flip, at the
+unit's position and its own z (`0x42fe14`-`0x42fe57`). The remake draws it
+in its front layer, over every unit, as it does the other spawned effects.
+A heal that staples gear on (the TF2 engineer's) goes through the Heal case,
+which has no sparkle. Not ported: the item tile's own pop and shrink.
 
 ### iOS screen navigation (confirmed 2026-09-27)
 

@@ -763,6 +763,14 @@ const EQUIP_HEAL_NUMBER_SECONDS = 0.5;
  * equip leaves.
  */
 const EQUIP_ACTION_SECONDS = 0.1 + 0.2 + 0.15 + 0.5;
+/**
+ * The sparkle and ground splash over a unit putting gear on: a plain
+ * `.Puppet` (a 1.25s Play, no sound) named in the binary at 0x51d6fc. The
+ * Equip case spawns it for an item whose `<Type>` is gear (0x42fe0e) - a
+ * potion or a scroll gets none - at once, at the unit's position and never
+ * turned round for the other side (0x42fe57).
+ */
+const GEAR_EQUIP_EFFECT = "Effects/GearUpgrade01";
 /** Where a shot's `<ImpactEffect>` is put, in puppet units from its target's tile centre (+y down): the spot the shot lands on, the target's position 8 points up (FUN_00432a10 at 0x432ced, the point it hands the plain spawner at 0x433350). */
 const IMPACT_EFFECT_AT = {
   x: 0,
@@ -2537,6 +2545,9 @@ export class GameController {
     ]);
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
+      if (this.#powerups.get(typeName)?.kind === "gear") {
+        directPaths.add(GEAR_EQUIP_EFFECT);
+      }
       if (this.#database.get(typeName)?.apForStomp) {
         directPaths.add(AP_STOMP_EFFECT);
         directPaths.add(AP_REGEN_EFFECT);
@@ -7324,6 +7335,16 @@ export class GameController {
     if (info.deploySound) playSound(info.deploySound);
     if (!revived && info.equipAnim && isEquipAnimName(info.equipAnim)) {
       this.#playAnim(target, info.equipAnim);
+    }
+    if (info.kind === "gear") {
+      void this.#loadAndPushCastEffect(
+        GEAR_EQUIP_EFFECT,
+        target.x,
+        target.y,
+        0,
+        "front",
+        true,
+      );
     }
     if (healed) {
       this.#playEventReactions(healed.events, () => 0);

@@ -1889,7 +1889,9 @@ const fxXml = (name: string) => `<Puppet>
                     ? "<CornerOffsetX>30</CornerOffsetX>"
                     : name === "apRegen"
                       ? "<CornerOffsetX>6</CornerOffsetX><CornerOffsetY>20</CornerOffsetY>"
-                      : ""
+                      : name === "gearUpgrade"
+                        ? "<CornerOffsetY>30</CornerOffsetY>"
+                        : ""
   }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
@@ -2418,6 +2420,9 @@ beforeEach(() => {
       }
       if (url.endsWith("/Effects/Teleport01.Puppet")) {
         return fxXml("teleport");
+      }
+      if (url.endsWith("/Effects/GearUpgrade01.Puppet")) {
+        return fxXml("gearUpgrade");
       }
       if (url.endsWith("/Civ/TF2/Effects/APSpawn01.Puppet")) {
         return fxXml("apSpawn");
@@ -4363,6 +4368,81 @@ test("equipping gear puts it on the unit for 1 AP with its sound, and undo takes
   game.undo();
   deepEqual(buffNames(unit("knight")), []);
   equal(game.rack[0], "sword");
+});
+
+/** Whether the gear sparkle's puppet is among `fetched`. */
+const gearSparkleFetched = (fetched: string[]) =>
+  fetched.some((url) => url.endsWith("/Effects/GearUpgrade01.Puppet"));
+
+test("equipping gear sets off its sparkle (GearUpgrade01) on the unit, in front, unturned and at once, for the length of its clip", async () => {
+  const fetched = recordFetches();
+  const { game, advance } = await board(STANDARD, {}, { hand: ["sword"] });
+  ok(gearSparkleFetched(fetched), "loaded before play starts");
+  deepEqual(advance(0).castEffects, [], "nothing until it's equipped");
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  await settle();
+  // Hung its CornerOffsetY off the tile's centre, the unit's position.
+  deepEqual(
+    advance(0).castEffects.map((e) => [
+      e.x,
+      e.y,
+      e.layer,
+      e.scale,
+      e.facing ?? 1,
+      e.offsetUnits,
+    ]),
+    [[2, 3, "front", 1, 1, { x: 0, y: 30 }]],
+  );
+  equal(advance(990).castEffects.length, 1, "its clip is 1s here");
+  equal(advance(20).castEffects.length, 0);
+});
+
+test("undoing an equip takes its sparkle away with the gear", async () => {
+  const { game, advance } = await board(STANDARD, {}, { hand: ["sword"] });
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  await settle();
+  equal(advance(100).castEffects.length, 1);
+  game.undo();
+  deepEqual(advance(0).castEffects, []);
+});
+
+test("the away player's gear sparkles unturned too", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 6, 2, 1)],
+    {},
+    { hand: ["sword"] },
+  );
+  game.game.activePlayer = 1;
+  game.handleHandClick(0);
+  game.handleTileClick(6, 2);
+  await settle();
+  deepEqual(
+    advance(0).castEffects.map((e) => [e.x, e.y, e.facing ?? 1]),
+    [[6, 2, 1]],
+  );
+});
+
+test("a buff or a potion put on a unit doesn't sparkle, and a board with no gear doesn't load the effect", async () => {
+  const fetched = recordFetches();
+  const { game, unit, advance } = await board(
+    [
+      placed("knight", 2, 2, 0, { healthFraction: 0.5 }),
+      placed("orc", 6, 2, 1),
+    ],
+    {},
+    { hand: ["scrollGlow", "potion"] },
+  );
+  ok(!gearSparkleFetched(fetched));
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual(buffNames(unit("knight")), ["scrollGlow"]);
+  game.handleHandClick(1);
+  game.handleTileClick(2, 2);
+  equal(unit("knight").hp, 800);
+  await settle();
+  deepEqual(advance(0).castEffects, []);
 });
 
 test("a preplaced unit starts out wearing its <equip>s, in order and self-sourced, with nothing heard or logged", async () => {
@@ -7210,7 +7290,11 @@ test("a heal that leaves a piece of gear upgrades the ally: it plays the gear's 
   ok(log.includes("upgrader upgrades recruit with gun. AP: 4"));
   equal(clip(unit("upgrader")), "Ability");
   equal(clip(recruit), "UpgradeWeapon", "not waiting on the healer");
-  advance(20);
+  await settle();
+  const sparkles = advance(20).castEffects.filter(
+    (e) => e.offsetUnits.y === 30,
+  );
+  deepEqual(sparkles, [], "the sparkle is the dock's alone");
   ok(heard("sound/Test_Upgrade.mp3"));
   equal(heard("sound/Equip_Gun.mp3"), false);
 
