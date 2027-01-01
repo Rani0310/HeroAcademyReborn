@@ -4055,12 +4055,9 @@ explosions).
 
 Ported: `data-loader.ts` `loadImpactEffects`, `hit-reaction.ts`
 `impactCategory` and `impactEffectFor`, `game-controller.ts`
-`#spawnImpacts`, and the turn in `render.ts` `#effectAngle`. Two things
-differ or are open:
+`#spawnImpacts`, and the turn in `render.ts` `#effectAngle`. `offsetZ` is
+the burst's depth, as below. One thing differs:
 
-- `offsetZ` picks one of the remake's two layers. Below 0 (only the
-  witch's, -10) is behind every unit, where the original puts it just
-  behind its own; the rest are over every unit.
 - The chieftain's `FX-WhirlwindPull01` is the one burst that isn't
   damaged-only. The remake puts it on every unit he hit or pulled. The
   original also puts it on each teammate whose Bloodrage the attack
@@ -4104,9 +4101,37 @@ do the same.
   whose own flip cancels it.
 
 Ported: `meleeSlash` in `rules/src/types.ts` and the client's
-`data-loader.ts`, and `game-controller.ts` `#spawnSlashes`. The remake draws
-it over every unit, like the other effects an attacker's clip spawns, where
-the original's is only over its attacker and whoever stands behind it.
+`data-loader.ts`, and `game-controller.ts` `#spawnSlashes`.
+
+### How deep an effect is drawn (confirmed and ported 2026-12-31)
+
+An effect belongs to a row of the board, as a unit does: one in a nearer row
+covers it. A unit's node is at z `10 × (rows − row) + 10` (`FUN_004543f0`),
+so a row is 10 apart. Most effects go on the same board node (`[0x59edbc]`)
+through `FUN_00434ff0`, which takes their z in `eax`. At the same z, the one
+added later is on top. Against the z of the unit they belong to:
+
+- **0, over their own unit only:** `GearUpgrade01` (`0x42fe57`). So are the
+  children of a unit's node: the effects its clip's tags spawn (`0x4997e2`)
+  and the melee slash.
+- **+1:** a stomp's burst (`0x42d9ac`, `0x42df5e`, `0x42ed5e`, `0x4304cd`)
+  and the front splash of a revive (`0x4321c1`). Its back one is -1
+  (`0x432065`).
+- **+ `offsetZ`:** a hit's burst (`0x434748`): 1, or the witch's -10.
+- **+10, level with the next row's units and over them:** `WraithSpawn01`
+  (`0x42dad7`), `APSpawn01` (`0x42db69`, the dock's `0x43058f`), the witch's
+  corpse explosion (`0x42efab`), `Teleport01` (`0x4318d1`, `0x431930`),
+  `CrystalDestruction01` (`0x4329ef`) and `SpikeDamage01` (`0x42f121`, not
+  ported).
+- **Over every unit:** a power's cast, in a holder at z 1000 (`0x430854`),
+  the typhoon (500), and a shot with its launch effect, at the highest unit
+  z + 1000 (`0x432cab`, `0x4333ca`). The shot's `ImpactEffect` is 10 above
+  the shot (`0x43334b`).
+
+Ported: `CastEffectDraw.z` in `render.ts`, with `ROW_Z` and `OVER_UNITS`,
+and the depth each caller in `game-controller.ts` hands
+`#loadAndPushCastEffect`. The heal crosses aren't in this: they're still
+over every unit, where the original has them at +1.
 
 ### The AoE builder and the gunner's shotgun (confirmed 2026-10-11)
 
@@ -6074,8 +6099,7 @@ Ported in `client/src/game-controller.ts` (`healthCategory`,
 Any other action still waits for every fall and fade to finish, as before.
 `GearUpgrade01` is ported too (2026-12-31, `GEAR_EQUIP_EFFECT`): the Equip
 case spawns it through `FUN_00434ff0` with no delay and no flip, at the
-unit's position and its own z (`0x42fe14`-`0x42fe57`). The remake draws it
-in its front layer, over every unit, as it does the other spawned effects.
+unit's position and its own z (`0x42fe14`-`0x42fe57`).
 A heal that staples gear on (the TF2 engineer's) goes through the Heal case,
 which has no sparkle. Test board: `sandbox.html` → "Gear upgrades"
 (`Puzzles/sandbox-gear.xml`). Not ported: the item tile's own pop and shrink.

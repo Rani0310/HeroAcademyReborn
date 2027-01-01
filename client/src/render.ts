@@ -957,9 +957,21 @@ export interface TrainDraw {
   facing: 1 | -1;
 }
 
+/** How far apart in depth two rows' units stand: a unit's node is at z 10 x (rows - row) + 10 (FUN_004543f0). */
+export const ROW_Z = 10;
+/** The `z` of an effect over every unit, whatever its row: the original's from 500 (the typhoon) up to 2000 (a combo's number), where the nearest row is at 60. */
+export const OVER_UNITS = Infinity;
+
 export interface CastEffectDraw {
-  /** "back" is drawn behind every unit (a revive's rear splash), "front" over them - see #drawCastEffects. */
-  layer: "back" | "front";
+  /**
+   * Its depth, from that of a unit on its tile's row: a unit in a nearer
+   * row covers a slash (0) or a hit's burst (1). At ROW_Z it's over the
+   * next row's units too, as the later of two at the same depth - so at 0
+   * it's over its own row's. An effect the original makes a unit's child
+   * (the slash, a clip's own effects) is at 0. One on the dock (`dock`) is
+   * behind the tiles below 0 and over them otherwise.
+   */
+  z: number;
   pose: PuppetPose;
   x: number;
   y: number;
@@ -979,8 +991,8 @@ export interface CastEffectDraw {
    * Set for an effect on a dock tile (a respawned unit's): it hangs from
    * the point slot `slot`'s piece stands on (see handSlotPoint; `art` is
    * that piece's art offset), at the dock's tile size, instead of from a
-   * board tile - `x`/`y` are unused. Drawn with the dock's tiles, its
-   * `layer` behind or over them.
+   * board tile - `x`/`y` are unused. Drawn with the dock's tiles: behind
+   * them when its `z` is below 0, over them otherwise.
    */
   dock?: { slot: number; art: { x: number; y: number } };
 }
@@ -1440,25 +1452,24 @@ export class Renderer {
     // crosses rows instead of jumping the instant its logical row changes.
     // A smoke puff's back half joins the same order, just behind whoever
     // shares its row - the original puts it 10 below that unit's z.
-    this.#drawCastEffects(state, "back");
     const backToFront = [
       ...state.switches.map((sw) => ({
         y: sw.y,
-        behindRow: true,
+        order: -1,
         draw: () => this.#drawSwitch(sw),
       })),
       ...state.smokePuffs
         .filter((puff) => puff.layer === "back")
         .map((puff) => ({
           y: puff.y,
-          behindRow: true,
+          order: -1,
           draw: () => this.#drawSmokePuff(puff),
         })),
       ...state.units.map((unit) => {
         const pos = this.#visualPos(state, unit);
         return {
           y: pos.y,
-          behindRow: false,
+          order: 0,
           draw: () => {
             const hp = state.displayHp.get(unit.id) ?? unit.hp;
             this.#drawUnit(
@@ -1482,7 +1493,16 @@ export class Renderer {
           },
         };
       }),
-    ].sort((a, b) => b.y - a.y || Number(b.behindRow) - Number(a.behindRow));
+      // Among the units at its own depth, as rows: after any unit at the
+      // same one, as it's added to the board later.
+      ...state.castEffects
+        .filter((effect) => !effect.dock && effect.z !== OVER_UNITS)
+        .map((effect) => ({
+          y: effect.y - effect.z / ROW_Z,
+          order: 1,
+          draw: () => this.#drawCastEffect(effect),
+        })),
+    ].sort((a, b) => b.y - a.y || a.order - b.order);
     for (const item of backToFront) item.draw();
     for (const puff of state.smokePuffs) {
       if (puff.layer === "front") this.#drawSmokePuff(puff);
@@ -1493,7 +1513,9 @@ export class Renderer {
     // a unit on z 10 x (rows - row) + 10, 60 at most) and what hangs off
     // one, and under the spells (z 500) and the numbers (z 1000).
     this.#drawLinkBeams(state);
-    this.#drawCastEffects(state, "front");
+    for (const effect of state.castEffects) {
+      if (!effect.dock && effect.z === OVER_UNITS) this.#drawCastEffect(effect);
+    }
     this.#drawProjectiles(state);
     this.#drawChainBolts(state);
     this.#drawEffectFlashes(state);
@@ -2791,39 +2813,36 @@ export class Renderer {
     this.#drawPuppet(sw.pose, at.x, at.y, 1, this.#localTileSize(sw.x, sw.y));
   }
 
-  /** A power's `<DeployEffect>` puppet(s) exploding at their impact tile(s) - drawn after every unit so a blast reads as happening in front of the board, same as the target reticles. */
-  #drawCastEffects(state: RenderState, layer: "back" | "front"): void {
-    for (const effect of state.castEffects) {
-      if (effect.layer !== layer || effect.pose.length === 0) continue;
-      if (effect.dock) continue; // see #drawDockEffects
-      const ts = this.#localTileSize(effect.x, effect.y);
-      const at = this.#fromTileCentre(effect, effect.offsetUnits);
-      const angle = this.#effectAngle(effect, at);
-      if (angle === null) {
-        this.#drawPuppet(
-          effect.pose,
-          at.x,
-          at.y,
-          effect.facing ?? 1,
-          ts * effect.scale,
-        );
-        continue;
-      }
-      const origin = effect.aimOrigin ?? { x: 0, y: 0 };
-      const pxPerUnit = (ts * effect.scale) / PUPPET_UNITS_PER_TILE;
-      this.ctx.save();
-      this.ctx.translate(at.x, at.y);
-      // Shifted so its emitting point sits on the point it's turned about.
-      this.ctx.rotate(angle);
+  /** An effect on the board, at its point - see draw() for when: a power's blast over everything, a hit's burst with its row (CastEffectDraw.z). */
+  #drawCastEffect(effect: CastEffectDraw): void {
+    if (effect.pose.length === 0) return;
+    const ts = this.#localTileSize(effect.x, effect.y);
+    const at = this.#fromTileCentre(effect, effect.offsetUnits);
+    const angle = this.#effectAngle(effect, at);
+    if (angle === null) {
       this.#drawPuppet(
         effect.pose,
-        -origin.x * pxPerUnit,
-        origin.y * pxPerUnit,
-        1,
+        at.x,
+        at.y,
+        effect.facing ?? 1,
         ts * effect.scale,
       );
-      this.ctx.restore();
+      return;
     }
+    const origin = effect.aimOrigin ?? { x: 0, y: 0 };
+    const pxPerUnit = (ts * effect.scale) / PUPPET_UNITS_PER_TILE;
+    this.ctx.save();
+    this.ctx.translate(at.x, at.y);
+    // Shifted so its emitting point sits on the point it's turned about.
+    this.ctx.rotate(angle);
+    this.#drawPuppet(
+      effect.pose,
+      -origin.x * pxPerUnit,
+      origin.y * pxPerUnit,
+      1,
+      ts * effect.scale,
+    );
+    this.ctx.restore();
   }
 
   /**
@@ -3218,7 +3237,7 @@ export class Renderer {
     const slotWidth = w / TILE_RACK_SLOT_COUNT;
     const ts = slotWidth * HAND_TILE_SIZE_FRACTION;
     const feetY = y + h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
-    this.#drawDockEffects(state, "back");
+    this.#drawDockEffects(state, true);
     for (let i = 0; i < TILE_RACK_SLOT_COUNT; i++) {
       const pose = state.handPoses.get(i);
       if (!pose || pose.length === 0) continue;
@@ -3232,7 +3251,7 @@ export class Renderer {
         ts,
       );
     }
-    this.#drawDockEffects(state, "front");
+    this.#drawDockEffects(state, false);
   }
 
   /**
@@ -3241,12 +3260,12 @@ export class Renderer {
    * the dock's tile size - the same place on the tile as on a board unit.
    * Called while the dock is drawn, so its layout is cached.
    */
-  #drawDockEffects(state: RenderState, layer: "back" | "front"): void {
+  #drawDockEffects(state: RenderState, behind: boolean): void {
     const dock = this.#dockLayout!;
     const ts = (dock.w / TILE_RACK_SLOT_COUNT) * HAND_TILE_SIZE_FRACTION;
     const pxPerUnit = ts / PUPPET_UNITS_PER_TILE;
     for (const effect of state.castEffects) {
-      if (!effect.dock || effect.layer !== layer) continue;
+      if (!effect.dock || effect.z < 0 !== behind) continue;
       const at = this.handSlotPoint(effect.dock.slot, effect.dock.art)!;
       this.#drawPuppet(
         effect.pose,

@@ -31,6 +31,7 @@ import {
   REMATCH_GLOW_HALF_SECONDS,
   REMATCH_GLOW_LOW,
 } from "../game-controller.js";
+import { OVER_UNITS, ROW_Z } from "../render.js";
 import type { FlyoutDraw, RenderState } from "../render.js";
 import type { PuppetPose } from "../puppet-loader.js";
 import { sampleTileFlight } from "../tile-flight.js";
@@ -3626,7 +3627,7 @@ test("a free deploy puts the +AP effect (APSpawn01) over the unit, in front and 
   // Up in the same frame as the deploy: it isn't held back for the clip.
   const [plus, ...rest] = advance(0).castEffects;
   deepEqual(rest, []);
-  deepEqual([plus!.x, plus!.y, plus!.layer, plus!.scale], [0, 2, "front", 1]);
+  deepEqual([plus!.x, plus!.y, plus!.z, plus!.scale], [0, 2, ROW_Z, 1]);
 });
 
 test("a board with no free type in it doesn't load the +AP effect", async () => {
@@ -3941,7 +3942,10 @@ test("a stomped body bursts with the orcs' own effect when its side fields the o
     game.handleTileClick(3, 2);
     advance(310);
     await settle();
-    return advance(0).castEffects.some((e) => e.x === 3 && e.y === 2);
+    return advance(0).castEffects.some(
+      // A step in front of the body.
+      (e) => e.x === 3 && e.y === 2 && e.z === 1,
+    );
   };
   const enemyBody = [
     placed("knight", 2, 2),
@@ -4211,7 +4215,7 @@ test("a wraith rising out of a body is drawn with its spawn effect at a unit's o
   game.handleTileClick(4, 2);
   await new Promise((resolve) => setImmediate(resolve));
   const [spawn] = advance(10).castEffects;
-  deepEqual([spawn!.x, spawn!.y, spawn!.scale], [4, 2, 1]);
+  deepEqual([spawn!.x, spawn!.y, spawn!.z, spawn!.scale], [4, 2, ROW_Z, 1]);
 });
 
 test("readying a wraith, by tap or by drag, marks each body it can rise out of with the ability reticle", async () => {
@@ -4529,8 +4533,8 @@ test("a burst comes as the hit lands, 8 points above the tile, in front and turn
   deepEqual(burstsIn(advance(490)), [], "the blow lands at 0.5s");
   const [e] = advance(20).castEffects;
   deepEqual(
-    [e!.x, e!.y, e!.layer, e!.scale, e!.offsetUnits, e!.struckFrom],
-    [3, 2, "front", 1, { x: 0, y: -16 }, { x: 2, y: 2 }],
+    [e!.x, e!.y, e!.z, e!.scale, e!.offsetUnits, e!.struckFrom],
+    [3, 2, 1, 1, { x: 0, y: -16 }, { x: 2, y: 2 }],
   );
   equal(burstsIn(advance(970)).length, 1, "its clip is 1s here");
   equal(burstsIn(advance(30)).length, 0);
@@ -4639,22 +4643,22 @@ test("a type's own burst takes the shared one's place, as early and as far back 
   deepEqual(advance(190).castEffects, []);
   const effects = advance(20).castEffects;
   deepEqual(
-    effects.map((e) => [e.x, e.y, e.layer, e.struckFrom, e.offsetUnits]),
-    [[5, 2, "back", undefined, { x: 0, y: -16 }]],
+    effects.map((e) => [e.x, e.y, e.z, e.struckFrom, e.offsetUnits]),
+    [[5, 2, -10, undefined, { x: 0, y: -16 }]],
   );
   // None of the shared one later, at the hit itself.
   equal(advance(300).castEffects.length, 1);
 });
 
-test("a burst due before the swing starts shows as it starts, and one at the unit's own depth is in front", async () => {
+test("a burst due before the swing starts shows as it starts, and one at the unit's own depth stays there", async () => {
   const { advance } = await ownBurst(
     "brute",
     "Impact",
     burst({ timeOffset: -9, offsetZ: 0 }),
   );
   deepEqual(
-    advance(0).castEffects.map((e) => e.layer),
-    ["front"],
+    advance(0).castEffects.map((e) => e.z),
+    [0],
   );
   equal(advance(990).castEffects.length, 1, "not partly over already");
 });
@@ -4707,11 +4711,11 @@ test("undoing an attack takes its bursts away", async () => {
 
 // --- the slash of a melee attack ---------------------------------------
 
-/** The effects showing in `frame`: where, which way, in which layer and how far off their point. */
+/** The effects showing in `frame`: where, which way, how deep and how far off their point. */
 const slashesIn = (frame: RenderState) =>
   frame.castEffects.map(
     (e) =>
-      `${e.x},${e.y} facing ${e.facing} ${e.layer} ${e.offsetUnits.x},${e.offsetUnits.y}`,
+      `${e.x},${e.y} facing ${e.facing} depth ${e.z} ${e.offsetUnits.x},${e.offsetUnits.y}`,
   );
 
 /** A frame `ms` into the attack of `typeName` at 2,2 on an ogre at `targetX`, and after that. */
@@ -4753,7 +4757,7 @@ test("a melee blow slashes the air from its attacker's own tile as it lands, fli
   const { loaded, slashesAt } = await slashing("slasher");
   deepEqual(loaded, ["MeleeSlash01", "MeleeSlashBig01"], "before play starts");
   deepEqual(slashesAt(490), [], "not before it lands");
-  deepEqual(slashesAt(510), ["2,2 facing -1 front 5,0"]);
+  deepEqual(slashesAt(510), ["2,2 facing -1 depth 0 5,0"]);
   equal(slashesAt(990).length, 1, "its clip is 0.5s here");
   deepEqual(slashesAt(1010), []);
 });
@@ -4772,12 +4776,12 @@ test("the away player's slash goes the other way", async () => {
   game.handleTileClick(6, 2);
   game.handleTileClick(5, 2);
   await settle();
-  deepEqual(slashesIn(advance(510)), ["6,2 facing 1 front -5,0"]);
+  deepEqual(slashesIn(advance(510)), ["6,2 facing 1 depth 0 -5,0"]);
 });
 
 test("a big blow has the big slash", async () => {
   const { slashesAt } = await slashing("slasher", { big: true });
-  deepEqual(slashesAt(510), ["2,2 facing -1 front 9,0"]);
+  deepEqual(slashesAt(510), ["2,2 facing -1 depth 0 9,0"]);
   equal(slashesAt(1490).length, 1, "the whole of it, for its only hit");
 });
 
@@ -4816,7 +4820,7 @@ test("a unit without the effect doesn't slash, or load it", async () => {
 const gearSparkleFetched = (fetched: string[]) =>
   fetched.some((url) => url.endsWith("/Effects/GearUpgrade01.Puppet"));
 
-test("equipping gear sets off its sparkle (GearUpgrade01) on the unit, in front, unturned and at once, for the length of its clip", async () => {
+test("equipping gear sets off its sparkle (GearUpgrade01) on the unit, at its depth, unturned and at once, for the length of its clip", async () => {
   const fetched = recordFetches();
   const { game, advance } = await board(STANDARD, {}, { hand: ["sword"] });
   ok(gearSparkleFetched(fetched), "loaded before play starts");
@@ -4829,12 +4833,12 @@ test("equipping gear sets off its sparkle (GearUpgrade01) on the unit, in front,
     advance(0).castEffects.map((e) => [
       e.x,
       e.y,
-      e.layer,
+      e.z,
       e.scale,
       e.facing ?? 1,
       e.offsetUnits,
     ]),
-    [[2, 3, "front", 1, 1, { x: 0, y: 30 }]],
+    [[2, 3, 0, 1, 1, { x: 0, y: 30 }]],
   );
   equal(advance(990).castEffects.length, 1, "its clip is 1s here");
   equal(advance(20).castEffects.length, 0);
@@ -6238,7 +6242,7 @@ test("a crystal blows apart as it's knocked out: its destruction effect in front
   await new Promise((resolve) => setImmediate(resolve));
   deepEqual(advance(499).castEffects, [], "not before the hit");
   const [blast] = advance(10).castEffects;
-  deepEqual([blast!.x, blast!.y, blast!.layer], [3, 2, "front"]);
+  deepEqual([blast!.x, blast!.y, blast!.z], [3, 2, ROW_Z]);
 });
 
 test("a crystal's look changes as its bar does, when the hit lands", async () => {
@@ -6683,11 +6687,11 @@ test("a respawned tile gets the revive's splashes behind and in front of it, and
   await settle();
   const fx = dockEffectsIn(advance(0));
   deepEqual(
-    fx.map((e) => [e.layer, e.dock!.slot]),
+    fx.map((e) => [e.z, e.dock!.slot]),
     [
-      ["back", 0],
-      ["front", 0],
-      ["front", 0],
+      [-1, 0],
+      [1, 0],
+      [ROW_Z, 0],
     ],
   );
   deepEqual(
@@ -6746,8 +6750,8 @@ test("a respawn with no splash art still shows the +AP; a tile with no art shows
   play(game, 0, 2, 2);
   await settle();
   deepEqual(
-    dockEffectsIn(advance(0)).map((e) => e.layer),
-    ["front"],
+    dockEffectsIn(advance(0)).map((e) => e.z),
+    [ROW_Z],
     "the +AP alone",
   );
 
@@ -8663,11 +8667,11 @@ test("a unit on a Teleporter square teleports to any other: it fades out, reappe
 
   let frame = advance(0);
   deepEqual(
-    frame.castEffects.map((e) => [e.x, e.y, e.layer, e.offsetUnits]),
+    frame.castEffects.map((e) => [e.x, e.y, e.z, e.offsetUnits]),
     [
       // 12 points below each square's centre, 2 units a point.
-      [1, 1, "front", { x: 0, y: 24 }],
-      [7, 3, "front", { x: 0, y: 24 }],
+      [1, 1, ROW_Z, { x: 0, y: 24 }],
+      [7, 3, ROW_Z, { x: 0, y: 24 }],
     ],
   );
   deepEqual(frame.visualPositions.get(knight.id), { x: 1, y: 1 });
@@ -8999,7 +9003,7 @@ test("a shot bursts its impact effect on the target when it lands", async () => 
   // ...and its burst, added just after that frame, shows from the next.
   await new Promise((resolve) => setImmediate(resolve));
   const [burst] = advance(10).castEffects;
-  deepEqual([burst!.x, burst!.y], [2, 2]);
+  deepEqual([burst!.x, burst!.y, burst!.z], [2, 2, OVER_UNITS]);
   // Where the shot lands, 8 points (16 units) above the target's tile
   // centre, its art hung its CornerOffset (-50, 0) back from there.
   deepEqual(burst!.offsetUnits, { x: 50, y: -16 });
@@ -12422,7 +12426,7 @@ test("an axe thrower's Ability clip spawns its effects on its tile, facing its t
   await settle();
   const [charge, ...rest] = advance(0).castEffects;
   deepEqual(rest, []);
-  deepEqual([charge!.x, charge!.y, charge!.facing], [1, 2, 1]);
+  deepEqual([charge!.x, charge!.y, charge!.z, charge!.facing], [1, 2, 0, 1]);
   advance(50); // 0.16s: the spark on its bone, from the clip itself
   await settle();
   equal(advance(0).castEffects.length, 2, "and the charge-up not again");
@@ -12573,8 +12577,8 @@ test("a Shaolin unit striking an enemy another struck this turn combos: 200 more
   const [number, ...rest] = advance(10).castEffects;
   deepEqual(rest, []);
   deepEqual(
-    [number!.x, number!.y, number!.layer, pictureOf(number!.pose)],
-    [2, 2, "front", "combo2-hd.png"],
+    [number!.x, number!.y, number!.z, pictureOf(number!.pose)],
+    [2, 2, OVER_UNITS, "combo2-hd.png"],
   );
 });
 
@@ -13247,11 +13251,11 @@ test("the explosion bursts on the body as the hit lands, once for the witch and 
   const bursts = explosionsIn(advance(0), 40);
   equal(bursts.length, 3, "the witch's, the knight's and the ogre's");
   deepEqual(
-    bursts.map((e) => [e.layer, e.offsetUnits.x, e.facing ?? 1]),
+    bursts.map((e) => [e.z, e.offsetUnits.x, e.facing ?? 1]),
     [
-      ["front", 0, 1],
-      ["front", 0, 1],
-      ["front", 0, 1],
+      [ROW_Z, 0, 1],
+      [ROW_Z, 0, 1],
+      [ROW_Z, 0, 1],
     ],
   );
 });
@@ -13960,6 +13964,11 @@ test("an attack's effects spawn as its clip reaches them: an untied one from the
   // CornerOffset (150, 10) back from there, as the original's anchor-(0, 0)
   // child of the sorcerer does.
   deepEqual(effects[1]!.offsetUnits, { x: -135, y: 10 }, "off the hand bone");
+  deepEqual(
+    effects.map((e) => e.z),
+    [0, 0],
+    "with its attacker, for a nearer row's unit to cover",
+  );
 });
 
 test("an effect plays its own sounds, and spawns the effects it carries", async () => {
@@ -13995,6 +14004,7 @@ test("the shot leaves from the attacker's launch point, with a flame-style launc
   deepEqual(frame.projectiles[0]!.launchOffsetUnits, { x: 35, y: -20 });
   const flame = frame.castEffects.find((e) => e.aimAt);
   deepEqual(flame!.aimAt, { x: 4.5, y: 2.5 }, "the middle of the orc's tile");
+  equal(flame!.z, OVER_UNITS);
   // On the launch point itself: it's turned about it, so its CornerOffset
   // (40, 0) hangs its art from there in render.ts, not here.
   deepEqual(flame!.offsetUnits, { x: 35, y: -20 });
@@ -14016,7 +14026,10 @@ test("a heal shows the healer's glow from the corner of its box, once its clip r
   await settle();
   deepEqual(advance(50).castEffects, [], "not before 0.1s");
   const [glow] = advance(60).castEffects;
-  deepEqual([glow!.x, glow!.y, glow!.offsetUnits], [2, 2, { x: -50, y: 42 }]);
+  deepEqual(
+    [glow!.x, glow!.y, glow!.z, glow!.offsetUnits],
+    [2, 2, 0, { x: -50, y: 42 }],
+  );
   // The heal spawns it, and only the heal: the Ability clip passing its tag
   // doesn't spawn a second.
   await settle();
@@ -14048,9 +14061,9 @@ test("a revive splashes the raised unit from behind and in front", async () => {
   game.handleTileClick(2, 3);
   await settle();
   const splashes = advance(310).castEffects.filter((e) => e.y === 3);
-  deepEqual(splashes.map((e) => [e.layer, e.x, e.y]).sort(), [
-    ["back", 2, 3],
-    ["front", 2, 3],
+  deepEqual(splashes.map((e) => [e.z, e.x, e.y]).sort(), [
+    [-1, 2, 3],
+    [1, 2, 3],
   ]);
   // The archer has no art, so no box: both on its tile's centre, each
   // hung its CornerOffset (-50, 0) back from there.
@@ -14203,7 +14216,7 @@ test("a typhoon sweeps from row 0 of the column it's cast in, at once", async ()
   await settle();
   const [sweep, ...rest] = b.advance(0).castEffects;
   deepEqual(rest, []);
-  deepEqual([sweep!.x, sweep!.y, sweep!.layer], [5, 0, "front"]);
+  deepEqual([sweep!.x, sweep!.y, sweep!.z], [5, 0, OVER_UNITS]);
   // From the tile's centre, its art hung its own CornerOffset (10, 75)
   // back from it, unturned: the spawner's node is anchored at (0, 0).
   deepEqual([sweep!.offsetUnits, sweep!.facing ?? 1], [{ x: -10, y: 75 }, 1]);
@@ -14715,7 +14728,7 @@ async function cast(
 test("a spell's cast effect plays its Play once at the tile it was cast on, then goes", async () => {
   const { advance } = await cast("blast");
   const [effect] = advance(0).castEffects;
-  deepEqual([effect!.x, effect!.y], [7, 0]);
+  deepEqual([effect!.x, effect!.y, effect!.z], [7, 0, OVER_UNITS]);
   deepEqual(effect!.offsetUnits, { x: 0, y: 0 }, "on the tile's centre");
   equal(effect!.scale, 1, "unscaled, as the original's spawner leaves it");
   equal(advance(990).castEffects.length, 1);
@@ -14735,6 +14748,11 @@ test("an effect's own spawns: one from a bone its clip lacks comes out at the ef
   advance(250);
   await settle();
   const effects = advance(0).castEffects;
+  deepEqual(
+    effects.map((e) => e.z),
+    [OVER_UNITS, OVER_UNITS],
+    "as deep as the effect it came from",
+  );
   deepEqual(
     effects.map((e) => e.offsetUnits),
     // The flare hangs its CornerOffset (0, 5) from its tile's centre; the

@@ -4,7 +4,7 @@ import { deepEqual, equal, ok, throws } from "node:assert/strict";
 import type { Board, Unit } from "@heroacademy/rules";
 import { measureBitmapText } from "@heroacademy/assets";
 import type { BitmapFont } from "@heroacademy/assets";
-import { Renderer } from "../render.js";
+import { OVER_UNITS, ROW_Z, Renderer } from "../render.js";
 import type {
   HudButtonDraw,
   AuraDraw,
@@ -1471,7 +1471,7 @@ test("draw: without its art, a blocked target is marked with a red circle and sl
 
 // --- effects ---------------------------------------------------------------
 
-test("draw: cast effects go behind or in front of the units by layer, at their scale and offset from their tile's centre", () => {
+test("draw: cast effects go behind or in front of the units by depth, at their scale and offset from their tile's centre", () => {
   const { draw } = setup();
   const backFx = image("backFx");
   const frontFx = image("frontFx");
@@ -1483,7 +1483,7 @@ test("draw: cast effects go behind or in front of the units by layer, at their s
     poses: new Map([[u.id, pose(body)]]),
     castEffects: [
       {
-        layer: "front",
+        z: OVER_UNITS,
         pose: pose(frontFx),
         x: 3,
         y: 1,
@@ -1492,7 +1492,7 @@ test("draw: cast effects go behind or in front of the units by layer, at their s
         facing: -1,
       },
       {
-        layer: "back",
+        z: -10,
         pose: pose(backFx),
         x: 1,
         y: 2,
@@ -1500,7 +1500,7 @@ test("draw: cast effects go behind or in front of the units by layer, at their s
         offsetUnits: { x: 0, y: 0 },
       },
       {
-        layer: "front",
+        z: 0,
         pose: [],
         x: 0,
         y: 0,
@@ -1508,7 +1508,7 @@ test("draw: cast effects go behind or in front of the units by layer, at their s
         offsetUnits: { x: 0, y: 0 },
       },
       {
-        layer: "front",
+        z: 0,
         pose: pose(unitFx),
         x: 5,
         y: 3,
@@ -1532,6 +1532,41 @@ test("draw: cast effects go behind or in front of the units by layer, at their s
   equal(calls.filter((c) => c.method === "drawImage").length, 4);
 });
 
+test("draw: an effect goes among the units at its depth: a nearer row's cover it, until it's a row in front itself", () => {
+  const { draw } = setup();
+  const names = ["far", "own", "near", "nearest"] as const;
+  const bodies = names.map((name) => image(name));
+  const units = names.map((_, i) => unit(1, 3 - i));
+  /** Who an effect at `z` on the second unit's tile is drawn after. */
+  const over = (z: number) => {
+    const fx = image(`fx${z}`);
+    const calls = draw({
+      units,
+      poses: new Map(units.map((u, i) => [u.id, pose(bodies[i]!)])),
+      castEffects: [
+        {
+          z,
+          pose: pose(fx),
+          x: 1,
+          y: 2,
+          scale: 1,
+          offsetUnits: { x: 0, y: 0 },
+        },
+      ],
+    });
+    equal(puppetDraws(calls, fx).length, 1);
+    return names.filter(
+      (_, i) => drawIndex(calls, bodies[i]!) < drawIndex(calls, fx),
+    );
+  };
+  deepEqual(over(-10), ["far"]);
+  deepEqual(over(-1), ["far"]);
+  deepEqual(over(0), ["far", "own"]);
+  deepEqual(over(1), ["far", "own"]);
+  deepEqual(over(ROW_Z), ["far", "own", "near"]);
+  deepEqual(over(OVER_UNITS), [...names]);
+});
+
 test("draw: an aimed launch effect is turned to face past its target, its emitting point on the launch point", () => {
   const { draw } = setup();
   const flame = image("flame");
@@ -1539,7 +1574,7 @@ test("draw: an aimed launch effect is turned to face past its target, its emitti
   const calls = draw({
     castEffects: [
       {
-        layer: "front",
+        z: OVER_UNITS,
         pose: pose(flame),
         x: 1,
         y: 2,
@@ -1549,7 +1584,7 @@ test("draw: an aimed launch effect is turned to face past its target, its emitti
         aimOrigin: { x: 150, y: 10 },
       },
       {
-        layer: "front",
+        z: OVER_UNITS,
         pose: pose(plain),
         x: 1,
         y: 2,
@@ -1575,7 +1610,7 @@ test("draw: a hit's burst is turned along the blow, by the two tiles' centres, a
   const calls = draw({
     castEffects: [
       {
-        layer: "front",
+        z: 1,
         pose: pose(burst),
         x: 3,
         y: 1,
@@ -2044,7 +2079,7 @@ test("draw: a hand facing left is mirrored where it stands, resting, thrown or d
     handDrag: { pose: pose(dragged), x: 300, y: 570 },
     castEffects: [
       {
-        layer: "front",
+        z: 0,
         pose: pose(fx),
         x: 4,
         y: 4,
@@ -2065,7 +2100,7 @@ test("draw: a hand facing left is mirrored where it stands, resting, thrown or d
   nearAll(at(fx).scale, [0.9, 0.9]);
 });
 
-test("draw: an effect on a dock tile hangs from its slot's piece at the rack's size, behind or over the tiles by layer, unmirrored", () => {
+test("draw: an effect on a dock tile hangs from its slot's piece at the rack's size, behind or over the tiles by depth, unmirrored", () => {
   const { draw } = setup();
   const tile = image("tile");
   const backFx = image("dockBack");
@@ -2077,7 +2112,7 @@ test("draw: an effect on a dock tile hangs from its slot's piece at the rack's s
     handPoses: new Map([[0, pose(tile)]]),
     castEffects: [
       {
-        layer: "back",
+        z: -1,
         pose: pose(backFx),
         x: 4,
         y: 4,
@@ -2087,7 +2122,7 @@ test("draw: an effect on a dock tile hangs from its slot's piece at the rack's s
         dock: { slot: 0, art: { x: 10, y: 20 } },
       },
       {
-        layer: "front",
+        z: OVER_UNITS,
         pose: pose(frontFx),
         x: 4,
         y: 4,
@@ -2816,7 +2851,7 @@ test("draw: every layer is painted in order, from the board up to the top button
     handPoses: new Map([[0, pose(layers.handTile)]]),
     castEffects: [
       {
-        layer: "front",
+        z: OVER_UNITS,
         pose: pose(layers.frontFx),
         x: 3,
         y: 3,
@@ -2824,7 +2859,7 @@ test("draw: every layer is painted in order, from the board up to the top button
         offsetUnits: { x: 0, y: 0 },
       },
       {
-        layer: "back",
+        z: -1,
         pose: pose(layers.backFx),
         x: 3,
         y: 3,

@@ -75,7 +75,7 @@ import {
 } from "./deploy-targets.js";
 import { updateTileGlow } from "./tile-glow.js";
 import type { TileGlowFade } from "./tile-glow.js";
-import { TILE_RACK_SLOT_COUNT } from "./render.js";
+import { OVER_UNITS, ROW_Z, TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
   ApWheelDraw,
   ApWheelEffectDraw,
@@ -459,7 +459,8 @@ interface ActiveCastEffect {
   y: number;
   /** May be in the future - a scheduled effect isn't drawn until then. */
   startMs: number;
-  layer: "back" | "front";
+  /** See CastEffectDraw.z. */
+  z: number;
   /** The clip it plays, once: its Play, but for a slash between hits (see #spawnSlashes). */
   clip: AnimName;
   /** See CastEffectDraw.scale. */
@@ -4150,7 +4151,7 @@ export class GameController {
         playDur > 0 ? elapsed : idleDur > 0 ? elapsed % idleDur : 0;
       if (clip === "Play") this.#triggerCastEffectTags(effect, localT);
       castEffects.push({
-        layer: effect.layer,
+        z: effect.z,
         pose: poseAt(effect.puppet, clip, localT),
         x: effect.x,
         y: effect.y,
@@ -4366,7 +4367,7 @@ export class GameController {
           p.impactTile.x,
           p.impactTile.y,
           0,
-          "front",
+          OVER_UNITS,
           false,
           1,
           { offsetUnits: IMPACT_EFFECT_AT },
@@ -6460,7 +6461,7 @@ export class GameController {
         at.x,
         at.y,
         0,
-        "front",
+        0,
         false,
         1,
         {
@@ -6508,7 +6509,7 @@ export class GameController {
         effect.x,
         effect.y,
         0,
-        effect.layer,
+        effect.z,
         false,
         effect.scale,
         {
@@ -7286,19 +7287,12 @@ export class GameController {
           x,
           y,
           0,
-          "front",
+          ROW_Z,
           true,
         );
       }
       if (cost === 0) {
-        void this.#loadAndPushCastEffect(
-          AP_SPAWN_EFFECT,
-          x,
-          y,
-          0,
-          "front",
-          true,
-        );
+        void this.#loadAndPushCastEffect(AP_SPAWN_EFFECT, x, y, 0, ROW_Z, true);
       }
       const sound = this.#unitSounds.get(typeName)?.deploySound;
       if (sound) playSound(sound);
@@ -7403,7 +7397,7 @@ export class GameController {
         target.x,
         target.y,
         0,
-        "front",
+        0,
         true,
       );
     }
@@ -7572,7 +7566,14 @@ export class GameController {
       // At the tile's centre, the spot the spawner asks the board for (its
       // vtable 0x38, the unit position call), with its art hung its own
       // CornerOffset back from it: 75 units below for Typhoon01.
-      void this.#loadAndPushCastEffect(TYPHOON_EFFECT, x, 0, 0, "front", true);
+      void this.#loadAndPushCastEffect(
+        TYPHOON_EFFECT,
+        x,
+        0,
+        0,
+        OVER_UNITS,
+        true,
+      );
     }
     this.#actionEndsMs = this.#animMs + CAST_ACTION_SECONDS * 1000;
     this.#sendTrains(
@@ -7623,38 +7624,31 @@ export class GameController {
       art: artOffset(puppet, anchor, teamFacing(this.#me)),
     };
     const splash = { dock, offsetUnits: reviveSplashPoint(puppet, anchor) };
-    for (const [entity, layer] of [
-      [REVIVE_BACK_ENTITY, "back"],
-      [REVIVE_FRONT_ENTITY, "front"],
+    for (const [entity, z] of [
+      [REVIVE_BACK_ENTITY, -1],
+      [REVIVE_FRONT_ENTITY, 1],
     ] as const) {
       void this.#loadAndPushCastEffect(
         this.#puppetPaths.get(entity) ?? null,
         0,
         0,
         0,
-        layer,
+        z,
         true,
         1,
         splash,
       );
     }
-    void this.#loadAndPushCastEffect(
-      AP_SPAWN_EFFECT,
-      0,
-      0,
-      0,
-      "front",
-      true,
-      1,
-      { dock },
-    );
+    void this.#loadAndPushCastEffect(AP_SPAWN_EFFECT, 0, 0, 0, ROW_Z, true, 1, {
+      dock,
+    });
   }
 
   /**
    * Loads (and caches, keyed by path) `deployEffectPath`'s puppet the first
    * time any power/projectile needs it, then adds a one-shot VFX entry at
    * board tile (x, y) for render() to sample and pass to render.ts - see
-   * #castEffects. No-op if there's no path or the puppet fails to load
+   * #castEffects. `z` is its depth among the units (see CastEffectDraw.z). No-op if there's no path or the puppet fails to load
    * (logged, not crashed, same as every other optional art load here).
    *
    * The entry is added a microtask after the call, even for a puppet that's
@@ -7672,7 +7666,7 @@ export class GameController {
     x: number,
     y: number,
     delaySeconds = 0,
-    layer: "back" | "front" = "front",
+    z = 0,
     direct = false,
     scale = 1,
     placement: EffectPlacement = {},
@@ -7692,7 +7686,7 @@ export class GameController {
         x,
         y,
         startMs,
-        layer,
+        z,
         // One it doesn't have leaves it on its Play.
         clip: clipDuration(puppet, clip) > 0 ? clip : "Play",
         scale,
@@ -7752,7 +7746,7 @@ export class GameController {
       x,
       y,
       0,
-      "front",
+      OVER_UNITS,
       false,
       1,
       { facing },
@@ -8082,7 +8076,7 @@ export class GameController {
           tile.x,
           tile.y,
           0,
-          "front",
+          ROW_Z,
           true,
           1,
           {
@@ -8177,7 +8171,7 @@ export class GameController {
       x,
       y,
       delaySeconds,
-      "front",
+      1,
       true,
     );
     this.#scheduledSounds.push({ filename: STOMP_SOUND, atMs });
@@ -8387,7 +8381,7 @@ export class GameController {
           attacker.x,
           attacker.y,
           tag.time,
-          "front",
+          0,
           false,
           1,
           {
@@ -8615,7 +8609,7 @@ export class GameController {
           defender.x,
           defender.y,
           delay,
-          "front",
+          ROW_Z,
           true,
         );
       }
@@ -8642,7 +8636,7 @@ export class GameController {
         struck[i].x,
         struck[i].y,
         scheduleOf(hit.unitId).delay,
-        "front",
+        OVER_UNITS,
         true,
       );
     });
@@ -8754,7 +8748,7 @@ export class GameController {
         attacker.x,
         attacker.y,
         time,
-        "front",
+        0,
         true,
         1,
         { facing: this.#currentFacing(attacker) === 1 ? -1 : 1 },
@@ -8768,9 +8762,8 @@ export class GameController {
    * shots hit it (FUN_004345b0, called at 0x42efea for each record but the
    * attacker's own): over the tile it stood on as the swing began, which
    * it doesn't leave with a unit knocked off it. See hit-reaction.ts's
-   * impactEffectFor for which one. The original puts one below 0 in
-   * `offsetZ` (the witch's -10) a little behind the unit; here that's
-   * behind every unit.
+   * impactEffectFor for which one. Its `offsetZ` is how far in front of the
+   * unit it is (0x434748), behind it for the witch's -10.
    */
   #spawnImpacts(
     attackerType: string,
@@ -8789,7 +8782,7 @@ export class GameController {
         at.x,
         at.y,
         Math.max(0, delay + effect.timeOffset),
-        effect.offsetZ < 0 ? "back" : "front",
+        effect.offsetZ,
         false,
         1,
         {
@@ -9073,7 +9066,7 @@ export class GameController {
         healer.x,
         healer.y,
         tag.time,
-        "front",
+        0,
         false,
         1,
         {
@@ -9106,7 +9099,7 @@ export class GameController {
         unit.x,
         unit.y,
         impactDelay,
-        "back",
+        -1,
         true,
         1,
         at,
@@ -9116,7 +9109,7 @@ export class GameController {
         unit.x,
         unit.y,
         impactDelay,
-        "front",
+        1,
         true,
         1,
         at,
@@ -9274,7 +9267,7 @@ export class GameController {
         attacker.x,
         attacker.y,
         windupDelay,
-        "front",
+        OVER_UNITS,
         true,
         1,
         {
@@ -9960,7 +9953,7 @@ export class GameController {
           dead.x,
           dead.y,
           delayOf(id),
-          "front",
+          ROW_Z,
           true,
         );
         // Its debuff burns out as it breaks (FUN_00432490 at 0x4329b5).
