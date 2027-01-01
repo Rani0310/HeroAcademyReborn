@@ -470,6 +470,46 @@ test("computeAttackTargets: shoots past an ally in the way (challenge082, Cluste
   equal(ids[0], voidmonk.id);
 });
 
+test("computeAttackTargets: a bamboo is attackable by its own side as well as the other, by reach and line of sight like an enemy", () => {
+  const bamboo = (x: number, y: number) =>
+    createUnit("bamboo", unitStats({ attackableByAll: true }), 0, x, y);
+  const mine = createUnit("m", unitStats({ maxRange: 3 }), 0, 0, 0);
+  const theirs = createUnit("t", unitStats({ maxRange: 3 }), 1, 4, 0);
+  const near = bamboo(2, 0);
+  const ally = createUnit("a", unitStats(), 0, 1, 0);
+  const far = bamboo(0, 4);
+  const state = gameState([mine, theirs, near, ally, far]);
+  const ids = (unit: typeof mine) =>
+    computeAttackTargets(state, unit).map((t) => t.id);
+  deepEqual(ids(mine), [near.id], "not the plain ally, nor one out of reach");
+  // Its own side's bamboo is no cover against the other side's shot at it,
+  // but hides the ally behind it.
+  deepEqual(ids(theirs), [near.id]);
+
+  // An enemy in the way hides it from its own side too.
+  const wall = createUnit("w", unitStats(), 1, 1, 0);
+  const walled = gameState([mine, near, wall]);
+  deepEqual(
+    computeAttackTargets(walled, mine).map((t) => t.id),
+    [wall.id],
+  );
+});
+
+test("hasLineOfSight: a bamboo blocks the other side's shots, not its own side's", () => {
+  const mine = createUnit("m", unitStats(), 0, 0, 0);
+  const theirs = createUnit("t", unitStats(), 1, 4, 0);
+  const bamboo = createUnit(
+    "bamboo",
+    unitStats({ attackableByAll: true }),
+    0,
+    2,
+    0,
+  );
+  const state = gameState([mine, theirs, bamboo]);
+  equal(hasLineOfSight(state, mine, theirs), true);
+  equal(hasLineOfSight(state, theirs, mine), false);
+});
+
 /** The TF2 spy: `untargettableAtRangeIfAlive`, his cloak. */
 const spy = (x: number, y: number) =>
   createUnit("spy", unitStats({ untargettableAtRangeIfAlive: true }), 1, x, y);

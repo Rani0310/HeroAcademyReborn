@@ -1,6 +1,7 @@
 import type { GridPos, BuffSpec, ChainSpec, BonusRange } from "./types.js";
 import type { GameState, Unit, ActiveBuff } from "./state.js";
 import {
+  attackableBy,
   inBounds,
   unitAt,
   roundToFive,
@@ -273,7 +274,8 @@ export interface Respawn {
  * the hit, before Defense, to `max(0, min(hit, HP - 100))` for a unit on
  * the caster's team (FUN_0042bb40 at 0x42c58d-0x42c5b3) - so a friendly-
  * fire blast never knocks out its own side, and leaves a unit on 100 HP or
- * less untouched. Only the train hazard's cast reaches its own side.
+ * less untouched. Only the train hazard's cast reaches its whole own side;
+ * any cast reaches its own `<AttackableByAll/>` units (the bamboo).
  */
 export const CAST_ALLY_HP_FLOOR = 100;
 
@@ -436,14 +438,14 @@ function withinBlast(
  * The AoE-splash neighbours of `target` (not `target` itself): every live
  * unit within `aoeRadius`, a full square by default - diagonals included,
  * so radius 1 is the whole 3x3 - or a Manhattan diamond when
- * `aoeUsesGridDistance` is set (voidmonk). See re/README.md's
- * FUN_00453320. The attacker is never included; allies only with
- * `aoeFriendlyFire`. The original's AoE builder FUN_00445cd0 also spreads
- * no blast from a target right next to an `aoeOnlyAtRange` attacker, nor
- * from a living one for a `corpseExplosion`, nor from a body for anything
- * else (0x445de7-0x445e24) - only a corpse explosion blows up a body - and
- * swaps the enemies an `aoeReplaceWithBlockers` attacker can't see for
- * their blockers.
+ * `aoeUsesGridDistance` is set (voidmonk). See re/README.md's FUN_00453320.
+ * The attacker is never included; allies only with `aoeFriendlyFire`, or
+ * when they're attackableBy their own side. The original's AoE builder
+ * FUN_00445cd0 also spreads no blast from a target right next to an
+ * `aoeOnlyAtRange` attacker, nor from a living one for a `corpseExplosion`,
+ * nor from a body for anything else (0x445de7-0x445e24) - only a corpse
+ * explosion blows up a body - and swaps the enemies an
+ * `aoeReplaceWithBlockers` attacker can't see for their blockers.
  */
 function blastNeighbours(
   state: GameState,
@@ -460,7 +462,8 @@ function blastNeighbours(
   const caught = state.units.filter((u) => {
     if (u.knockedOut || u.id === attacker.id || u.id === target.id)
       return false;
-    if (u.player === attacker.player && !spec.aoeFriendlyFire) return false;
+    if (!attackableBy(u, attacker.player) && !spec.aoeFriendlyFire)
+      return false;
     return withinRadius(
       u,
       centre,
@@ -498,7 +501,8 @@ function blastNeighbours(
  * past its target, as `piercesPast` is on for every attack: the
  * AttackInfo constructor sets `+0x25` (0x48dc23), and the attribute can
  * only set it again. The board walks the line (FUN_00453500), and the
- * resolver keeps the standing enemies on it (FUN_0044e840, 0x4465ce).
+ * resolver keeps the standing units on it that its side can hit
+ * (attackableBy; FUN_0044e840 at 0x446974).
  * Each takes `pierceMultiplier` (0x446b45) times the share for its
  * distance from the target, aoeDamageConservation to the power of that
  * many squares (FUN_0044e760). They come in board order, lowest square
@@ -522,7 +526,8 @@ function pierceLine(
   const out: TargetShare[] = [];
   for (let step = 1; step <= reach; step++) {
     const unit = unitAt(state, attacker.x + dx * step, attacker.y + dy * step);
-    if (!unit || unit === target || unit.player === attacker.player) continue;
+    if (!unit || unit === target || !attackableBy(unit, attacker.player))
+      continue;
     const squares = Math.max(
       Math.abs(unit.x - target.x),
       Math.abs(unit.y - target.y),
@@ -585,13 +590,30 @@ function betterHop(a: ChainHop, b: ChainHop): boolean {
 }
 
 /**
+ * Whether `player`'s attack chain can hop from `from` to `unit`, by the
+ * sides they're on - the original's comparator FUN_0044f0e0
+ * (0x44f15a-0x44f1a0). They're on the same side, or one is
+ * `<AttackableByAll/>` (the bamboo) and the other is a unit `player` can
+ * hit. So a chain off an enemy takes in the caster's own bamboo beside it,
+ * and one off the caster's own bamboo takes in everybody: an ally or the
+ * caster uses up a hop there, and attackTargets spares them the damage.
+ */
+function chainsOnto(from: Unit, unit: Unit, player: number): boolean {
+  return (
+    from.player === unit.player ||
+    (from.stats.attackableByAll && attackableBy(unit, player)) ||
+    (unit.stats.attackableByAll && attackableBy(from, player))
+  );
+}
+
+/**
  * The chain arc after the primary target, as the original builds it
  * (FUN_0044eb30 and its next-hop comparator FUN_0044f0e0 - see
  * re/findings/steam_chain_gather.c). Each hop goes from the unit last struck
  * to a not-yet-struck unit within `chain.radius` of it - a full square, or
  * a Manhattan diamond with `aoeUsesGridDistance`:
- * - for an attack (the wizard's lightning), a standing enemy of the
- *   caster's;
+ * - for an attack (the wizard's lightning), a standing unit chainsOnto
+ *   lets it on to: an enemy of the caster's, or the bamboo;
  * - for a heal (the shaman's), an ally `canHeal` says the heal could reach
  *   (FUN_004450d0, the healer's own targeting check, range aside): a
  *   knocked-out one too, for a healer that can revive, and the chain goes
@@ -634,12 +656,15 @@ export function chainArc(
 
   const reach = (from: Unit, jumpsLeft: number): void => {
     if (jumpsLeft < 1) return;
+    // From one of the caster's own units the comparator looks for units to
+    // heal (0x44f152), and an attack heals nobody.
+    if (!canHeal && !attackableBy(from, attacker.player)) return;
     const hops: ChainHop[] = [];
     for (const unit of state.units) {
       if (links.includes(unit)) continue;
       if (canHeal) {
         if (unit.player !== attacker.player || !canHeal(unit)) continue;
-      } else if (unit.knockedOut || unit.player === attacker.player) {
+      } else if (unit.knockedOut || !chainsOnto(from, unit, attacker.player)) {
         continue;
       }
       if (!withinRadius(unit, from, chain.radius, useGrid)) continue;
@@ -694,7 +719,13 @@ function attackTargets(
   } else if (spec.pierceMultiplier > 0) {
     shares.push(...pierceLine(state, attacker, target));
   } else if (spec.chain && !spec.chain.healOnly) {
-    shares.push(...chainArc(state, attacker, target, spec.chain));
+    // The resolver spares a link its side can't hit (FUN_0044e840 at
+    // 0x446974), after the falloff has counted its place (0x44756b).
+    shares.push(
+      ...chainArc(state, attacker, target, spec.chain).filter(({ unit }) =>
+        attackableBy(unit, attacker.player),
+      ),
+    );
   }
   return shares;
 }
@@ -1718,9 +1749,10 @@ function sweepAside(
  * the Pulverizer leaves it at 1, the full hit). The caster's own units are
  * spared, as the action executor's CastPower case (FUN_0042bb40 case 8,
  * re/findings/steam_ally_ability_big_0042bb40.c) skips any unit on the
- * power's own team unless its AttackInfo has AOEFriendlyFire (`+0x54`).
- * Not ported: it also hits an `<AttackableByAll/>` unit (the bamboo) on
- * the caster's side, a flag the rules don't model yet. With
+ * power's own team unless its AttackInfo has AOEFriendlyFire (`+0x54`) or
+ * the unit is `<AttackableByAll/>` (the bamboo, 0x42c42c). A hit on one of
+ * the caster's own is held to leave it CAST_ALLY_HP_FLOOR either way
+ * (0x42c58d), so no cast knocks out its own side's bamboo. With
  * `cast.transferToAllies` the caster's side then shares out what the blast
  * took - see transferToAllies.
  *
@@ -1759,7 +1791,7 @@ export function resolveAreaCast(
   }
   const blast = state.units.filter(
     (u) =>
-      (u.player !== cast.casterPlayer || cast.aoeFriendlyFire) &&
+      (attackableBy(u, cast.casterPlayer) || cast.aoeFriendlyFire) &&
       withinBlast(u, impact, radius, box, cast.aoeUsesGridDistance),
   );
   const conservation = cast.aoeDamageConservation ?? 1;

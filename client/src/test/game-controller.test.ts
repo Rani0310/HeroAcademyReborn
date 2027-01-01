@@ -102,6 +102,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     keepsPlayerInGame: true,
     notSelectable: false,
     selectableOnlyOnTileRack: false,
+    attackableByAll: false,
     notKnockbackable: false,
     notHealable: false,
     autoKnockback: false,
@@ -417,8 +418,16 @@ const DATABASE = new Map<string, UnitStats>([
       notSelectable: true,
     }),
   ],
-  // The bamboo: a touch picks it up in the rack, never on the board.
-  ["bamboo", stats({ name: "bamboo", selectableOnlyOnTileRack: true })],
+  // The bamboo: a touch picks it up in the rack, never on the board, and
+  // its own side can attack it.
+  [
+    "bamboo",
+    stats({
+      name: "bamboo",
+      selectableOnlyOnTileRack: true,
+      attackableByAll: true,
+    }),
+  ],
   // The Barbed Crystal: one charge, which its throw costs.
   [
     "barbed",
@@ -2799,6 +2808,26 @@ test("clicking your own unit selects it, with the tiles it can walk to and the e
   equal(shown.selectedUnit, unit("knight"));
   deepEqual(keys(shown.moveRange), keys(game.moveRange));
   deepEqual(shown.attackTargets, [unit("orc")]);
+});
+
+test("clicking your own bamboo with a unit selected attacks it, where any other of yours is selected", async () => {
+  const { game, frames, unit } = await board([
+    placed("knight", 2, 2),
+    placed("bamboo", 3, 2),
+    placed("archer", 2, 3),
+    placed("orc", 8, 4, 1),
+  ]);
+  game.handleTileClick(2, 2);
+  deepEqual(game.attackTargets, [unit("bamboo")]);
+  deepEqual(frames.at(-1)!.attackTargets, [unit("bamboo")]);
+  game.handleTileClick(3, 2);
+  ok(unit("bamboo").hp < unit("bamboo").maxHp);
+  equal(game.game.ap, 4);
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(game.selectedUnit, unit("archer"));
+  equal(unit("archer").hp, unit("archer").maxHp);
 });
 
 test("clicking an enemy or an empty tile with nothing selected selects nothing", async () => {
