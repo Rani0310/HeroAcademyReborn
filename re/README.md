@@ -448,7 +448,12 @@ binding heal, revive, leech, spells and max-HP changes. It does
 clamps the result to `[0, maxHP]`. Its setter `FUN_00449180` rounds the new
 HP to 5 again. A puzzle's `healthFraction` start (`FUN_00477630`) is
 `trunc(maxHP * fraction)` rounded the same way, and knocks the unit out at 0. Leech (`0044768f`) is `trunc(sum of HP actually removed * leechPercentage *
-FUN_0044e260)`. That last factor is TeamBonus, 1.0 for everything shipped.
+FUN_0044e260)`. That last factor is TeamBonus: the type's own (`+0x158`, 1.0
+for every shipped unit) run through each item the unit carries on effect
+target 7, never truncated. The Soulstone (`runicThreading`) multiplies it by
+2, its "Doubles life leech effect". The leech is its only caller
+(`0x44768a`). Ported 2027-01-01 (`rules/src/buffs.ts` `teamBonus()`); this
+section used to say nothing shipped changed it, which was wrong.
 Crystals (`+0x199 & 4`) and `<Inanimate/>` targets (`+0x19e & 8`) don't
 count toward the sum (`0x447353`-`0x447371`; iOS `0x110a06`-`0x110a5e`, the
 same two flags at `+0xa9` and `+0xae`), so an attack on a crystal leeches
@@ -2358,9 +2363,8 @@ HP, heal), `rules/src/buffs.ts` `effectiveStat()` (Power), and the client:
 `#attack` (Consume clip, stomp visuals, the tier swap after the clip and
 the Ability that follows), `#puppetLevel` (the tier), `deploy-targets.ts` `unitDeployTiles()` and `#deploy` (Birth and
 WraithSpawn01). Not ported: the
-possible 0.2s Death delay on a deploy stomp (the remake stomps at once), the
-plain `Deploy` clip for every other unit, and leech's `FUN_0044e260`
-multiplier.
+possible 0.2s Death delay on a deploy stomp (the remake stomps at once), and
+the plain `Deploy` clip for every other unit.
 
 ### Soul Harvest (confirmed 2026-10-05)
 

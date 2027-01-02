@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <link
       rel="apple-touch-icon"
@@ -104,6 +104,17 @@
       input {
         -webkit-user-select: text;
         user-select: text;
+      }
+
+      /* Touches can scroll a list but never zoom the page, by a double tap
+         or a pinch: a zoomed-in screen is hard to get back out of. This
+         holds for everything inside too, as an element only gets the
+         gestures its ancestors allow. The viewport tag above asks for the
+         same, but Safari ignores it for these gestures; what it does heed
+         there is the maximum scale, which keeps it from zooming in on the
+         text box as a player starts to type. */
+      html {
+        touch-action: pan-x pan-y;
       }
 
       /* The flat surround behind the screen, wherever the window isn't 4:3. */

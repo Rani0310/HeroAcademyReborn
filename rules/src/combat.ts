@@ -24,6 +24,7 @@ import {
   buffsFrom,
   crystalDamageBonus,
   unmodifiedPower,
+  teamBonus,
 } from "./buffs.js";
 import { stompAt, bloodrageFor, apForStomp } from "./stomp.js";
 import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
@@ -1529,8 +1530,11 @@ export function resolveAttack(
     // (FUN_00450d40, called at 004476c9): its max HP grows and the heal
     // takes the same amount on top.
     gained = soulsGained(attacker, aimedAtBody.length);
-    // Off the HP the hits actually took, truncated (0044768f).
-    net += Math.trunc(leechable * spec.leechPct) + gained * SOUL_LEECH_MAX_HP;
+    // Off the HP the hits actually took, doubled by a Soulstone, truncated
+    // once at the end (0x44768a-0x44769a).
+    net +=
+      Math.trunc(leechable * spec.leechPct * teamBonus(attacker)) +
+      gained * SOUL_LEECH_MAX_HP;
   }
   if (net > 0) {
     // Then onto a multiple of 5 like any HP change, up to the max HP the

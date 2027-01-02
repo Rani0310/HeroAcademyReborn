@@ -227,6 +227,15 @@ export function gameState(
   };
 }
 
+/** The Dark Elves' Soulstone, `runicThreading`: max HP x1.1, and leech x2. */
+export const soulstoneSpec = buffSpec({
+  name: "runicThreading",
+  effects: [
+    { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 1.1 },
+    { kind: "modifyStat", stat: "teamBonus", mode: "multiply", value: 2 },
+  ],
+});
+
 /** The TF2 sniper's crouch, `tf2a-snipeBuff`. */
 export const snipeBuff = buffSpec({
   name: "tf2a-snipeBuff",

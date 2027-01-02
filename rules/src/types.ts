@@ -12,13 +12,19 @@ export type StatKey = "power" | "defense" | "resist";
  * how far it moves (`target="MoveRange"`, effect target 16 - the
  * sandvich's +2; see queries.ts effectiveMoveRange), or how much of a
  * hit it sends back (`target="Spikes"`, effect target 11 - the spike
- * armor's 33; see queries.ts spikesFraction), and `unmodifiedPower` is
- * damage its attacks add on top of their Power (`target="UnmodifiedPower"`,
- * effect target 17 - the sniper's crouch's 250; see buffs.ts
- * unmodifiedPower).
+ * armor's 33; see queries.ts spikesFraction), or damage its attacks add on
+ * top of their Power (`target="UnmodifiedPower"`, effect target 17 - the
+ * sniper's crouch's 250; see buffs.ts unmodifiedPower), or how much its
+ * leech is multiplied by (`target="TeamBonus"`, effect target 7 - the
+ * Soulstone's ×2; see buffs.ts teamBonus).
  */
 export type BuffStatKey =
-  StatKey | "maxHitpoints" | "moveRange" | "spikes" | "unmodifiedPower";
+  | StatKey
+  | "maxHitpoints"
+  | "moveRange"
+  | "spikes"
+  | "unmodifiedPower"
+  | "teamBonus";
 
 /**
  * One line of a buff's effect. `modifyStat` bends a base stat (all `add`

@@ -8,6 +8,7 @@ import {
   consumeMoveBuffs,
   attachTurnEndBuffs,
   unmodifiedPower,
+  teamBonus,
   dropEndOfTurnBuffs,
   attachBuff,
   buffsFrom,
@@ -23,6 +24,7 @@ import {
   gameState,
   armorSpec,
   snipeBuff,
+  soulstoneSpec,
 } from "./fixtures.js";
 import type { BuffSpec, StatKey } from "../types.js";
 import type { Unit } from "../state.js";
@@ -514,6 +516,17 @@ test("unmodifiedPower: what a unit's buffs add to each hit, and none of it in it
   const sniper = withBuffs({ power: 100 }, [snipeBuff]);
   equal(unmodifiedPower(sniper), 250);
   equal(effectiveStat(gameState([sniper]), sniper, "power"), 100);
+});
+
+test("teamBonus: 1 bare, 2 with a Soulstone, and never truncated", () => {
+  equal(teamBonus(withBuffs({}, [])), 1);
+  equal(teamBonus(withBuffs({}, [armorSpec(), soulstoneSpec])), 2);
+  const half = buffSpec({
+    effects: [
+      { kind: "modifyStat", stat: "teamBonus", mode: "multiply", value: 1.5 },
+    ],
+  });
+  equal(teamBonus(withBuffs({}, [half])), 1.5);
 });
 
 test("attachTurnEndBuffs: every standing sniper of the player's crouches, once, and nobody else", () => {

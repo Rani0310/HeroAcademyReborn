@@ -213,6 +213,22 @@ export function unmodifiedPower(unit: Unit): number {
   return value;
 }
 
+/**
+ * What `unit`'s leech is multiplied by: 1, run through each buff's effects
+ * on TeamBonus - the Soulstone's ×2. The original's FUN_0044e260 starts
+ * from the type's own TeamBonus, which no shipped unit sets (1 by
+ * default), and unlike the other stat getters never truncates. The leech
+ * is its one caller (0x44768a); a wraith's +100 per body consumed goes on
+ * after it and isn't multiplied.
+ */
+export function teamBonus(unit: Unit): number {
+  let value = 1;
+  for (const { spec } of unit.buffs) {
+    value = applyStatEffects(value, spec, "teamBonus");
+  }
+  return value;
+}
+
 /** Total hits `unit`'s barrier buffs can absorb right now (0 = none). */
 export function barrierCharges(unit: Unit): number {
   let total = 0;
