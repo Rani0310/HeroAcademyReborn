@@ -339,6 +339,14 @@ export interface PreplacedUnit {
    * setup equips them in turn (FUN_00477630 at 0x477823-0x4778aa).
    */
   equip: string[];
+  /**
+   * Its `<debuff>` children, in order: buffs the other side put on it
+   * before the puzzle starts, where an `<equip>` is its own side's doing -
+   * the difference a Taoist's heal goes by. Ours, not the original's: only
+   * the sandbox-taoist test board uses it, since with no opponent playing,
+   * nothing else can debuff the player's own side.
+   */
+  debuffs: string[];
 }
 
 /**

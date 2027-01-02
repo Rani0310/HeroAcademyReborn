@@ -980,6 +980,7 @@ function parseBoard(boardEl: Element): GameBoard {
     equip: children(el, "equip")
       .map((equipEl) => text(equipEl))
       .filter((name) => name !== ""),
+    debuffs: children(el, "debuff").map((debuffEl) => text(debuffEl)),
   }));
 
   const premiumTilesEl =

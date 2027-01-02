@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Taoist test board - not a real puzzle. See sandbox.html ("Taoist
+     clears"). Long-press the AP wheel to reset the turn and try another.
+
+     His heal clears the debuffs the enemy put on an ally. Your Taoist on
+     the left (1,2) reaches all of these from where he stands. Squares are
+     (x,y), and y counts up from the bottom row:
+       - Monk (0,1), priestess's weaken: at full health, but still a
+         target, and the weaken goes. So do the next four's debuffs.
+       - Sword girl (1,0), Monk's debuff: 600/600 to 800/800.
+       - Poisoner (2,1), Poisoner's debuff.
+       - Knight (0,2), the dwarf annihilator's armor debuff.
+       - Shadow (0,3), jarate.
+       - Archer (1,4), hurt, with two debuffs and a sword and scroll of
+         her own: 300/600 to 700/800, both debuffs gone, sword and scroll
+         kept.
+       - Knocked-out Monk (2,3), Monk's debuff: revived at 100/1000, not
+         100/750.
+       - Taoist (3,2), weakened: if he revives that Monk, it's only at 50.
+         Heal him first and it's 100.
+       - Wizard (1,1), healthy with no debuff: can't be healed.
+     Then put a scroll from the dock on the Taoist. Clearing a debuff from
+     an ally at full health doesn't use it up. Healing the archer does.
+
+     His hit strips the buffs the enemy put on its own unit, before the
+     damage. Your Taoist on the right (6,2) reaches all of these from where
+     he stands:
+       - Knight (5,1), sword, shield and scroll: only the scroll goes. Hit
+         him with your Monk (5,0) first: the Monk's hit leaves the scroll
+         on, and the Taoist's then takes it but leaves the Monk's debuff.
+       - Gunner (7,1), dwarven brew: takes the full 200, not 100.
+       - Impaler (5,3), mana vial: her max HP drops from 850 to 800.
+       - Axe thrower (7,3), meat.
+       - Warrior (6,0), Bloodrage: calms down.
+       - Heavy (6,4), sandvich.
+       - Shadow (4,2), combo potion.
+       - Wizard (8,2), engineer's shield and a scroll: the first hit only
+         breaks the shield, the second takes the scroll.
+
+     <debuff> is ours, not the original's: a buff the other side put on,
+     where an <equip> is the unit's own side's. With no opponent playing,
+     nothing else can debuff your side. -->
+<puzzle>
+   <includeTeam>shaolin</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_Shaolin.pvr</Art>
+      <!-- Left: his heal -->
+      <preplace name="sh-taoist" x="1" y="2" player="0"/>
+      <preplace name="sh-monk" x="0" y="1" player="0">
+         <debuff>weakenBuff</debuff>
+      </preplace>
+      <preplace name="sh-sword" x="1" y="0" player="0">
+         <debuff>monkDebuff</debuff>
+      </preplace>
+      <preplace name="sh-poisoner" x="2" y="1" player="0">
+         <debuff>poisonerDebuff</debuff>
+      </preplace>
+      <preplace name="knight" x="0" y="2" player="0">
+         <debuff>physicalWeaknessDebuff</debuff>
+      </preplace>
+      <preplace name="sh-shadow" x="0" y="3" player="0">
+         <debuff>tf2-jarate</debuff>
+      </preplace>
+      <preplace name="archer" x="1" y="4" player="0" healthFraction="0.5">
+         <equip>weapon</equip>
+         <equip>scroll</equip>
+         <debuff>weakenBuff</debuff>
+         <debuff>monkDebuff</debuff>
+      </preplace>
+      <preplace name="sh-monk" x="2" y="3" player="0" healthFraction="0" knockedOut="true">
+         <debuff>monkDebuff</debuff>
+      </preplace>
+      <preplace name="wizard" x="1" y="1" player="0"/>
+      <preplace name="sh-taoist" x="3" y="2" player="0" healthFraction="0.5">
+         <debuff>weakenBuff</debuff>
+      </preplace>
+      <!-- Right: his hit -->
+      <preplace name="sh-taoist" x="6" y="2" player="0"/>
+      <preplace name="sh-monk" x="5" y="0" player="0"/>
+      <preplace name="knight" x="5" y="1" player="1">
+         <equip>weapon</equip>
+         <equip>armor</equip>
+         <equip>scroll</equip>
+      </preplace>
+      <preplace name="gunner" x="7" y="1" player="1">
+         <equip>beer</equip>
+      </preplace>
+      <preplace name="impaler" x="5" y="3" player="1">
+         <equip>manaVial</equip>
+      </preplace>
+      <preplace name="axethrower" x="7" y="3" player="1">
+         <equip>meat</equip>
+      </preplace>
+      <preplace name="warrior" x="6" y="0" player="1" enraged="true"/>
+      <preplace name="tf2a-heavy" x="6" y="4" player="1">
+         <equip>tf2-sandwich</equip>
+      </preplace>
+      <preplace name="wizard" x="8" y="2" player="1">
+         <equip>shield</equip>
+         <equip>scroll</equip>
+      </preplace>
+      <preplace name="sh-shadow" x="4" y="2" player="1">
+         <equip>comboPotion</equip>
+      </preplace>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="scroll">2</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

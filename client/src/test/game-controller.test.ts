@@ -1059,6 +1059,7 @@ const POWERUPS = new Map<string, PowerupInfo>([
   ],
   // Gear with database.xml's max HP effect, x1.1 (100 on a 1000 HP unit).
   ["resistHelm", maxHpGear("resistHelm", "helm")],
+  ["monkDebuff", item({ kind: "buff", buff: MONK_DEBUFF })],
   // And database.xml's spike armor sends a third of a hit back.
   [
     "spikePlate",
@@ -1405,6 +1406,7 @@ function placed(
     enraged: false,
     victoryHealthPool: false,
     equip: [],
+    debuffs: [],
     ...over,
   };
 }
@@ -4482,6 +4484,34 @@ test("a preplaced <equip> naming no item is skipped with a warning, and a power 
   ]);
   deepEqual(buffNames(unit("knight")), ["sword"]);
   ok(log.includes('(warning: no item entry for "ghostgear")'));
+});
+
+test("a preplaced <debuff> is the other side's doing, an <equip> its own side's, and both go on before the healthFraction", async () => {
+  const { unit, log } = await board([
+    placed("knight", 2, 2, 0, {
+      equip: ["scroll"],
+      debuffs: ["jarate", "ghostdebuff"],
+    }),
+    placed("orc", 6, 2, 1, { healthFraction: 0.5, debuffs: ["resistHelm"] }),
+  ]);
+  deepEqual(
+    unit("knight").buffs.map((b) => [b.spec.name, b.byEnemy]),
+    [
+      ["scroll", undefined],
+      ["jarate", true],
+    ],
+  );
+  deepEqual([unit("orc").hp, maxHpOf(unit("orc"))], [550, 1100]);
+  ok(log.includes('(warning: no item entry for "ghostdebuff")'));
+});
+
+test("a preplaced Monk's debuff brings the HP down to the lower max, and a healthFraction is a share of that", async () => {
+  const { unit } = await board([
+    placed("knight", 2, 2, 0, { debuffs: ["monkDebuff"] }),
+    placed("orc", 6, 2, 1, { healthFraction: 0.4, debuffs: ["monkDebuff"] }),
+  ]);
+  deepEqual([unit("knight").hp, maxHpOf(unit("knight"))], [750, 750]);
+  deepEqual([unit("orc").hp, maxHpOf(unit("orc"))], [300, 750]);
 });
 
 test("a unit already wearing a piece of gear isn't offered another the same", async () => {

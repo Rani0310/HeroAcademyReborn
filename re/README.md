@@ -1093,6 +1093,13 @@ source with its unit, so each buff the other side put on carries `byEnemy`.
 Not ported: the `Civ/Shaolin/Effects/Cleanse` effect both set off (before-flag
 bit 3, `FUN_00435280`), and the achievement count, `0x42`.
 
+Test board: `sandbox.html` → "Taoist clears" (`Puzzles/sandbox-taoist.xml`)
+has an ally for each debuff his heal clears and an enemy for each kind of
+buff his hit strips; its comment says what to expect of each. The allies'
+debuffs are `<debuff>` children of their `<preplace>`. That tag is ours, not
+the original's: an `<equip>` is its own side's doing, which a heal leaves
+on, and with no opponent playing, nothing else can debuff the player's side.
+
 ### When a hit's debuff goes on (read 2026-12-24, both builds 2026-12-25)
 
 For each AttachProto of the attack, the resolver (Steam `0x446f65`-`0x446fce`,

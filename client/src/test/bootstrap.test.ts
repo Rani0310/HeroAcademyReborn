@@ -592,6 +592,7 @@ test("a match: plays gameboards.xml's board, fielding its team, which is dealt i
         enraged: false,
         victoryHealthPool: true,
         equip: [],
+        debuffs: [],
       },
     ],
     includeTeams: [],

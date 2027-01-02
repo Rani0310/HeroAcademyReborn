@@ -2358,14 +2358,19 @@ export class GameController {
       // at 0x47787d, FUN_0044bef0 with 0). That's still at full health, so
       // a heal item heals nothing, a one-use one leaves nothing on it, and
       // a max-HP item tops it up to its new max (see equipGear).
-      for (const typeName of placement.equip) {
+      const equip = (typeName: string, byEnemy: boolean) => {
         const item = powerups.get(typeName);
         if (!item) {
           ui.log(`(warning: no item entry for "${typeName}")`);
         } else if (item.buff && !item.consumedOnUse) {
-          equipGear(unit, item.buff, unit.id);
+          equipGear(unit, item.buff, unit.id, byEnemy);
         }
-      }
+      };
+      for (const typeName of placement.equip) equip(typeName, false);
+      for (const typeName of placement.debuffs) equip(typeName, true);
+      // The Monk's debuff lowers max HP, and the hit that put it on would
+      // have brought the HP down to it.
+      unit.hp = Math.min(unit.hp, maxHpOf(unit));
       // Its healthFraction comes after (0x4778ac), against the max HP its
       // gear gave it. One that leaves it nothing makes it a body, still
       // wearing its gear. That's no knockout an onKO trigger sees - each

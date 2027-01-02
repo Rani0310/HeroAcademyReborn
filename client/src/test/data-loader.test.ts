@@ -1229,6 +1229,8 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
           <equip> weapon </equip>
           <equip></equip>
           <equip>resistHelm</equip>
+          <debuff>weakenBuff</debuff>
+          <debuff> monkDebuff </debuff>
         </preplace>
         <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true" enraged="true"/>
         <preplace name="Crystal" x="0" y="2" player="0" victoryHealthPool="true"/>
@@ -1274,6 +1276,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       victoryHealthPool: false,
       // In order, trimmed, the empty one left out.
       equip: ["armor", "weapon", "resistHelm"],
+      debuffs: ["weakenBuff", "monkDebuff"],
     },
     {
       name: "witch",
@@ -1285,6 +1288,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       enraged: true,
       victoryHealthPool: false,
       equip: [],
+      debuffs: [],
     },
     {
       name: "Crystal",
@@ -1296,6 +1300,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       enraged: false,
       victoryHealthPool: true,
       equip: [],
+      debuffs: [],
     },
   ]);
   // A SendTrain square's linkTarget comes along; no other square has one.
@@ -1394,6 +1399,7 @@ test("loadGameBoards: every <board> in the file's order, each read as a puzzle's
     enraged: false,
     victoryHealthPool: true,
     equip: [],
+    debuffs: [],
   };
   deepEqual(await loadGameBoards("gameboards.xml"), [
     {
