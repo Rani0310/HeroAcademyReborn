@@ -46,6 +46,13 @@ export interface ActiveBuff {
   spec: BuffSpec;
   /** id of the unit that applied it (its caster) - for "one per caster" rules and cleanup on the caster's death. */
   sourceUnitId: number;
+  /**
+   * Set when the other side put it there - the buff's own player in the
+   * original (`+0x2c`). The source alone can't say: it may have left the
+   * board since, and an item thrown at an enemy (the TF2 jarate) has none
+   * but the unit it's on. See buffs.ts buffsFrom.
+   */
+  byEnemy?: true;
 }
 
 /** A unit type's stats plus this instance's state (HP, position, buffs). */

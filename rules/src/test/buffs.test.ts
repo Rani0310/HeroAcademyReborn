@@ -10,6 +10,7 @@ import {
   unmodifiedPower,
   dropEndOfTurnBuffs,
   attachBuff,
+  buffsFrom,
   equipGear,
   crystalDamageBonus,
   assaultSquareCount,
@@ -540,4 +541,34 @@ test("attachTurnEndBuffs: every standing sniper of the player's crouches, once, 
     [1, 1, 0, 0, 0],
   );
   deepEqual(attachTurnEndBuffs(state, 0), [], "a second go adds none");
+});
+
+test("buffsFrom: a buff is the side's that put it there - its source's, or once that's gone whoever's it was - and gear is nobody's", () => {
+  const unit = createUnit("u", unitStats(), 0, 0, 0);
+  const friend = createUnit("f", unitStats(), 0, 1, 0);
+  const enemy = createUnit("e", unitStats(), 1, 2, 0);
+  const put = (name: string, source: number, byEnemy?: boolean) =>
+    attachBuff(unit, buffSpec({ name }), source, byEnemy);
+  put("scroll", unit.id);
+  put("shield", friend.id);
+  put("bloodrage", -1); // its body is long gone
+  put("weaken", enemy.id); // as a board saved before byEnemy has it
+  put("poison", 99, true); // its poisoner stomped since
+  put("jarate", unit.id, true); // thrown from the dock
+  attachBuff(unit, armorSpec({ gear: true }), unit.id);
+  const from = (player: number) =>
+    buffsFrom(gameState([unit, friend, enemy]), unit, player).map(
+      (b) => b.spec.name,
+    );
+  deepEqual(from(0), ["scroll", "shield", "bloodrage"]);
+  deepEqual(from(1), ["weaken", "poison", "jarate"]);
+});
+
+test("equipGear: an item thrown at an enemy is its thrower's", () => {
+  const unit = createUnit("u", unitStats(), 1, 0, 0);
+  equipGear(unit, buffSpec({ name: "jarate" }), unit.id, true);
+  deepEqual(
+    unit.buffs.map((b) => b.byEnemy),
+    [true],
+  );
 });

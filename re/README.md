@@ -1061,6 +1061,38 @@ less (`0x4aeb9e`). So the original's rack is empty there. The remake's
 loader turns 0 into 1 (`parseHand`); not fixed yet. It's the only count
 of 0 in the shipped data.
 
+### The Taoist clears buffs and debuffs (confirmed 2027-01-01)
+
+"Healer who can resurrect, clear debuffs from allies, and remove buffs from
+enemies." Both halves use `FUN_0044ca20(unit, player)`, which lists the
+buffs on a unit that `player`'s side put there:
+
+- Only kind 2, `<Type>buff</Type>` (`0x44cae2`). Gear never counts.
+- A buff is its source's side's (`+0x58`) while that unit is on the board,
+  knocked out or not. With no source there, it's its own player's (`+0x2c`,
+  `0x44cae8`-`0x44cb1a`): a weaken whose priestess has been stomped is still
+  the enemy's, and so is a jarate, thrown from the dock with no source.
+
+`FUN_0044c980(player)` takes them all off.
+
+**His hit** (`<AttackInfo ClearEnemyBuffs="">`, `+0xb0`, `0x48e597`): every
+buff from the target's own side goes (`0x4469ea`-`0x446a03`), before the
+damage is worked out, so a beer's Defense and Resist don't help. A unit with
+a shield up loses only the shield (`0x4469f9`).
+
+**His heal** (`<CanHeal CanCleanse="">`, `+0x198 & 8`, `0x48fd85`): every
+buff from the other side goes (`0x448138`-`0x44814f`), before the HP is
+restored (`0x448248`), so a unit with the Monk's debuff can be healed to its
+full max HP. A revive does it too. Having one is reason enough to be
+targeted at full health (`0x445214`-`0x445294` in `FUN_004450d0`). Such a
+heal restores nothing, so it spends none of the healer's own buffs.
+
+Ported in `buffs.ts` `buffsFrom`, `combat.ts` `resolveHits` and `heal.ts`
+`resolveHeal`. The remake credits a jarate to the unit it's on, and drops a
+source with its unit, so each buff the other side put on carries `byEnemy`.
+Not ported: the `Civ/Shaolin/Effects/Cleanse` effect both set off (before-flag
+bit 3, `FUN_00435280`), and the achievement count, `0x42`.
+
 ### When a hit's debuff goes on (read 2026-12-24, both builds 2026-12-25)
 
 For each AttachProto of the attack, the resolver (Steam `0x446f65`-`0x446fce`,
@@ -1413,7 +1445,7 @@ Ported in `combat.ts` `chainArc` (heal mode through a `canHeal` predicate,
 `healRank`) and `heal.ts` `resolveHeal` (the chain from any target, the
 trim, revives along it, `lastAmount` for the spend, the binding total). The
 client logs a chained revive. Not ported: `AttackableByAll` crossing over,
-cleanse as a reason to heal, and putting AttachHealProto on a revived unit.
+and putting AttachHealProto on a revived unit.
 
 Damage falls off by list position: the
 per-hop factor above raised to the target's index in the hit list (the
@@ -4646,9 +4678,8 @@ that keeps it). Your side starts enraged through `<preplace
 enraged="true">`. That attribute is ours, not the original's: with no
 opponent playing, nothing else can enrage the player's side.
 
-Not ported: the Taoist's ClearEnemyBuffs; a dying `DiesOnKnockOut` unit
-enraging its teammates, which never happens with shipped data; and TF2's
-`CorpseStompAP01`.
+Not ported: a dying `DiesOnKnockOut` unit enraging its teammates, which
+never happens with shipped data; and TF2's `CorpseStompAP01`.
 
 ### The TF2 engineer's upgrade (confirmed 2026-10-24)
 

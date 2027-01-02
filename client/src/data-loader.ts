@@ -269,6 +269,7 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     onePerCasterPerUnit: info ? hasChild(info, "OnePerCasterPerUnit") : false,
     onePerCaster: info ? hasChild(info, "OnePerCaster") : false,
     diesWithCaster: info ? hasChild(info, "DiesWithCaster") : false,
+    gear: childText(entityEl, "Type") === "gear",
     overrideEquippable: hasChild(entityEl, "OverrideEquippableFlag"),
   };
 }
@@ -397,6 +398,8 @@ function parseHealSpec(
     allowFullHealthLinkedTarget: healEl
       ? attrBool(healEl, "AllowFullHealthLinkedTarget", true)
       : true,
+    // Set by the attribute's mere presence (0x48fd7b): CanCleanse="".
+    canCleanse: healEl?.hasAttribute("CanCleanse") ?? false,
   };
 }
 
@@ -490,6 +493,8 @@ function parseAttackSpec(
     cutdownBonus: el ? attrInt(el, "cutdownBonus", 0) : 0,
     assaultBoost: el ? attrFloat(el, "assaultBoost", 1) : 1,
     aoeAttach: flag("AOEAttach"),
+    // Set by the attribute's mere presence (0x48e590): ClearEnemyBuffs="".
+    clearEnemyBuffs: el?.hasAttribute("ClearEnemyBuffs") ?? false,
     repeatedAttackBonus: el ? attrInt(el, "RepeatedAttackBonus", 0) : 0,
     backstabMultiplier: el ? attrFloat(el, "BackstabMultiplier", 0) : 0,
     // Set by the attribute's mere presence (0x48e439): execute="".

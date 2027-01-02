@@ -131,6 +131,11 @@ export interface BuffSpec {
    * Poisoner's and Priestess's can't (FUN_0044b7d0 at 0x44b818-0x44b82b).
    */
   overrideEquippable: boolean;
+  /**
+   * `<Type>gear</Type>` rather than `<Type>buff</Type>`: a Taoist takes no
+   * gear off (FUN_0044ca20 only lists kind 2, buffs, at 0x44cae2).
+   */
+  gear: boolean;
 }
 
 /**
@@ -245,6 +250,13 @@ export interface HealSpec {
    * again while there's no HP to restore it.
    */
   allowFullHealthLinkedTarget: boolean;
+  /**
+   * `<CanHeal CanCleanse="">` (`+0x198 & 0x8`, set by the attribute's
+   * presence, 0x48fd85; the Shaolin Taoist's): the heal takes off every
+   * buff the other side put on whoever it lands on, and having one is
+   * reason enough to be healed (see heal.ts).
+   */
+  canCleanse: boolean;
 }
 
 /**
@@ -440,6 +452,13 @@ export interface AttackSpec {
    * the one it's aimed at (the resolver's attach loop, 0x446f6c-0x446f7f).
    */
   aoeAttach: boolean;
+  /**
+   * `<AttackInfo ClearEnemyBuffs="">` (AttackInfo `+0xb0`, set by the
+   * attribute's presence, 0x48e597; the Shaolin Taoist's): a hit takes off
+   * every buff its unit has from its own side, before its damage is worked
+   * out - see combat.ts resolveHits.
+   */
+  clearEnemyBuffs: boolean;
   /**
    * Knocks out a Wounded unit outright (see queries.ts isWounded): "Can
    * instantly K.O. any Wounded (at or below 50% health) enemy unit. (25%

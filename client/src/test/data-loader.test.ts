@@ -63,6 +63,11 @@ const DB = `<database>
     <CanHeal AttachHealProto="ghostbuff"/>
   </entity>
 
+  <entity name="taoistlike">
+    <CanHeal CanCleanse=""/>
+    <AttackInfo ClearEnemyBuffs=""/>
+  </entity>
+
   <entity name="upgraderlike">
     <CanHeal AttachHealProto="bareGear"/>
   </entity>
@@ -314,6 +319,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    gear: true,
     overrideEquippable: false,
   });
   deepEqual(buffs.get("poison"), {
@@ -334,6 +340,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    gear: false,
     overrideEquippable: false,
   });
   // BuffInfo missing entirely
@@ -347,6 +354,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    gear: false,
     overrideEquippable: false,
   });
   // BuffInfo present, no ConsumeType
@@ -526,6 +534,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     attachOnHeal: [buffs.get("poison")],
     linkedFullHealthAttach: null,
     allowFullHealthLinkedTarget: true,
+    canCleanse: false,
   });
   deepEqual(knight.attack, {
     knockback: 1,
@@ -548,6 +557,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     cutdownBonus: 200,
     assaultBoost: 1.25,
     aoeAttach: true,
+    clearEnemyBuffs: false,
     execute: true, // the attribute's presence alone, value unread
     repeatedAttackBonus: 50,
     backstabMultiplier: 4,
@@ -590,7 +600,11 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     attachOnHeal: [],
     linkedFullHealthAttach: null,
     allowFullHealthLinkedTarget: true,
+    canCleanse: false,
   });
+  // The Taoist's two, each set by its attribute being there at all.
+  equal(db.get("taoistlike")!.heal!.canCleanse, true);
+  equal(db.get("taoistlike")!.attack.clearEnemyBuffs, true);
   // One naming gear - the TF2 engineer's tf2-gun - resolves to it.
   const gear = buffs.get("bareGear");
   ok(gear);
@@ -604,6 +618,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     attachOnHeal: [],
     linkedFullHealthAttach: null,
     allowFullHealthLinkedTarget: true,
+    canCleanse: false,
   });
 
   // The ninja's TeleportSwap; a bare <AllyAbility/> neither swaps nor
@@ -647,6 +662,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       onePerCasterPerUnit: false,
       onePerCaster: false,
       diesWithCaster: false,
+      gear: false,
       overrideEquippable: false,
     },
     range: 1,
@@ -730,6 +746,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     cutdownBonus: 0,
     assaultBoost: 1, // the AttackInfo constructor's
     aoeAttach: false,
+    clearEnemyBuffs: false,
     execute: false,
     repeatedAttackBonus: 0,
     backstabMultiplier: 0,
@@ -877,6 +894,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    gear: true,
     overrideEquippable: false,
   });
 

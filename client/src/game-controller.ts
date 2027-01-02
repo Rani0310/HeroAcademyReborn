@@ -1420,6 +1420,8 @@ export type SavedUnit = Omit<Unit, "stats" | "buffs"> & { buffs: SavedBuff[] };
 export interface SavedBuff {
   name: string;
   sourceUnitId: number;
+  /** See rules' ActiveBuff.byEnemy. */
+  byEnemy?: true;
 }
 
 /** A board square, [x, y]. */
@@ -5485,10 +5487,7 @@ export class GameController {
   #savedBoard(): SavedBoard {
     const saved = ({ stats: _stats, buffs, ...unit }: Unit): SavedUnit => ({
       ...unit,
-      buffs: buffs.map(({ spec, sourceUnitId }) => ({
-        name: spec.name,
-        sourceUnitId,
-      })),
+      buffs: buffs.map(({ spec, ...buff }) => ({ name: spec.name, ...buff })),
     });
     const docked = (units: Iterable<[number, Unit]>) =>
       [...units].map(([slot, unit]): [number, SavedUnit] => [
@@ -5528,9 +5527,9 @@ export class GameController {
     const unit = (saved: SavedUnit): Unit => ({
       ...saved,
       stats: this.#database.get(saved.typeName)!,
-      buffs: saved.buffs.map(({ name, sourceUnitId }) => ({
+      buffs: saved.buffs.map(({ name, ...buff }) => ({
         spec: this.#powerups.get(name)!.buff!,
-        sourceUnitId,
+        ...buff,
       })),
     });
     const docked = (side: number) =>
@@ -7319,7 +7318,9 @@ export class GameController {
     if (healed) applyHealResult(this.game, healed);
     const revived = healed?.hits.some((h) => h.revived) ?? false;
     if (info.buff && !info.consumedOnUse) {
-      equipGear(target, info.buff, target.id);
+      // An item thrown at an enemy (the TF2 jarate) is its thrower's.
+      const byEnemy = target.player !== this.game.activePlayer;
+      equipGear(target, info.buff, target.id, byEnemy);
     }
     if (info.deploySound) playSound(info.deploySound);
     if (!revived && info.equipAnim && isEquipAnimName(info.equipAnim)) {
@@ -8714,6 +8715,13 @@ export class GameController {
     const linked = result.link !== null;
     const attachedOnly =
       !linked && !hit.revived && hit.amount === 0 && result.attached.length > 0;
+    // A Taoist's heal on an ally at full health that only clears debuffs.
+    const clearedOnly =
+      !linked &&
+      !hit.revived &&
+      hit.amount === 0 &&
+      !attachedOnly &&
+      result.consumed.length > 0;
     const upgrade = attachedOnly
       ? this.#powerups.get(result.attached[0]!.spec.name)
       : undefined;
@@ -8727,11 +8735,13 @@ export class GameController {
               `${result.attached[0]!.spec.name}. AP: ${this.game.ap}`
             : attachedOnly
               ? `${healer.typeName} shields ${target.typeName}. AP: ${this.game.ap}`
-              : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
-                (result.bindingHeal > 0
-                  ? `, healing itself for ${result.bindingHeal}`
-                  : "") +
-                `. AP: ${this.game.ap}`,
+              : clearedOnly
+                ? `${healer.typeName} clears ${target.typeName}'s debuffs. AP: ${this.game.ap}`
+                : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
+                  (result.bindingHeal > 0
+                    ? `, healing itself for ${result.bindingHeal}`
+                    : "") +
+                  `. AP: ${this.game.ap}`,
     );
     for (const extra of result.hits.slice(1)) {
       const chained = this.game.units.find((u) => u.id === extra.unitId);

@@ -30,6 +30,7 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     onePerCaster: false,
     diesWithCaster: false,
     overrideEquippable: false,
+    gear: false,
     ...over,
   };
 }
@@ -60,6 +61,7 @@ export function healSpec(over: Partial<HealSpec> = {}): HealSpec {
     attachOnHeal: [],
     linkedFullHealthAttach: null,
     allowFullHealthLinkedTarget: true,
+    canCleanse: false,
     ...over,
   };
 }
@@ -168,6 +170,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       cutdownBonus: 0,
       assaultBoost: 1,
       aoeAttach: false,
+      clearEnemyBuffs: false,
       execute: false,
       repeatedAttackBonus: 0,
       backstabMultiplier: 0,

@@ -13,6 +13,7 @@ import {
 } from "../combat.js";
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
 import { cloneState, maxHpOf } from "../state.js";
+import { attachBuff } from "../buffs.js";
 import {
   createUnit,
   unitStats,
@@ -5962,4 +5963,129 @@ test("the sniper's crouch: a push that moves it unhurt ends it - a cast's or the
     [{ x: 4, y: 2 }],
   );
   deepEqual(pulled.consumed, [spent(drawn.id), crouchGone(drawn.id)]);
+});
+
+// --- ClearEnemyBuffs: the Taoist's hit -------------------------------------
+
+/** A Shaolin Taoist, whose hits clear buffs: magic, 200. */
+const taoist = (clearEnemyBuffs = true) =>
+  createUnit(
+    "taoist",
+    unitStats({
+      power: 200,
+      maxRange: 2,
+      damageType: "Magic",
+      attack: {
+        clearEnemyBuffs,
+        attachOnHit: [buffSpec({ name: "comboDebuff", consume: "endOfTurn" })],
+      },
+    }),
+    0,
+    2,
+    2,
+  );
+
+/** The dwarves' beer: Resist, spent by damage. */
+const beerBuff = buffSpec({
+  name: "beer",
+  consume: "onDamaged",
+  effects: [{ kind: "modifyStat", stat: "resist", mode: "add", value: 50 }],
+});
+
+test("ClearEnemyBuffs: a hit takes off every buff its unit has from its own side before its damage, and leaves its gear and our own debuffs", () => {
+  const helm = buffSpec({ name: "resistHelm", gear: true });
+  const scroll = buffSpec({ name: "scroll", consume: "onPowerAction" });
+  const weaken = buffSpec({ name: "weakenBuff", consume: "onPowerAction" });
+  const victim = () => {
+    const unit = createUnit("v", unitStats(), 1, 4, 2);
+    attachBuff(unit, helm, unit.id);
+    attachBuff(unit, beerBuff, unit.id);
+    attachBuff(unit, scroll, unit.id);
+    attachBuff(unit, weaken, 99, true);
+    return unit;
+  };
+
+  const cleared = victim();
+  const striker = taoist();
+  const state = gameState([striker, cleared]);
+  const result = resolveAttack(state, striker.id, cleared.id);
+  equal(result.hits[0].damage, 200, "the beer's Resist is gone already");
+  deepEqual(result.consumed, [
+    { unitId: cleared.id, buffName: "beer", sourceUnitId: cleared.id },
+    { unitId: cleared.id, buffName: "scroll", sourceUnitId: cleared.id },
+  ]);
+  deepEqual(
+    result.events
+      .filter((e) => e.type === "buffConsumed")
+      .map((e) => e.buffName),
+    ["beer", "scroll"],
+  );
+  equal(cleared.buffs.length, 4, "resolving changes nothing");
+  applyAttackResult(state, result);
+  deepEqual(
+    cleared.buffs.map((b) => b.spec.name),
+    ["resistHelm", "weakenBuff", "comboDebuff"],
+  );
+
+  // Anyone else's hit is halved by the beer, and only spends that.
+  const kept = victim();
+  const other = taoist(false);
+  const plain = gameState([other, kept]);
+  const hit = resolveAttack(plain, other.id, kept.id);
+  equal(hit.hits[0].damage, 100);
+  applyAttackResult(plain, hit);
+  deepEqual(
+    kept.buffs.map((b) => b.spec.name),
+    ["resistHelm", "scroll", "weakenBuff", "comboDebuff"],
+  );
+});
+
+test("ClearEnemyBuffs: a shield stops it - the hit spends the shield and everything else stays", () => {
+  const striker = taoist();
+  const victim = createUnit("v", unitStats(), 1, 4, 2);
+  attachBuff(victim, beerBuff, victim.id);
+  attachBuff(victim, engineerShield, 99);
+  const state = gameState([striker, victim]);
+  const result = resolveAttack(state, striker.id, victim.id);
+  ok(result.hits[0].blockedByBarrier);
+  applyAttackResult(state, result);
+  deepEqual(
+    victim.buffs.map((b) => b.spec.name),
+    ["beer"],
+  );
+});
+
+test("ClearEnemyBuffs: a unit whose max HP falls with its buff comes down to it with the hit", () => {
+  const striker = taoist();
+  const victim = createUnit("v", unitStats(), 1, 4, 2);
+  const vial = buffSpec({
+    name: "manaVial",
+    effects: [
+      { kind: "modifyStat", stat: "maxHitpoints", mode: "add", value: 300 },
+    ],
+  });
+  attachBuff(victim, vial, victim.id);
+  victim.hp = 1300;
+  const state = gameState([striker, victim]);
+  applyAttackResult(state, resolveAttack(state, striker.id, victim.id));
+  equal(maxHpOf(victim), 1000);
+  equal(victim.hp, 1000, "1300 - 200, but no more than its max");
+});
+
+test("an attack's debuff remembers the other side put it there; one on the striker's own side's bamboo doesn't", () => {
+  const striker = taoist();
+  const enemy = createUnit("e", unitStats(), 1, 4, 2);
+  const bamboo = createUnit(
+    "bamboo",
+    unitStats({ attackableByAll: true }),
+    0,
+    2,
+    4,
+  );
+  const state = gameState([striker, enemy, bamboo]);
+  applyAttackResult(state, resolveAttack(state, striker.id, enemy.id));
+  applyAttackResult(state, resolveAttack(state, striker.id, bamboo.id));
+  equal(enemy.buffs[0].byEnemy, true);
+  equal(bamboo.buffs.length, 1);
+  ok(!("byEnemy" in bamboo.buffs[0]));
 });

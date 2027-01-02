@@ -21,6 +21,7 @@ import {
   effectiveStat,
   barrierCharges,
   attachBuff,
+  buffsFrom,
   crystalDamageBonus,
   unmodifiedPower,
 } from "./buffs.js";
@@ -131,6 +132,8 @@ export interface BuffAttachment {
   unitId: number;
   spec: BuffSpec;
   sourceUnitId: number;
+  /** See ActiveBuff.byEnemy. */
+  byEnemy?: true;
 }
 
 /** A buff to drop from `unitId` (by name, first match) when applied. */
@@ -745,6 +748,8 @@ interface HitResolutionParams {
   attachTargetId?: number;
   /** An attack's AttackSpec.aoeAttach: `attachOnHit` goes on every unit it hits, its target or not (0x446f75-0x446f7f). */
   aoeAttach?: boolean;
+  /** An attack's AttackSpec.clearEnemyBuffs: each unit hit loses its own side's buffs first. Defaults to false. */
+  clearEnemyBuffs?: boolean;
   /** Credited as each attached buff's caster; defaults to the hit unit itself (a bare-tile area cast has no attacking unit to credit). */
   attachSourceId?: number;
   /** The flat damage a hit on a crystal gets on top, from the crystal squares (see crystalDamageBonus). Defaults to 0. */
@@ -856,6 +861,7 @@ function resolveHits(
     attachOnHit,
     attachTargetId,
     aoeAttach = false,
+    clearEnemyBuffs = false,
     attachSourceId,
     crystalBonus = 0,
     crystalBonusForAll = false,
@@ -877,7 +883,39 @@ function resolveHits(
   let spikesBack = 0;
   let backstab = false;
 
-  for (const { unit, damageFactor, incomingCap, link } of targets) {
+  for (const { unit: struck, damageFactor, incomingCap, link } of targets) {
+    // The shield it has up, if any (see below). Not one already gone with
+    // its caster, knocked out by a hit before this one.
+    const barrier =
+      barrierCharges(struck) > 0
+        ? struck.buffs.find(
+            (b) =>
+              b.spec.consume === "triggered" &&
+              b.spec.effects.some((e) => e.kind === "barrier") &&
+              !casterDown.some(
+                (r) =>
+                  r.unitId === struck.id &&
+                  r.buffName === b.spec.name &&
+                  r.sourceUnitId === b.sourceUnitId,
+              ),
+          )
+        : undefined;
+    // A Taoist's hit first takes off every buff its unit has from its own
+    // side, unless it has a shield up (FUN_004460d0 at 0x4469ea-0x446a03).
+    // All below then sees the unit without them: a beer's Defense is gone
+    // before the damage is worked out.
+    const cleared =
+      clearEnemyBuffs && !barrier
+        ? buffsFrom(state, struck, struck.player)
+        : [];
+    const unit =
+      cleared.length > 0
+        ? { ...struck, buffs: struck.buffs.filter((b) => !cleared.includes(b)) }
+        : struck;
+    for (const { spec, sourceUnitId } of cleared) {
+      consumed.push({ unitId: unit.id, buffName: spec.name, sourceUnitId });
+    }
+
     // The original multiplies every factor together (as a float32), scales
     // power by that, adds the hit's flat bonus, and truncates - one whole
     // number is what reaches mitigation (re/README.md "Damage formula").
@@ -928,23 +966,8 @@ function resolveHits(
     // unit's Defense/Resist takes all of too: the damage function doesn't
     // look at what's left before it spends the shield (0x448b9e-0x448bfe;
     // iOS 0x1145a6-0x1145f4), only at whether the hit had anything in it to start
-    // with (0x448ab1). Not one already gone with its caster, knocked out by
-    // a hit before this one.
+    // with (0x448ab1).
     let blockedByBarrier = false;
-    const barrier =
-      barrierCharges(unit) > 0
-        ? unit.buffs.find(
-            (b) =>
-              b.spec.consume === "triggered" &&
-              b.spec.effects.some((e) => e.kind === "barrier") &&
-              !casterDown.some(
-                (r) =>
-                  r.unitId === unit.id &&
-                  r.buffName === b.spec.name &&
-                  r.sourceUnitId === b.sourceUnitId,
-              ),
-          )
-        : undefined;
     if (incoming >= 1 && barrier) {
       damage = 0;
       blockedByBarrier = true;
@@ -973,7 +996,11 @@ function resolveHits(
     if (!unit.stats.victoryUnit && !unit.stats.inanimate) leechable += taken;
 
     // Its consume and attach events follow its damage event.
-    const buffEvents: GameEvent[] = [];
+    const buffEvents: GameEvent[] = cleared.map(({ spec }) => ({
+      type: "buffConsumed",
+      unitId: unit.id,
+      buffName: spec.name,
+    }));
     // Behind a barrier there are none (0x446f81). Without one they come
     // whatever the damage: a hit its unit's Defense/Resist takes all of
     // still puts its debuffs on - nothing between the damage function and
@@ -1068,7 +1095,13 @@ function resolveHits(
         // above comes first (FUN_0044cc70 at 0x44cd37), so it still happens.
         if (hpAfter <= 0) continue;
         if (unit.stats.notEquippable && !buffSpec.overrideEquippable) continue;
-        attachedHere.push({ unitId: unit.id, spec: buffSpec, sourceUnitId });
+        attachedHere.push({
+          unitId: unit.id,
+          spec: buffSpec,
+          sourceUnitId,
+          // Whoever's hitting, it's their turn.
+          ...(unit.player !== state.activePlayer && { byEnemy: true }),
+        });
         buffEvents.push({
           type: "buffAttached",
           unitId: unit.id,
@@ -1405,6 +1438,7 @@ export function resolveAttack(
       attachOnHit: spec.attachOnHit,
       attachTargetId: target.id,
       aoeAttach: spec.aoeAttach,
+      clearEnemyBuffs: spec.clearEnemyBuffs,
       attachSourceId: attacker.id,
       crystalBonus: crystalDamageBonus(view, attacker.player),
       cutdownBonus: spec.cutdownBonus,
@@ -2103,9 +2137,9 @@ function applyHits(
   }
 
   dropBuffs(state, result.consumed);
-  for (const { unitId, spec, sourceUnitId } of result.attached) {
+  for (const { unitId, spec, sourceUnitId, byEnemy } of result.attached) {
     const unit = state.units.find((u) => u.id === unitId);
-    if (unit) attachBuff(unit, spec, sourceUnitId);
+    if (unit) attachBuff(unit, spec, sourceUnitId, byEnemy);
   }
   return died;
 }

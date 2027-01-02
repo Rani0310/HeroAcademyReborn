@@ -1611,3 +1611,80 @@ test("resolveItemHeal: heals and revives up to the max HP the target's gear give
     1100,
   );
 });
+
+// --- CanCleanse: the Taoist's heal -----------------------------------------
+
+const weakenBuff = buffSpec({ name: "weakenBuff", consume: "onPowerAction" });
+/** The Shaolin Monk's: max HP x0.75. */
+const monkDebuff = buffSpec({
+  name: "monkDebuff",
+  effects: [
+    { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 0.75 },
+  ],
+});
+
+test("CanCleanse: an ally at full health with an enemy's debuff is worth healing, by a Taoist only, and loses it - not its own buffs or gear", () => {
+  const scroll = buffSpec({ name: "scroll", consume: "onPowerAction" });
+  const scene = (canCleanse: boolean, debuffed = true) => {
+    const healer = createUnit("h", healerStats({ canCleanse }), 0, 0, 0);
+    attachBuff(healer, scroll, healer.id);
+    const ally = createUnit("a", unitStats(), 0, 1, 0);
+    attachBuff(ally, scroll, ally.id);
+    attachBuff(ally, armorSpec({ gear: true }), ally.id);
+    ally.hp = 1100;
+    if (debuffed) attachBuff(ally, weakenBuff, 99, true);
+    return { healer, ally, state: gameState([healer, ally]) };
+  };
+
+  const { healer, ally, state } = scene(true);
+  deepEqual(computeHealTargets(state, healer), [ally]);
+  const result = resolveHeal(state, healer.id, ally.id);
+  equal(result.hits[0].amount, 0);
+  deepEqual(result.events, [
+    { type: "buffConsumed", unitId: ally.id, buffName: "weakenBuff" },
+  ]);
+  equal(ally.buffs.length, 3, "resolving changes nothing");
+  applyHealResult(state, result);
+  deepEqual(
+    ally.buffs.map((b) => b.spec.name),
+    ["scroll", "armor"],
+  );
+  equal(healer.buffs.length, 1, "no HP restored, so its scroll isn't spent");
+  deepEqual(computeHealTargets(state, healer), [], "nothing left to do");
+
+  const other = scene(false);
+  deepEqual(computeHealTargets(other.state, other.healer), []);
+  const clean = scene(true, false);
+  deepEqual(computeHealTargets(clean.state, clean.healer), []);
+});
+
+test("CanCleanse: the debuffs go before the HP comes back, up to the max HP they were lowering", () => {
+  const heal = (canCleanse: boolean) => {
+    const healer = createUnit("h", healerStats({ canCleanse }), 0, 0, 0);
+    const ally = createUnit("a", unitStats(), 0, 1, 0);
+    attachBuff(ally, monkDebuff, 99, true);
+    ally.hp = 700;
+    const state = gameState([healer, ally]);
+    applyHealResult(state, resolveHeal(state, healer.id, ally.id));
+    return [ally.hp, ally.buffs.length];
+  };
+  deepEqual(heal(true), [1000, 0]);
+  deepEqual(heal(false), [750, 1]);
+});
+
+test("CanCleanse: a revive clears the body's debuffs too", () => {
+  const healer = createUnit(
+    "h",
+    healerStats({ canCleanse: true, reviveFraction: 0.25 }),
+    0,
+    0,
+    0,
+  );
+  const body = createUnit("a", unitStats(), 0, 1, 0);
+  body.hp = 0;
+  body.knockedOut = true;
+  attachBuff(body, monkDebuff, 99, true);
+  const state = gameState([healer, body]);
+  applyHealResult(state, resolveHeal(state, healer.id, body.id));
+  deepEqual([body.knockedOut, body.hp, body.buffs], [false, 100, []]);
+});
