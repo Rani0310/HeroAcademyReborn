@@ -116,6 +116,10 @@ leaves are far wider than anything the device reserves. A screen that
 ever runs edge to edge would need that padding, or its corners end up
 underneath the notch and the home indicator.
 
+`index.html` adds `maximum-scale=1, user-scalable=no` to that, and
+`touch-action: pan-x pan-y` on `<html>`, so a double tap or a pinch can't
+zoom the game.
+
 ### One screen
 
 Every screen of the app (`index.html`: the home screen, the challenge
