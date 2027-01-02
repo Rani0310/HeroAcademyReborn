@@ -703,6 +703,12 @@ export interface UnitStats {
   notSelectable: boolean;
   /** `<SelectableOnlyOnTileRack/>` (type flag `+0x198` bit 5, `0x4901fa`): a touch picks it up in the rack, but not on the board (`FUN_004433d0`). The bamboo. */
   selectableOnlyOnTileRack: boolean;
+  /**
+   * `<AttackableByAll/>` (type flag `+0x19d & 0x80`, `0x48fec5`), only the
+   * Shaolin bamboo: its own side can attack it too, and its own side's
+   * blasts, chains and spells hit it - see state.ts's attackableBy.
+   */
+  attackableByAll: boolean;
   /** `<NotEquippable/>`: gear and buffs can't go on it, from the dock or an attack's hit, unless they have `<OverrideEquippableFlag/>` - the crystals, the phantom, the TF2 buildings, the bamboo. */
   notEquippable: boolean;
   /**

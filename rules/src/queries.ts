@@ -4,7 +4,7 @@ import type { Hit } from "./combat.js";
 import {
   inBounds,
   unitAt,
-  enemyUnitsOf,
+  attackableUnitsOf,
   maxHpOf,
   inOtherSidesZone,
 } from "./state.js";
@@ -234,7 +234,9 @@ function cloakedFrom(unit: Unit, target: Unit): boolean {
 
 /**
  * Every unit `unit` could attack right now: within its reach (see
- * inAttackReach) and not blocked by another enemy (see hasLineOfSight). That's every standing enemy, plus, for a
+ * inAttackReach) and not blocked by another enemy (see hasLineOfSight).
+ * That's every standing enemy, and a standing `<AttackableByAll/>` unit of
+ * its own side (the bamboo - see state.ts's attackableBy), plus, for a
  * `<SoulLeech/>` wraith, a `<RaiseDead>` necromancer or a corpse-exploding
  * witch, every knocked-out body of either side that isn't a crystal's -
  * the original's targeting check FUN_00444aa0 lets a raiser through at
@@ -243,17 +245,14 @@ function cloakedFrom(unit: Unit, target: Unit): boolean {
  * deploy zone, not even beside it, unless what it would raise
  * `canBeDeployedTo` (0x444c53-0x444c9d): the necromancer's phantom stands
  * up there, but a Shaolin shadow, which raises the body's own type, has no
- * target. Any other unit can aim only at an enemy body
- * beside it that lies in its other side's deploy zone, where it can't step
+ * target. Any other unit can aim only at an enemy body beside it that lies in its other side's deploy zone, where it can't step
  * to stomp it (see inOtherSidesZone): the attack stomps it instead
  * (0x444bc4-0x444c05 - FUN_0044e840 wants the other side, FUN_0044e6e0 a
  * Manhattan distance of 1 or less, and the board's slot `0xd8` the zone of
  * `1 - player`). That path has no crystal test. The bodies come last, so
  * a caller matching targets by tile prefers a standing unit. Nothing at
  * all while its attack costs more charges than it holds (0x444af4): a
- * Barbed Crystal that has thrown its thorns this turn. Not ported:
- * FUN_0044e840 also takes a teammate whose type is `<AttackableByAll/>`
- * (the bamboo), a flag the rules don't model.
+ * Barbed Crystal that has thrown its thorns this turn.
  */
 export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
   if (unit.stats.attack.chargeCost > unit.charge) return [];
@@ -274,14 +273,16 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
             manhattanDistance(unit, u) <= 1 &&
             inOtherSidesZone(state, unit, u.x, u.y),
         );
-  return [...enemyUnitsOf(state, unit.player), ...bodies].filter((target) => {
-    if (cloakedFrom(unit, target)) return false;
-    // Beyond his reach, a chieftain can still lunge at it (0x444e94).
-    if (!inAttackReach(unit, target) && !lungeLanding(state, unit, target)) {
-      return false;
-    }
-    return hasLineOfSight(state, unit, target);
-  });
+  return [...attackableUnitsOf(state, unit.player), ...bodies].filter(
+    (target) => {
+      if (cloakedFrom(unit, target)) return false;
+      // Beyond his reach, a chieftain can still lunge at it (0x444e94).
+      if (!inAttackReach(unit, target) && !lungeLanding(state, unit, target)) {
+        return false;
+      }
+      return hasLineOfSight(state, unit, target);
+    },
+  );
 }
 
 /**

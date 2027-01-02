@@ -24,7 +24,7 @@ import {
 } from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
 import type { AttackSpec, BuffSpec } from "../types.js";
-import type { GameState } from "../state.js";
+import type { GameState, Unit } from "../state.js";
 
 const eventTypes = (evs: GameEvent[]) => evs.map((e) => e.type);
 const findUnit = (s: ReturnType<typeof gameState>, id: number) =>
@@ -1240,6 +1240,65 @@ test("radial knockback: scatters neighbours outward from the impact, centre stay
       x: 7,
       y: 2,
     },
+  );
+});
+
+/** A bamboo of the attackers' side, which they can attack too. */
+const ownBamboo = (x: number, y: number, hitpoints = 1200) =>
+  createUnit(
+    "bamboo",
+    unitStats({ hitpoints, attackableByAll: true, diesOnKnockOut: true }),
+    0,
+    x,
+    y,
+  );
+
+test("bamboo: its own side's attack damages it, and destroys it once its HP runs out", () => {
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 1, 2);
+  const bamboo = ownBamboo(2, 2, 500);
+  const state = gameState([attacker, bamboo]);
+  applyAttackResult(state, resolveAttack(state, attacker.id, bamboo.id));
+  equal(bamboo.hp, 200);
+  applyAttackResult(state, resolveAttack(state, attacker.id, bamboo.id));
+  deepEqual(
+    state.units.map((u) => u.id),
+    [attacker.id],
+  );
+});
+
+test("bamboo: its own side's blast and flame catch it, and still spare the allies beside it", () => {
+  const blaster = createUnit(
+    "a",
+    unitStats({
+      power: 300,
+      aoeRadius: 1,
+      attack: { aoeDamageConservation: 0.5 },
+    }),
+    0,
+    0,
+    2,
+  );
+  const target = enemyAt(5, 2);
+  const beside = ownBamboo(5, 1);
+  const ally = createUnit("ally", unitStats(), 0, 5, 3);
+  deepEqual(
+    hitsOf(
+      gameState([blaster, target, beside, ally]),
+      blaster.id,
+      target.id,
+    ).map(([id]) => id),
+    [target.id, beside.id],
+  );
+
+  const burner = pyro(0, 2, { maxRange: 3 });
+  const inLine = ownBamboo(1, 2);
+  const friend = createUnit("ally", unitStats(), 0, 3, 2);
+  const burnt = enemyAt(2, 2);
+  deepEqual(
+    hitsOf(gameState([burner, inLine, burnt, friend]), burner.id, burnt.id).map(
+      ([id]) => id,
+    ),
+    [burnt.id, inLine.id],
   );
 });
 
@@ -2585,6 +2644,37 @@ test("resolveAreaCast: the caster's own units are spared unless the power has AO
   deepEqual(cast(true), [enemy.id, ally.id]);
 });
 
+test("resolveAreaCast: a cast hits its own side's bamboo, but never takes it below 100 HP", () => {
+  const whole = ownBamboo(4, 2);
+  const frail = ownBamboo(5, 2, 300);
+  const ally = createUnit("a", unitStats(), 0, 3, 2);
+  const cast = (casterPlayer: number) =>
+    resolveAreaCast(
+      gameState([whole, frail, ally]),
+      { x: 4, y: 2 },
+      {
+        casterPlayer,
+        power: 350,
+        damageType: "Magic",
+        aoeRadius: 1,
+        aoeUsesGridDistance: false,
+        aoeFriendlyFire: false,
+        knockback: 0,
+        attachOnHit: [],
+      },
+    ).hits.map((h) => [h.unitId, h.damage]);
+  deepEqual(cast(0), [
+    [whole.id, 350],
+    [frail.id, 200],
+  ]);
+  // The other side's cast has no such limit.
+  deepEqual(cast(1), [
+    [whole.id, 350],
+    [frail.id, 300],
+    [ally.id, 350],
+  ]);
+});
+
 test("resolveAreaCast: aimed at a unit (Pulverizer) - a crystal target splashes, any other hits alone", () => {
   const shatter = (primaryId: number, state: ReturnType<typeof gameState>) =>
     resolveAreaCast(
@@ -3766,6 +3856,56 @@ test("chain: a split of 2 forks to both enemies beside the target, and each take
     [ahead.id, 100],
     [below.id, 50],
   ]);
+});
+
+test("chain: off an enemy, the blade forks to its own side's bamboo, but to no other ally", () => {
+  const sword = createUnit("sword", windblade(), 0, 3, 2);
+  const target = enemyAt(5, 2);
+  const bamboo = ownBamboo(6, 2);
+  const ally = createUnit("ally", unitStats(), 0, 5, 3);
+  deepEqual(
+    hitsOf(gameState([sword, target, bamboo, ally]), sword.id, target.id),
+    [
+      [target.id, 200],
+      [bamboo.id, 100],
+    ],
+  );
+});
+
+test("chain: off its own side's bamboo, an ally beside it uses up a fork unhurt, and the next one's falloff counts it", () => {
+  const sword = createUnit("sword", windblade(), 0, 3, 2);
+  const bamboo = ownBamboo(5, 2);
+  const ally = createUnit("ally", unitStats(), 0, 6, 2); // straight on: first
+  const near = enemyAt(6, 3);
+  const last = enemyAt(6, 1);
+  const hits = (...others: Unit[]) =>
+    hitsOf(gameState([sword, bamboo, ...others]), sword.id, bamboo.id);
+  deepEqual(hits(near, last), [
+    [bamboo.id, 200],
+    [near.id, 100],
+    [last.id, 50],
+  ]);
+  deepEqual(hits(ally, near, last), [
+    [bamboo.id, 200],
+    [near.id, 50],
+  ]);
+});
+
+test("chain: off its own side's bamboo, an attack goes no further than an ally it hops to", () => {
+  const sword = createUnit(
+    "sword",
+    windblade({ jumps: 2, splitCount: 1 }),
+    0,
+    3,
+    2,
+  );
+  const bamboo = ownBamboo(5, 2);
+  const ally = createUnit("ally", unitStats(), 0, 6, 2);
+  const second = ownBamboo(7, 2); // in reach of the ally only
+  deepEqual(
+    hitsOf(gameState([sword, bamboo, ally, second]), sword.id, bamboo.id),
+    [[bamboo.id, 200]],
+  );
 });
 
 test("chain: a split goes depth first, and a unit another branch already listed is carried on from but listed once", () => {

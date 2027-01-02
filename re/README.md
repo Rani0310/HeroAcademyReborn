@@ -1349,7 +1349,8 @@ Shaolin sword sets it) with one jump fewer. The comparator:
 
 1. rejects the unit itself, anything not on the current unit's side (so an
    attack chains through enemies and a heal through allies; an
-   `AttackableByAll` unit - the bamboo - crosses over), and in attack mode
+   `AttackableByAll` unit - the bamboo - crosses over, see "Who can attack a
+   bamboo"), and in attack mode
    anything knocked out (entity state 9/10);
 2. ranks by **Manhattan distance** from the unit last struck;
 3. breaks ties by the **angle** (`cocos2d::ccpAngle`) between the attack's
@@ -2198,6 +2199,40 @@ flag (`0x42d958`), and a readied wraith rings one on its own deploy tile,
 as the ring loop takes any unit on a tile that passes. Ported as
 `UnitStats.canBeDeployedTo`, read by `unitDeployTiles` and `stompUnder`
 (`rules/src/stomp.ts`).
+
+### Who can attack a bamboo (confirmed 2027-01-01)
+
+Both sides: its owner's units can attack it as well as the enemy's. Its
+type is the only one with `<AttackableByAll/>` (`+0x19d & 0x80`, set at
+`0x48fec5`; the iOS binary has the tag too). Every read of the flag:
+
+- **`FUN_0044e840`**, "can this side hit that unit": true for the other
+  side's units, and for its own when they have the flag (`0x44e87e`). The
+  targeting check `FUN_00444aa0` asks it (`0x444b53`), so a bamboo of your
+  own gets the same reach, line of sight, reticle and "blocked" icon as an
+  enemy. So does the attack resolver, for each unit in its list
+  (`0x446974`), so a blast or the pyro's flame hits it too.
+- **The chain**: whether it hops as an attack or a heal (`0x44ecaa`,
+  `0x44f141`), and the side test (`0x44f15a`-`0x44f1a0`). A hop is allowed
+  between two units of one side, or when one is a bamboo and the other can
+  be hit. So a Windblade striking an enemy can fork to her own bamboo
+  beside it. Striking her own bamboo, she can fork to anyone beside it,
+  her own side and herself included, by the usual distance and angle. The
+  resolver then spares those, but they have used up a fork, and the next
+  link's falloff counts them (`0x44756b` steps the index for a skipped
+  unit too).
+- **A cast** (`0x42c42c`): a spell hits its caster's own bamboo. The hit is
+  held to HP − 100, as for anything on the caster's side (`0x42c58d`), so
+  a spell never destroys it.
+
+Two tests go by side alone, so they don't change: an owner's bamboo never
+blocks its own side's shots (`FUN_0044f440`, `0x44f50d`), and the
+shotgun's swap for blockers skips it (`FUN_00445cd0`). It can't be picked
+up on the board (`SelectableOnlyOnTileRack`), so a tap on it with a unit
+selected is always the attack.
+
+Ported as `UnitStats.attackableByAll`, `attackableBy` (`rules/src/state.ts`)
+and `chainsOnto` (`rules/src/combat.ts`).
 
 ### Wraith consume (confirmed 2026-09-29)
 
@@ -5270,8 +5305,7 @@ the blast from the power tile's `AOERadius` (`+0x150`). It then skips any
 unit on the power's own team (the caster's) unless the power's AttackInfo
 has `AOEFriendlyFire` (`+0x54`) or the target's type is `AttackableByAll`
 (`+0x19d & 0x80`, the bamboo). No shipped power sets `AOEFriendlyFire`; only
-the `TrainHazard` does. Ported in `rules/src/combat.ts` `resolveAreaCast()`,
-except `AttackableByAll`, which the rules don't model.
+the `TrainHazard` does. Ported in `rules/src/combat.ts` `resolveAreaCast()`.
 
 **When.** The CastPower visuals (`FUN_0042d720`'s action type 8, from
 `0042fff8`) compare the power's type name against three strings

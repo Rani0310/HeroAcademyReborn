@@ -281,8 +281,21 @@ export function inOtherSidesZone(
   );
 }
 
-export function enemyUnitsOf(state: GameState, player: number): Unit[] {
-  return state.units.filter((u) => !u.knockedOut && u.player !== player);
+/**
+ * Whether `player`'s attacks can hit `unit`: it's on the other side, or its
+ * type is `<AttackableByAll/>` (the bamboo) - the original's FUN_0044e840,
+ * which its targeting check, its attack resolver and its chain all ask.
+ */
+export function attackableBy(
+  unit: Pick<Unit, "player" | "stats">,
+  player: number,
+): boolean {
+  return unit.player !== player || unit.stats.attackableByAll;
+}
+
+/** Every standing unit `player`'s attacks can hit - see attackableBy. */
+export function attackableUnitsOf(state: GameState, player: number): Unit[] {
+  return state.units.filter((u) => !u.knockedOut && attackableBy(u, player));
 }
 
 /**
