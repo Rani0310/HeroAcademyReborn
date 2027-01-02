@@ -204,6 +204,7 @@ const DB = `<database>
   <entity name="shieldlike"><Type>buff</Type><BuffInfo><Effect type="barrier">1</Effect><ConsumeType>Triggered</ConsumeType><OnePerCaster/><DiesWithCaster/></BuffInfo></entity>
   <entity name="comboPotionlike"><Type>buff</Type><BuffInfo><Effect type="heal" target="Hitpoints" relativity="absolute">1000</Effect><Effect type="SuperCombo"/><ConsumeType>Attack</ConsumeType><Aura>ComboPotionAura</Aura></BuffInfo></entity>
   <entity name="spikelike"><Type>gear</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect><Effect type="modifyStat" target="Spikes" relativity="absolute">33</Effect></BuffInfo></entity>
+  <entity name="soulstonelike"><Type>gear</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect><Effect type="modifyStat" target="TeamBonus" relativity="multiply">2.0</Effect></BuffInfo></entity>
   <entity name="sandvichlike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MoveRange" relativity="absolute">2</Effect><Effect type="heal" target="Hitpoints" relativity="absolute">500</Effect><ConsumeType>Move</ConsumeType><Aura>SpeedLines</Aura></BuffInfo></entity>
 
   <entity name="weapon">
@@ -378,6 +379,11 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
   deepEqual(buffs.get("spikelike")!.effects, [
     { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 1.1 },
     { kind: "modifyStat", stat: "spikes", mode: "add", value: 33 },
+  ]);
+  // The Soulstone: its max HP, and its wearer's leech doubled (TeamBonus).
+  deepEqual(buffs.get("soulstonelike")!.effects, [
+    { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 1.1 },
+    { kind: "modifyStat", stat: "teamBonus", mode: "multiply", value: 2 },
   ]);
   // <OnePerCaster/>: the Monk's debuff, and only where it's written.
   equal(buffs.get("monklike")!.onePerCaster, true);

@@ -18,6 +18,7 @@ import {
   gameState,
   buffSpec,
   armorSpec,
+  soulstoneSpec,
 } from "./fixtures.js";
 
 /** The shipped wraith's stats: 800 HP, 250 magic Power, melee, a third of the damage back as leech. */
@@ -181,6 +182,18 @@ test("resolveAttack: the gain rides on the leech step - a <SoulLeech/> unit with
   const result = resolveAttack(state, wraith.id, fallen.id);
   deepEqual(result.stomped, [fallen.id]);
   equal(result.soulsGained, 0);
+});
+
+test("resolveAttack: a Soulstone doesn't double what a wraith gains from a body", () => {
+  const wraith = createUnit("wraith", wraithStats(), 0, 4, 2);
+  wraith.buffs = [{ spec: soulstoneSpec, sourceUnitId: wraith.id }];
+  wraith.hp = 400;
+  const fallen = body(1, 5, 2);
+  const state = gameState([wraith, fallen]);
+
+  const result = resolveAttack(state, wraith.id, fallen.id);
+  equal(result.soulsGained, 1);
+  equal(result.leechHeal, 100);
 });
 
 test("resolveAttack: a wraith hitting a standing enemy leeches as usual and consumes nothing", () => {

@@ -21,6 +21,7 @@ import {
   buffSpec,
   armorSpec,
   snipeBuff,
+  soulstoneSpec,
 } from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
 import type { AttackSpec, BuffSpec } from "../types.js";
@@ -298,6 +299,35 @@ test("leech: attacker heals for trunc(damage * leechPct), onto a multiple of 5",
   equal(result.leechHeal, 85); // 250 * 0.333 = 83.25 -> 83 -> 85
   equal(result.attackerHpAfter, 485);
   ok(result.events.some((e) => e.type === "heal" && e.amount === 85));
+});
+
+test("leech: a Soulstone on the attacker doubles it, before it's truncated, and one on the target does nothing", () => {
+  const leeched = (wearer: "attacker" | "target" | null) => {
+    const attacker = createUnit(
+      "a",
+      unitStats({ power: 200, attack: { leechPct: 0.333 } }),
+      0,
+      0,
+      0,
+    );
+    attacker.hp = 400;
+    const target = createUnit("t", unitStats(), 1, 1, 0);
+    const state = gameState([attacker, target]);
+    if (wearer) {
+      const unit = wearer === "attacker" ? attacker : target;
+      unit.buffs = [{ spec: soulstoneSpec, sourceUnitId: unit.id }];
+    }
+    const result = resolveAttack(state, attacker.id, target.id);
+    equal(result.hits[0].damage, 200);
+    applyAttackResult(state, result);
+    equal(findUnit(state, attacker.id).hp, 400 + result.leechHeal);
+    return result.leechHeal;
+  };
+
+  equal(leeched(null), 65); // 200 * 0.333 = 66.6 -> 66 -> 65
+  // 133.2 -> 133 -> 135. Truncated before the doubling, it would be 130.
+  equal(leeched("attacker"), 135);
+  equal(leeched("target"), 65);
 });
 
 test("leech: a kill only feeds the HP its target had left", () => {
