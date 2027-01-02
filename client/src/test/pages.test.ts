@@ -165,6 +165,25 @@ test("nothing on index.html can be highlighted - by the cursor, Ctrl+A or a phon
   deepEqual(all("textarea, [contenteditable]"), []);
 });
 
+test("index.html can't be zoomed in, by a double tap, a pinch or Safari's own zoom on a text box, though its lists still scroll by touch", () => {
+  // touch-action is read from the page's own text, as jsdom may drop it.
+  match(
+    readRoot("index.html"),
+    /\n {6}html \{\s*touch-action: pan-x pan-y;\s*\}/,
+  );
+  const viewport = parseRoot("index.html")
+    .querySelector('meta[name="viewport"]')!
+    .getAttribute("content")!
+    .split(/,\s*/);
+  deepEqual(viewport, [
+    "width=device-width",
+    "initial-scale=1",
+    "maximum-scale=1",
+    "user-scalable=no",
+    "viewport-fit=cover",
+  ]);
+});
+
 test("index.html declares the player banners' two fonts, by the names render.ts draws them in, from files serve.py serves", () => {
   const css = [...parseRoot("index.html").querySelectorAll("style")]
     .map((sheet) => sheet.textContent)
