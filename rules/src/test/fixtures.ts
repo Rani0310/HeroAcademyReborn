@@ -134,6 +134,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     keepsPlayerInGame: true,
     notSelectable: false,
     selectableOnlyOnTileRack: false,
+    attackableByAll: false,
     notKnockbackable: false,
     notHealable: false,
     autoKnockback: false,

@@ -1426,7 +1426,7 @@ export class Renderer {
     // A knocked-out unit stays on screen (playing KnockedOut, then a
     // permanent looping KnockedOutIdle - see game-controller.ts's
     // #currentAnim) rather than vanishing - it's excluded from targeting/
-    // occupancy at the rules layer already (unitAt()/enemyUnitsOf()), so
+    // occupancy at the rules layer already (unitAt()/attackableUnitsOf()), so
     // there's no gameplay reason to also hide it here.
     //
     // Painter's algorithm, back-to-front: y=0 is the row nearest the

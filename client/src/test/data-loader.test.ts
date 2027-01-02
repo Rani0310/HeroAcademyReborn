@@ -101,7 +101,7 @@ const DB = `<database>
     <DeployToEntityState>KnockedOut</DeployToEntityState>
   </entity>
 
-  <entity name="bamboolike"><DeployInfo DisallowDeployZone="">GameBoard</DeployInfo><DeployToEntityState>KnockedOut</DeployToEntityState></entity>
+  <entity name="bamboolike"><AttackableByAll/><DeployInfo DisallowDeployZone="">GameBoard</DeployInfo><DeployToEntityState>KnockedOut</DeployToEntityState></entity>
 
   <entity name="phantomlike"><CanBeDeployedTo/></entity>
 
@@ -683,6 +683,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.keepsPlayerInGame, false);
   equal(bare.notSelectable, false);
   equal(bare.selectableOnlyOnTileRack, false);
+  equal(bare.attackableByAll, false);
   equal(bare.notEquippable, false);
   equal(bare.notKnockbackable, false);
   equal(bare.notHealable, false);
@@ -713,6 +714,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("wraithlike")!.deploysOnBoard, false);
   equal(db.get("bamboolike")!.deploysOnBoard, true);
   equal(db.get("bamboolike")!.deploysOntoBodies, true);
+  equal(db.get("bamboolike")!.attackableByAll, true);
   deepEqual(bare.attack, {
     knockback: 0,
     rangedOnlyKnockback: false,

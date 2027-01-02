@@ -15,7 +15,13 @@ function stats(
   maxRange = 1,
   bonusRange = { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
 ): UnitStats {
-  return { hitpoints: 1000, minRange, maxRange, bonusRange } as UnitStats;
+  return {
+    hitpoints: 1000,
+    minRange,
+    maxRange,
+    bonusRange,
+    attackableByAll: false,
+  } as UnitStats;
 }
 
 function game(units: Unit[]): GameState {
@@ -94,6 +100,23 @@ test("computeBlockedTargets: standing enemies in range that aren't attack target
     blocked,
     alsoBlocked,
   ]);
+});
+
+test("computeBlockedTargets: a bamboo of the unit's own side is blocked like an enemy", () => {
+  const archer = createUnit("archer", stats(1, 3), 0, 0, 0);
+  const wall = createUnit("knight", stats(), 1, 1, 0);
+  const bamboo = createUnit(
+    "bamboo",
+    { ...stats(), attackableByAll: true },
+    0,
+    2,
+    0,
+  );
+  const ally = createUnit("knight", stats(), 0, 3, 0);
+  deepEqual(
+    computeBlockedTargets(game([archer, wall, bamboo, ally]), archer, [wall]),
+    [bamboo],
+  );
 });
 
 test("computeBlockedTargets: the TF2 sniper's whole row is in his reach, so an enemy there behind another is blocked - one off his row isn't", () => {
