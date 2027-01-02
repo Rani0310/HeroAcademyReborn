@@ -1420,6 +1420,8 @@ export type SavedUnit = Omit<Unit, "stats" | "buffs"> & { buffs: SavedBuff[] };
 export interface SavedBuff {
   name: string;
   sourceUnitId: number;
+  /** See rules' ActiveBuff.byEnemy. */
+  byEnemy?: true;
 }
 
 /** A board square, [x, y]. */
@@ -2356,14 +2358,19 @@ export class GameController {
       // at 0x47787d, FUN_0044bef0 with 0). That's still at full health, so
       // a heal item heals nothing, a one-use one leaves nothing on it, and
       // a max-HP item tops it up to its new max (see equipGear).
-      for (const typeName of placement.equip) {
+      const equip = (typeName: string, byEnemy: boolean) => {
         const item = powerups.get(typeName);
         if (!item) {
           ui.log(`(warning: no item entry for "${typeName}")`);
         } else if (item.buff && !item.consumedOnUse) {
-          equipGear(unit, item.buff, unit.id);
+          equipGear(unit, item.buff, unit.id, byEnemy);
         }
-      }
+      };
+      for (const typeName of placement.equip) equip(typeName, false);
+      for (const typeName of placement.debuffs) equip(typeName, true);
+      // The Monk's debuff lowers max HP, and the hit that put it on would
+      // have brought the HP down to it.
+      unit.hp = Math.min(unit.hp, maxHpOf(unit));
       // Its healthFraction comes after (0x4778ac), against the max HP its
       // gear gave it. One that leaves it nothing makes it a body, still
       // wearing its gear. That's no knockout an onKO trigger sees - each
@@ -5485,10 +5492,7 @@ export class GameController {
   #savedBoard(): SavedBoard {
     const saved = ({ stats: _stats, buffs, ...unit }: Unit): SavedUnit => ({
       ...unit,
-      buffs: buffs.map(({ spec, sourceUnitId }) => ({
-        name: spec.name,
-        sourceUnitId,
-      })),
+      buffs: buffs.map(({ spec, ...buff }) => ({ name: spec.name, ...buff })),
     });
     const docked = (units: Iterable<[number, Unit]>) =>
       [...units].map(([slot, unit]): [number, SavedUnit] => [
@@ -5528,9 +5532,9 @@ export class GameController {
     const unit = (saved: SavedUnit): Unit => ({
       ...saved,
       stats: this.#database.get(saved.typeName)!,
-      buffs: saved.buffs.map(({ name, sourceUnitId }) => ({
+      buffs: saved.buffs.map(({ name, ...buff }) => ({
         spec: this.#powerups.get(name)!.buff!,
-        sourceUnitId,
+        ...buff,
       })),
     });
     const docked = (side: number) =>
@@ -7319,7 +7323,9 @@ export class GameController {
     if (healed) applyHealResult(this.game, healed);
     const revived = healed?.hits.some((h) => h.revived) ?? false;
     if (info.buff && !info.consumedOnUse) {
-      equipGear(target, info.buff, target.id);
+      // An item thrown at an enemy (the TF2 jarate) is its thrower's.
+      const byEnemy = target.player !== this.game.activePlayer;
+      equipGear(target, info.buff, target.id, byEnemy);
     }
     if (info.deploySound) playSound(info.deploySound);
     if (!revived && info.equipAnim && isEquipAnimName(info.equipAnim)) {
@@ -8714,6 +8720,13 @@ export class GameController {
     const linked = result.link !== null;
     const attachedOnly =
       !linked && !hit.revived && hit.amount === 0 && result.attached.length > 0;
+    // A Taoist's heal on an ally at full health that only clears debuffs.
+    const clearedOnly =
+      !linked &&
+      !hit.revived &&
+      hit.amount === 0 &&
+      !attachedOnly &&
+      result.consumed.length > 0;
     const upgrade = attachedOnly
       ? this.#powerups.get(result.attached[0]!.spec.name)
       : undefined;
@@ -8727,11 +8740,13 @@ export class GameController {
               `${result.attached[0]!.spec.name}. AP: ${this.game.ap}`
             : attachedOnly
               ? `${healer.typeName} shields ${target.typeName}. AP: ${this.game.ap}`
-              : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
-                (result.bindingHeal > 0
-                  ? `, healing itself for ${result.bindingHeal}`
-                  : "") +
-                `. AP: ${this.game.ap}`,
+              : clearedOnly
+                ? `${healer.typeName} clears ${target.typeName}'s debuffs. AP: ${this.game.ap}`
+                : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
+                  (result.bindingHeal > 0
+                    ? `, healing itself for ${result.bindingHeal}`
+                    : "") +
+                  `. AP: ${this.game.ap}`,
     );
     for (const extra of result.hits.slice(1)) {
       const chained = this.game.units.find((u) => u.id === extra.unitId);

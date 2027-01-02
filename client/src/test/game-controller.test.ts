@@ -158,6 +158,7 @@ const buff = (name: string): BuffSpec => ({
   onePerCasterPerUnit: false,
   onePerCaster: false,
   diesWithCaster: false,
+  gear: false,
   overrideEquippable: false,
 });
 /** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
@@ -186,6 +187,7 @@ const MONK_DEBUFF: BuffSpec = {
   ],
   onePerCaster: true,
   diesWithCaster: false,
+  gear: false,
   overrideEquippable: false,
 };
 
@@ -248,6 +250,7 @@ const LINKER = stats({
     attachOnHeal: [],
     linkedFullHealthAttach: UBER,
     allowFullHealthLinkedTarget: false,
+    canCleanse: false,
   },
   ongoing: {
     heal: true,
@@ -403,6 +406,7 @@ const DATABASE = new Map<string, UnitStats>([
         attachOnHeal: [],
         linkedFullHealthAttach: null,
         allowFullHealthLinkedTarget: true,
+        canCleanse: false,
       },
       bloodrage: RAGE,
     }),
@@ -458,6 +462,25 @@ const DATABASE = new Map<string, UnitStats>([
       attack: { ...stats().attack, leechPct: 0.5 },
     }),
   ],
+  // The Shaolin healer, whose heal clears debuffs.
+  [
+    "taoist",
+    stats({
+      name: "taoist",
+      maxRange: 2,
+      heal: {
+        reviveFraction: 0.5,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        allowCrystalHealing: false,
+        attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
+        canCleanse: true,
+      },
+    } as Partial<UnitStats>),
+  ],
   [
     "cleric",
     stats({
@@ -472,6 +495,7 @@ const DATABASE = new Map<string, UnitStats>([
         attachOnHeal: [],
         linkedFullHealthAttach: null,
         allowFullHealthLinkedTarget: true,
+        canCleanse: false,
       },
     } as Partial<UnitStats>),
   ],
@@ -503,6 +527,7 @@ const DATABASE = new Map<string, UnitStats>([
             attachOnHeal: [...attachOnHeal],
             linkedFullHealthAttach: null,
             allowFullHealthLinkedTarget: true,
+            canCleanse: false,
           },
         } as Partial<UnitStats>),
       ] as const,
@@ -575,6 +600,7 @@ const DATABASE = new Map<string, UnitStats>([
         attachOnHeal: [],
         linkedFullHealthAttach: null,
         allowFullHealthLinkedTarget: true,
+        canCleanse: false,
       },
     } as Partial<UnitStats>),
   ],
@@ -592,6 +618,7 @@ const DATABASE = new Map<string, UnitStats>([
         attachOnHeal: [],
         linkedFullHealthAttach: null,
         allowFullHealthLinkedTarget: true,
+        canCleanse: false,
       },
       attack: {
         ...stats().attack,
@@ -870,6 +897,7 @@ const DATABASE = new Map<string, UnitStats>([
         attachOnHeal: [],
         linkedFullHealthAttach: null,
         allowFullHealthLinkedTarget: true,
+        canCleanse: false,
       },
     } as Partial<UnitStats>),
   ],
@@ -1031,6 +1059,7 @@ const POWERUPS = new Map<string, PowerupInfo>([
   ],
   // Gear with database.xml's max HP effect, x1.1 (100 on a 1000 HP unit).
   ["resistHelm", maxHpGear("resistHelm", "helm")],
+  ["monkDebuff", item({ kind: "buff", buff: MONK_DEBUFF })],
   // And database.xml's spike armor sends a third of a hit back.
   [
     "spikePlate",
@@ -1205,6 +1234,16 @@ const POWERUPS = new Map<string, PowerupInfo>([
         }),
       ] as const,
   ),
+  // The TF2 jarate's like: a debuff thrown at an enemy.
+  [
+    "jarate",
+    item({
+      kind: "buff",
+      deployTarget: "unit",
+      deployRelation: "enemy",
+      buff: buff("jarate"),
+    }),
+  ],
   [
     "pulverizer",
     item({
@@ -1367,6 +1406,7 @@ function placed(
     enraged: false,
     victoryHealthPool: false,
     equip: [],
+    debuffs: [],
     ...over,
   };
 }
@@ -3054,6 +3094,7 @@ test("a hit that changes no health shows no health bar", async () => {
       onePerCasterPerUnit: false,
       onePerCaster: false,
       diesWithCaster: false,
+      gear: false,
       overrideEquippable: false,
     },
     sourceUnitId: orc.id,
@@ -4443,6 +4484,34 @@ test("a preplaced <equip> naming no item is skipped with a warning, and a power 
   ]);
   deepEqual(buffNames(unit("knight")), ["sword"]);
   ok(log.includes('(warning: no item entry for "ghostgear")'));
+});
+
+test("a preplaced <debuff> is the other side's doing, an <equip> its own side's, and both go on before the healthFraction", async () => {
+  const { unit, log } = await board([
+    placed("knight", 2, 2, 0, {
+      equip: ["scroll"],
+      debuffs: ["jarate", "ghostdebuff"],
+    }),
+    placed("orc", 6, 2, 1, { healthFraction: 0.5, debuffs: ["resistHelm"] }),
+  ]);
+  deepEqual(
+    unit("knight").buffs.map((b) => [b.spec.name, b.byEnemy]),
+    [
+      ["scroll", undefined],
+      ["jarate", true],
+    ],
+  );
+  deepEqual([unit("orc").hp, maxHpOf(unit("orc"))], [550, 1100]);
+  ok(log.includes('(warning: no item entry for "ghostdebuff")'));
+});
+
+test("a preplaced Monk's debuff brings the HP down to the lower max, and a healthFraction is a share of that", async () => {
+  const { unit } = await board([
+    placed("knight", 2, 2, 0, { debuffs: ["monkDebuff"] }),
+    placed("orc", 6, 2, 1, { healthFraction: 0.4, debuffs: ["monkDebuff"] }),
+  ]);
+  deepEqual([unit("knight").hp, maxHpOf(unit("knight"))], [750, 750]);
+  deepEqual([unit("orc").hp, maxHpOf(unit("orc"))], [300, 750]);
 });
 
 test("a unit already wearing a piece of gear isn't offered another the same", async () => {
@@ -7178,6 +7247,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       onePerCasterPerUnit: false,
       onePerCaster: false,
       diesWithCaster: false,
+      gear: false,
       overrideEquippable: false,
     },
     sourceUnitId: orc.id,
@@ -17300,4 +17370,62 @@ test("played back, the sniper kneels where the sender's did: as the turn ends if
   };
   deepEqual(await watch(1), { kneltDuring: false, knelt: 1 });
   deepEqual(await watch(5), { kneltDuring: true, knelt: 1 });
+});
+
+// --- The Taoist ----------------------------------------------------------
+
+test("a Taoist's heal on an ally at full health clears the enemy's debuff, and says so instead of healing for 0", async () => {
+  const { game, log, unit } = await board([
+    placed("taoist", 2, 2),
+    placed("recruit", 2, 3),
+    placed("orc", 6, 2, 1),
+  ]);
+  const recruit = unit("recruit");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(game.game.ap, 5, "nothing to heal or clear yet");
+
+  recruit.buffs.push({ spec: buff("hexed"), sourceUnitId: 99, byEnemy: true });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  deepEqual(buffNames(recruit), []);
+  ok(log.includes("taoist clears recruit's debuffs. AP: 4"));
+  ok(log.includes("recruit's hexed wears off."));
+});
+
+test("an item thrown at an enemy stays its thrower's, through a saved board too; one put on an ally is its own side's", async () => {
+  const home = await board(
+    STANDARD,
+    {},
+    { hand: ["jarate", "sword"] },
+    [],
+    {},
+    [],
+    { submit: "ready" },
+  );
+  const orc = home.unit("orc");
+  const knight = home.unit("knight");
+  home.game.handleHandClick(0);
+  home.game.handleTileClick(orc.x, orc.y);
+  home.game.handleHandClick(1);
+  home.game.handleTileClick(knight.x, knight.y);
+  const saved = home.game.endTurnToSend().board as unknown as SavedBoard;
+  const savedBuffs = (type: string) =>
+    saved.units.find((u) => u.typeName === type)!.buffs;
+  deepEqual(savedBuffs("orc"), [
+    { name: "jarate", sourceUnitId: orc.id, byEnemy: true },
+  ]);
+  deepEqual(savedBuffs("knight"), [{ name: "sword", sourceUnitId: knight.id }]);
+
+  const away = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "ready",
+    player: 1,
+  });
+  away.game.loadBoard(saved);
+  deepEqual(
+    [away.unit("orc"), away.unit("knight")].map((u) =>
+      u.buffs.map((b) => [b.spec.name, b.byEnemy]),
+    ),
+    [[["jarate", true]], [["sword", undefined]]],
+  );
 });

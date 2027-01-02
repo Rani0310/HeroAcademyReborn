@@ -144,13 +144,36 @@ export function applyStatEffects(
  * Staples `spec` onto `unit` (mutating `unit.buffs`), crediting `sourceUnitId`
  * as whoever applied it - an attacker for an on-hit `AttachProto`, or the
  * unit itself for a dock item equipped directly with no caster involved.
+ * `byEnemy` is whether the other side did it (see ActiveBuff.byEnemy).
  */
 export function attachBuff(
   unit: Unit,
   spec: BuffSpec,
   sourceUnitId: number,
+  byEnemy = false,
 ): void {
-  unit.buffs.push({ spec, sourceUnitId });
+  unit.buffs.push({ spec, sourceUnitId, ...(byEnemy && { byEnemy }) });
+}
+
+/**
+ * The buffs on `unit` that `player`'s side put there, gear left out - what
+ * a Taoist takes off: his heal the enemy's from an ally, his hit the
+ * enemy's own from an enemy (FUN_0044ca20). A buff is its source's side's
+ * while that unit is on the board, knocked out or not, and its own
+ * player's after (0x44cae8-0x44cb1a).
+ */
+export function buffsFrom(
+  state: GameState,
+  unit: Unit,
+  player: number,
+): ActiveBuff[] {
+  return unit.buffs.filter((buff) => {
+    if (buff.spec.gear) return false;
+    const source = state.units.find((u) => u.id === buff.sourceUnitId);
+    const byEnemy =
+      buff.byEnemy || (source !== undefined && source.player !== unit.player);
+    return byEnemy === (player !== unit.player);
+  });
 }
 
 /**
@@ -159,14 +182,15 @@ export function attachBuff(
  * - armor, a resist helm - raises the HP the unit has by the same, through
  * the HP pool (0x44c05b-0x44c089: rounded to 5, up to the new max). So a
  * knight at full health stays at full health in his armor. One that
- * lowers it leaves the HP be.
+ * lowers it leaves the HP be. `byEnemy` is attachBuff's: a jarate.
  */
 export function equipGear(
   unit: Unit,
   spec: BuffSpec,
   sourceUnitId: number,
+  byEnemy = false,
 ): void {
-  attachBuff(unit, spec, sourceUnitId);
+  attachBuff(unit, spec, sourceUnitId, byEnemy);
   const gain = maxHpGain(unit, spec);
   if (gain > 0) {
     unit.hp = Math.min(maxHpOf(unit), unit.hp + roundToFive(gain));

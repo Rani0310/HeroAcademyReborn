@@ -1,8 +1,8 @@
-import type { GameState, Unit } from "./state.js";
+import type { ActiveBuff, GameState, Unit } from "./state.js";
 import type { BuffSpec } from "./types.js";
 import { unitAt, roundToFive, maxHpOf } from "./state.js";
 import { manhattanDistance } from "./queries.js";
-import { effectiveStat, attachBuff } from "./buffs.js";
+import { effectiveStat, attachBuff, buffsFrom } from "./buffs.js";
 import type {
   BuffAttachment,
   BuffRemoval,
@@ -64,6 +64,13 @@ function carries(unit: Unit, spec: BuffSpec): boolean {
   return unit.buffs.some((buff) => buff.spec.name === spec.name);
 }
 
+/** What `healer`'s heal clears off `ally`: every buff the other side put there, for a CanCleanse healer (the Taoist), and nothing for any other. */
+function cleansable(state: GameState, healer: Unit, ally: Unit): ActiveBuff[] {
+  return healer.stats.heal!.canCleanse
+    ? buffsFrom(state, ally, 1 - healer.player)
+    : [];
+}
+
 /** Whether `ally` is a legal target for `healer`'s heal, ignoring range and line of sight - the original's FUN_004450d0, which also picks a heal chain's links (see combat.ts chainArc). */
 function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
   const heal = healer.stats.heal;
@@ -97,7 +104,8 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
   return (
     ally.hp < maxHpOf(ally) ||
     heal.allowFullHealthTarget ||
-    heal.attachOnHeal.length > 0
+    heal.attachOnHeal.length > 0 ||
+    cleansable(state, healer, ally).length > 0
   );
 }
 
@@ -106,7 +114,7 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
  * minRange..healRange (Manhattan distance), whatever stands in between,
  * and only where the heal would actually achieve something - it restores
  * HP to someone (directly or down its chain), revives them, attaches a
- * buff or links to them. Knocked-out allies are only offered when the unit
+ * buff, clears a debuff or links to them. Knocked-out allies are only offered when the unit
  * can revive and nobody is standing on their tile.
  *
  * That "achieves something" test is what keeps a full-health ally out of
@@ -135,6 +143,10 @@ export function computeHealTargets(state: GameState, unit: Unit): Unit[] {
     const result = resolveHeal(state, unit.id, ally.id);
     return (
       result.attached.length > 0 ||
+      // A debuff to clear is enough, on an ally at full health too
+      // (0x445214-0x445294). With nothing attached and no HP restored,
+      // that's all a heal takes off.
+      result.consumed.length > 0 ||
       result.link !== null ||
       result.hits.some((h) => h.amount > 0 || h.revived)
     );
@@ -161,7 +173,7 @@ export interface HealResult {
   healerHpBefore: number;
   healerHpAfter: number;
   attached: BuffAttachment[];
-  /** What the heal takes off: the healer's earlier <OnePerCaster/> ones its new ones replace (the dwarf engineer's last shield), the buffs it spends, and whatever goes with them - see resolveHeal. */
+  /** What the heal takes off: the debuffs a Taoist clears, the healer's earlier <OnePerCaster/> ones its new ones replace (the dwarf engineer's last shield), the buffs it spends, and whatever goes with them - see resolveHeal. */
   consumed: BuffRemoval[];
   /** The unit the heal linked the healer to instead of healing it (the TF2 medic's), or null - see resolveLink. */
   link: number | null;
@@ -178,7 +190,8 @@ export interface HealResult {
  * yet (the dwarf engineer's shield, the TF2 engineer's tf2-gun), credited
  * to the healer - a <OnePerCaster/> one taking the healer's last one off
  * whoever wears it, so the dwarf engineer has one shield out at a time -
- * and the healer gets its `bindingHeal` cut of what it restored.
+ * loses what the other side put on it to a `canCleanse` healer, and the
+ * healer gets its `bindingHeal` cut of what it restored.
  * Throws on an unknown id or a healer with no heal - callers pass ids
  * straight from a Move, so that's a bug, not a game condition.
  */
@@ -210,6 +223,8 @@ export function resolveHeal(
   const attached: BuffAttachment[] = [];
   /** The healer's earlier <OnePerCaster/> ones its new ones replace - see below. */
   const replaced: BuffRemoval[] = [];
+  /** The debuffs a Taoist's heal clears. */
+  const cleansed: BuffRemoval[] = [];
   const events: GameEvent[] = [];
 
   // The units the heal reaches, in order: the target, then - for a healer
@@ -238,7 +253,27 @@ export function resolveHeal(
   const full = healPower(state, healer);
   /** What the last unit handled got - what decides whether the heal spends the healer's buffs (below). */
   let lastAmount = 0;
-  for (const { unit, damageFactor } of reached) {
+  for (const { unit: reachedUnit, damageFactor } of reached) {
+    // A Taoist clears the debuffs first (0x448138-0x44814f), a fallen
+    // ally's too, so the HP he restores goes up to a max the Monk's debuff
+    // no longer lowers.
+    const debuffs = cleansable(state, healer, reachedUnit);
+    for (const { spec, sourceUnitId } of debuffs) {
+      cleansed.push({
+        unitId: reachedUnit.id,
+        buffName: spec.name,
+        sourceUnitId,
+      });
+      events.push({
+        type: "buffConsumed",
+        unitId: reachedUnit.id,
+        buffName: spec.name,
+      });
+    }
+    const unit = {
+      ...reachedUnit,
+      buffs: reachedUnit.buffs.filter((b) => !debuffs.includes(b)),
+    };
     if (unit.knockedOut) {
       // A revive brings the unit back with a fraction of what this healer's
       // heal would have restored there - NOT a fraction of the target's own
@@ -372,7 +407,7 @@ export function resolveHeal(
   for (const removal of spent) {
     events.push({ type: "buffConsumed", ...removal });
   }
-  const consumed = [...replaced, ...spent];
+  const consumed = [...cleansed, ...replaced, ...spent];
 
   return {
     healerId: healer.id,

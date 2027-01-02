@@ -63,6 +63,11 @@ const DB = `<database>
     <CanHeal AttachHealProto="ghostbuff"/>
   </entity>
 
+  <entity name="taoistlike">
+    <CanHeal CanCleanse=""/>
+    <AttackInfo ClearEnemyBuffs=""/>
+  </entity>
+
   <entity name="upgraderlike">
     <CanHeal AttachHealProto="bareGear"/>
   </entity>
@@ -315,6 +320,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    gear: true,
     overrideEquippable: false,
   });
   deepEqual(buffs.get("poison"), {
@@ -335,6 +341,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    gear: false,
     overrideEquippable: false,
   });
   // BuffInfo missing entirely
@@ -348,6 +355,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    gear: false,
     overrideEquippable: false,
   });
   // BuffInfo present, no ConsumeType
@@ -532,6 +540,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     attachOnHeal: [buffs.get("poison")],
     linkedFullHealthAttach: null,
     allowFullHealthLinkedTarget: true,
+    canCleanse: false,
   });
   deepEqual(knight.attack, {
     knockback: 1,
@@ -554,6 +563,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     cutdownBonus: 200,
     assaultBoost: 1.25,
     aoeAttach: true,
+    clearEnemyBuffs: false,
     execute: true, // the attribute's presence alone, value unread
     repeatedAttackBonus: 50,
     backstabMultiplier: 4,
@@ -596,7 +606,11 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     attachOnHeal: [],
     linkedFullHealthAttach: null,
     allowFullHealthLinkedTarget: true,
+    canCleanse: false,
   });
+  // The Taoist's two, each set by its attribute being there at all.
+  equal(db.get("taoistlike")!.heal!.canCleanse, true);
+  equal(db.get("taoistlike")!.attack.clearEnemyBuffs, true);
   // One naming gear - the TF2 engineer's tf2-gun - resolves to it.
   const gear = buffs.get("bareGear");
   ok(gear);
@@ -610,6 +624,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     attachOnHeal: [],
     linkedFullHealthAttach: null,
     allowFullHealthLinkedTarget: true,
+    canCleanse: false,
   });
 
   // The ninja's TeleportSwap; a bare <AllyAbility/> neither swaps nor
@@ -653,6 +668,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       onePerCasterPerUnit: false,
       onePerCaster: false,
       diesWithCaster: false,
+      gear: false,
       overrideEquippable: false,
     },
     range: 1,
@@ -736,6 +752,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     cutdownBonus: 0,
     assaultBoost: 1, // the AttackInfo constructor's
     aoeAttach: false,
+    clearEnemyBuffs: false,
     execute: false,
     repeatedAttackBonus: 0,
     backstabMultiplier: 0,
@@ -883,6 +900,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     onePerCasterPerUnit: false,
     onePerCaster: false,
     diesWithCaster: false,
+    gear: true,
     overrideEquippable: false,
   });
 
@@ -1217,6 +1235,8 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
           <equip> weapon </equip>
           <equip></equip>
           <equip>resistHelm</equip>
+          <debuff>weakenBuff</debuff>
+          <debuff> monkDebuff </debuff>
         </preplace>
         <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true" enraged="true"/>
         <preplace name="Crystal" x="0" y="2" player="0" victoryHealthPool="true"/>
@@ -1262,6 +1282,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       victoryHealthPool: false,
       // In order, trimmed, the empty one left out.
       equip: ["armor", "weapon", "resistHelm"],
+      debuffs: ["weakenBuff", "monkDebuff"],
     },
     {
       name: "witch",
@@ -1273,6 +1294,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       enraged: true,
       victoryHealthPool: false,
       equip: [],
+      debuffs: [],
     },
     {
       name: "Crystal",
@@ -1284,6 +1306,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       enraged: false,
       victoryHealthPool: true,
       equip: [],
+      debuffs: [],
     },
   ]);
   // A SendTrain square's linkTarget comes along; no other square has one.
@@ -1382,6 +1405,7 @@ test("loadGameBoards: every <board> in the file's order, each read as a puzzle's
     enraged: false,
     victoryHealthPool: true,
     equip: [],
+    debuffs: [],
   };
   deepEqual(await loadGameBoards("gameboards.xml"), [
     {
